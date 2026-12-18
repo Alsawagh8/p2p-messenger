@@ -61,6 +61,49 @@ jobs:
           open(p, "w").write(s)
           PYEOF
 
+      - name: Configure Official Release Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+            printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n" "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
+            python3 - << 'PYEOF'
+          import os
+          p = "android/app/build.gradle.kts"
+          s = open(p).read()
+          imports = "import java.util.Properties\nimport java.io.FileInputStream\n"
+          if "FileInputStream" not in s:
+              s = imports + s
+          signing_block = """    signingConfigs {
+                  create("release") {
+                      val keystorePropertiesFile = rootProject.file("key.properties")
+                      val keystoreProperties = Properties()
+                      keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+                      keyAlias = keystoreProperties.getProperty("keyAlias")
+                      keyPassword = keystoreProperties.getProperty("keyPassword")
+                      storeFile = file(keystoreProperties.getProperty("storeFile"))
+                      storePassword = keystoreProperties.getProperty("storePassword")
+                  }
+              }"""
+          s = s.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
+          s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+          open(p, "w").write(s)
+          PYEOF
+          fi
+
+      - name: Point Gradle to Pre-installed Android NDK
+        run: |
+          INSTALLED_NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n 1)
+          echo "Using pre-installed NDK: $INSTALLED_NDK"
+          if [ -n "$INSTALLED_NDK" ]; then
+            echo "ndk.dir=$INSTALLED_NDK" >> android/local.properties
+            sed -i "s/ndkVersion = .*/ndkVersion = \"$(basename "$INSTALLED_NDK")\"/" android/app/build.gradle.kts || true
+          fi
+
       - name: Build Rust P2P Crypto Core
         working-directory: rust_core
         run: |
