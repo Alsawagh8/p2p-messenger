@@ -772,6 +772,65 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
   }
 
+  void _showNewChatSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDBEAFE),
+                  child: Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF2563EB)),
+                ),
+                title: Text(ar ? 'مسح باركود بالكاميرا' : 'Scan QR with Camera',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(ar ? 'أضف صديقك القريب فوراً' : 'Add nearby friend instantly'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openQrScanner();
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDBEAFE),
+                  child: Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB)),
+                ),
+                title: Text(ar ? 'إظهار باركودي' : 'Show My QR Code',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(ar ? 'دع صديقك يمسح باركودك من شاشتك' : 'Let a friend scan your QR'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() => _tabIndex = 1);
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDBEAFE),
+                  child: Icon(Icons.paste_rounded, color: Color(0xFF2563EB)),
+                ),
+                title: Text(ar ? 'لصق رابط أو كود دعوة' : 'Paste Invite Link or Code',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(ar ? 'أدخل رابط الدعوة المرسل إليك' : 'Enter a received invite link'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _showPasteCodeDialog();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showPasteCodeDialog() {
     final ctrl = TextEditingController();
     showDialog(
@@ -852,9 +911,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             ? FloatingActionButton.extended(
                 backgroundColor: const Color(0xFF2563EB),
                 foregroundColor: Colors.white,
-                onPressed: _openQrScanner,
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                label: Text(ar ? 'مسح باركود' : 'Scan QR'),
+                onPressed: _showNewChatSheet,
+                icon: const Icon(Icons.edit_square),
+                label: Text(ar ? 'محادثة جديدة' : 'New Chat'),
               )
             : null,
         bottomNavigationBar: NavigationBar(
@@ -870,10 +929,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               label: ar ? 'المحادثات' : 'Chats',
             ),
             NavigationDestination(
-              icon: const Icon(Icons.qr_code_2_rounded),
-              selectedIcon: const Icon(Icons.qr_code_2_rounded,
+              icon: const Icon(Icons.settings_outlined),
+              selectedIcon: const Icon(Icons.settings_rounded,
                   color: Color(0xFF1E40AF)),
-              label: ar ? 'باركودي وهويتي' : 'My QR & ID',
+              label: ar ? 'الإعدادات' : 'Settings',
             ),
           ],
         ),
@@ -1306,22 +1365,50 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       resizeToAvoidBottomInset: true,
       backgroundColor: const Color(0xFFF7F8FA),
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.peer.name, style: const TextStyle(fontSize: 16)),
-            Text(
-              widget.peer.isOnline
-                  ? (ar ? 'متصل الآن' : 'Online')
-                  : (ar ? 'غير متصل حالياً' : 'Offline'),
-              style: TextStyle(
-                  fontSize: 11,
-                  color: widget.peer.isOnline
-                      ? const Color(0xFF2563EB)
-                      : const Color(0xFFD97706)),
+        title: InkWell(
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PeerMediaScreen(
+                peer: widget.peer,
+                isArabic: ar,
+                messages: widget.messages,
+              ),
             ),
-          ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(widget.peer.name, style: const TextStyle(fontSize: 16)),
+              Text(
+                widget.peer.isOnline
+                    ? (ar ? 'متصل الآن • اضغط للوسائط والملفات' : 'Online • Tap for Media & Files')
+                    : (ar ? 'غير متصل حالياً • اضغط للوسائط والملفات' : 'Offline • Tap for Media & Files'),
+                style: TextStyle(
+                    fontSize: 11,
+                    color: widget.peer.isOnline
+                        ? const Color(0xFF2563EB)
+                        : const Color(0xFFD97706)),
+              ),
+            ],
+          ),
         ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.perm_media_outlined),
+            tooltip: ar ? 'الصور والملفات' : 'Photos & Files',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PeerMediaScreen(
+                  peer: widget.peer,
+                  isArabic: ar,
+                  messages: widget.messages,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -1449,20 +1536,70 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.photo_library_rounded,
-                        color: Color(0xFF2563EB)),
-                    onPressed: () async {
-                      final res = await FilePicker.platform.pickFiles();
-                      if (res != null && res.files.single.path != null) {
-                        await widget.onSend(
-                          _msgCtrl.text.trim(),
-                          fileName: res.files.single.name,
-                          filePath: res.files.single.path,
-                        );
-                        _msgCtrl.clear();
-                        setState(() {});
-                        _jumpToLatest();
-                      }
+                    icon: const Icon(Icons.add_circle_outline_rounded,
+                        color: Color(0xFF2563EB), size: 28),
+                    onPressed: () {
+                      showModalBottomSheet(
+                        context: context,
+                        backgroundColor: Colors.white,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+                        ),
+                        builder: (ctx) => SafeArea(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ListTile(
+                                  leading: const CircleAvatar(
+                                    backgroundColor: Color(0xFFDBEAFE),
+                                    child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB)),
+                                  ),
+                                  title: Text(ar ? 'صورة من المعرض' : 'Photo from Gallery',
+                                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  onTap: () async {
+                                    Navigator.pop(ctx);
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+                                    if (res != null && res.files.single.path != null) {
+                                      await widget.onSend(
+                                        _msgCtrl.text.trim(),
+                                        fileName: res.files.single.name,
+                                        filePath: res.files.single.path,
+                                      );
+                                      _msgCtrl.clear();
+                                      setState(() {});
+                                      _jumpToLatest();
+                                    }
+                                  },
+                                ),
+                                ListTile(
+                                  leading: const CircleAvatar(
+                                    backgroundColor: Color(0xFFDBEAFE),
+                                    child: Icon(Icons.insert_drive_file_rounded, color: Color(0xFF2563EB)),
+                                  ),
+                                  title: Text(ar ? 'ملف أو مستند' : 'Document or File',
+                                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  onTap: () async {
+                                    Navigator.pop(ctx);
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.any);
+                                    if (res != null && res.files.single.path != null) {
+                                      await widget.onSend(
+                                        _msgCtrl.text.trim(),
+                                        fileName: res.files.single.name,
+                                        filePath: res.files.single.path,
+                                      );
+                                      _msgCtrl.clear();
+                                      setState(() {});
+                                      _jumpToLatest();
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
                     },
                   ),
                   Expanded(
@@ -1532,6 +1669,107 @@ class FullscreenImageViewer extends StatelessWidget {
           minScale: 0.5,
           maxScale: 4.0,
           child: Image.file(File(imagePath)),
+        ),
+      ),
+    );
+  }
+}
+
+
+class PeerMediaScreen extends StatelessWidget {
+  final PeerContact peer;
+  final bool isArabic;
+  final List<ChatMessage> messages;
+
+  const PeerMediaScreen({
+    super.key,
+    required this.peer,
+    required this.isArabic,
+    required this.messages,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = isArabic;
+    final peerMsgs = messages.where((m) => m.peerNodeId == peer.nodeId).toList();
+    final photos = peerMsgs
+        .where((m) => m.isImage && m.filePath != null && File(m.filePath!).existsSync())
+        .toList()
+        .reversed
+        .toList();
+    final files = peerMsgs
+        .where((m) => !m.isImage && m.fileName != null)
+        .toList()
+        .reversed
+        .toList();
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(peer.name),
+          bottom: TabBar(
+            labelColor: const Color(0xFF2563EB),
+            unselectedLabelColor: const Color(0xFF64748B),
+            indicatorColor: const Color(0xFF2563EB),
+            tabs: [
+              Tab(text: ar ? 'الصور (${photos.length})' : 'Photos (${photos.length})'),
+              Tab(text: ar ? 'الملفات (${files.length})' : 'Files (${files.length})'),
+            ],
+          ),
+        ),
+        body: TabBarView(
+          children: [
+            photos.isEmpty
+                ? Center(child: Text(ar ? 'لا توجد صور مشتركة بعد' : 'No shared photos yet'))
+                : GridView.builder(
+                    padding: const EdgeInsets.all(10),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 6,
+                      mainAxisSpacing: 6,
+                    ),
+                    itemCount: photos.length,
+                    itemBuilder: (ctx, i) {
+                      final p = photos[i];
+                      return GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => FullscreenImageViewer(
+                              imagePath: p.filePath!,
+                              title: p.fileName ?? '',
+                            ),
+                          ),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.file(File(p.filePath!), fit: BoxFit.cover),
+                        ),
+                      );
+                    },
+                  ),
+            files.isEmpty
+                ? Center(child: Text(ar ? 'لا توجد ملفات مشتركة بعد' : 'No shared files yet'))
+                : ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: files.length,
+                    itemBuilder: (ctx, i) {
+                      final f = files[i];
+                      final dt = DateTime.fromMillisecondsSinceEpoch(f.timestampMs);
+                      return Card(
+                        child: ListTile(
+                          leading: const CircleAvatar(
+                            backgroundColor: Color(0xFFDBEAFE),
+                            child: Icon(Icons.insert_drive_file_rounded, color: Color(0xFF2563EB)),
+                          ),
+                          title: Text(f.fileName ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text('${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
+                        ),
+                      );
+                    },
+                  ),
+          ],
         ),
       ),
     );
