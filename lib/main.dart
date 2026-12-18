@@ -1094,17 +1094,80 @@ class QrScannerScreen extends StatefulWidget {
 }
 
 class _QrScannerScreenState extends State<QrScannerScreen> {
+  final MobileScannerController _camCtrl = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    facing: CameraFacing.back,
+    autoStart: true,
+  );
   bool _done = false;
 
   @override
+  void dispose() {
+    _camCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickQrFromGallery() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (res == null || res.files.single.path == null) return;
+    final capture = await _camCtrl.analyzeImage(res.files.single.path!);
+    if (capture == null || _done) return;
+    for (final barcode in capture.barcodes) {
+      final val = barcode.rawValue ?? '';
+      if (val.startsWith('P2P://')) {
+        _done = true;
+        if (mounted) Navigator.pop(context, val);
+        return;
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ar = widget.isArabic;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isArabic
-            ? 'وجّه الكاميرا نحو باركود صديقك'
-            : 'Scan Friend QR Code'),
+        title: Text(ar ? 'وجّه الكاميرا نحو باركود صديقك' : 'Scan Friend QR Code'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.flash_on_rounded),
+            onPressed: () => _camCtrl.toggleTorch(),
+          ),
+          IconButton(
+            icon: const Icon(Icons.photo_library_rounded),
+            tooltip: ar ? 'اختيار صورة باركود' : 'Pick QR Image',
+            onPressed: _pickQrFromGallery,
+          ),
+        ],
       ),
       body: MobileScanner(
+        controller: _camCtrl,
+        errorBuilder: (ctx, err, child) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.videocam_off_rounded, size: 52, color: Colors.redAccent),
+                const SizedBox(height: 12),
+                Text(
+                  ar
+                      ? 'تعذر فتح الكاميرا (${err.errorCode.name})
+يمكنك اختيار صورة الباركود من المعرض:'
+                      : 'Camera unavailable (${err.errorCode.name})
+Pick QR image from gallery:',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 14),
+                FilledButton.icon(
+                  onPressed: _pickQrFromGallery,
+                  icon: const Icon(Icons.photo_library_rounded),
+                  label: Text(ar ? 'اختيار صورة الباركود' : 'Pick QR Image'),
+                ),
+              ],
+            ),
+          ),
+        ),
         onDetect: (capture) {
           if (_done) return;
           for (final barcode in capture.barcodes) {
