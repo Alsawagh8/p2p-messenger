@@ -255,12 +255,43 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
   bool get ar => widget.isArabic;
 
+  static const _deepLinkChannel = MethodChannel('p2p_direct/deeplink');
+
   @override
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController();
     _initNotifications();
-    _initNode();
+    _initNode().then((_) => _initDeepLinks());
+  }
+
+  Future<void> _initDeepLinks() async {
+    _deepLinkChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onLink' && call.arguments is String) {
+        final link = call.arguments as String;
+        final ok = await _processInviteString(link);
+        if (ok && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ar
+                ? '✅ تمت إضافة جهة الاتصال تلقائياً من الرابط!'
+                : '✅ Contact added automatically via link!'),
+          ));
+        }
+      }
+    });
+    try {
+      final initial = await _deepLinkChannel.invokeMethod<String>('getInitialLink');
+      if (initial != null && initial.isNotEmpty) {
+        final ok = await _processInviteString(initial);
+        if (ok && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ar
+                ? '✅ تمت إضافة جهة الاتصال تلقائياً!'
+                : '✅ Contact added automatically!'),
+          ));
+        }
+      }
+    } catch (_) {}
   }
 
   @override
@@ -653,7 +684,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   String _buildCompactQrPayload() {
-    // Compact keys so QR code stays low-density and scans instantly
     final raw = jsonEncode({
       'i': _myNodeId,
       'n': _myName,
@@ -661,14 +691,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       'a': _localIp,
       'p': messagePort,
     });
-    return 'P2P://${base64Encode(utf8.encode(raw))}';
+    final b64 = base64UrlEncode(utf8.encode(raw));
+    return 'p2pdirect://connect?d=$b64';
   }
 
   Future<bool> _processInviteString(String raw) async {
     final trimmed = raw.trim();
-    if (!trimmed.startsWith('P2P://')) return false;
+    String b64Part = '';
+    if (trimmed.startsWith('p2pdirect://connect?d=')) {
+      b64Part = trimmed.substring('p2pdirect://connect?d='.length);
+    } else if (trimmed.startsWith('P2P://')) {
+      b64Part = trimmed.substring(6);
+    } else {
+      return false;
+    }
     try {
-      final decoded = utf8.decode(base64Decode(trimmed.substring(6)));
+      final norm = base64Url.normalize(b64Part);
+      final decoded = utf8.decode(base64Url.decode(norm));
       final map = jsonDecode(decoded) as Map<String, dynamic>;
       final peerId = (map['i'] ?? map['nodeId'] ?? '').toString();
       final pubKey = (map['k'] ?? map['publicKeyB64'] ?? '').toString();
@@ -1114,7 +1153,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     if (capture == null || _done) return;
     for (final barcode in capture.barcodes) {
       final val = barcode.rawValue ?? '';
-      if (val.startsWith('P2P://')) {
+      if (val.startsWith('p2pdirect://') || val.startsWith('P2P://')) {
         _done = true;
         if (mounted) Navigator.pop(context, val);
         return;
@@ -1172,7 +1211,7 @@ Pick QR image from gallery:',
           if (_done) return;
           for (final barcode in capture.barcodes) {
             final val = barcode.rawValue ?? '';
-            if (val.startsWith('P2P://')) {
+            if (val.startsWith('p2pdirect://') || val.startsWith('P2P://')) {
               _done = true;
               Navigator.pop(context, val);
               break;

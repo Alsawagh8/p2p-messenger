@@ -71,7 +71,51 @@ jobs:
               '<uses-permission android:name="android.permission.VIBRATE"/>',
           ])
           s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
+          intent_filter = '''            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="p2pdirect" android:host="connect" />
+            </intent-filter>
+        </activity>'''
+          s = s.replace("</activity>", intent_filter, 1)
           open(p, "w").write(s)
+          kt_path = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger/MainActivity.kt"
+          kt_code = '''package io.github.alsawagh8.p2p_messenger
+
+import android.content.Intent
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity: FlutterActivity() {
+    private var initialLink: String? = null
+    private var channel: MethodChannel? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        initialLink = intent?.dataString
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
+        channel?.setMethodCallHandler { call, result ->
+            if (call.method == "getInitialLink") {
+                result.success(initialLink)
+                initialLink = null
+            } else {
+                result.notImplemented()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let { link ->
+            channel?.invokeMethod("onLink", link)
+        }
+    }
+}
+'''
+          open(kt_path, "w").write(kt_code)
           PYEOF
 
       - name: Configure Official Release Signing
