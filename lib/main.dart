@@ -852,13 +852,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _sendMessageToPeer(PeerContact peer, String text,
       {String? fileName, String? filePath}) async {
+    String? permanentPath = filePath;
+    if (filePath != null && File(filePath).existsSync()) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final safeName = fileName ?? 'media_${DateTime.now().millisecondsSinceEpoch}.bin';
+        final dest = File('${dir.path}/sent_${DateTime.now().microsecondsSinceEpoch}_$safeName');
+        await File(filePath).copy(dest.path);
+        permanentPath = dest.path;
+      } catch (_) {}
+    }
     final msg = ChatMessage(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       peerNodeId: peer.nodeId,
       isMe: true,
       text: text,
       fileName: fileName,
-      filePath: filePath,
+      filePath: permanentPath,
       timestampMs: DateTime.now().millisecondsSinceEpoch,
       delivered: false,
     );
@@ -1277,7 +1287,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _pickMyAvatar() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    await Permission.photos.request();
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
     if (res == null || res.files.single.path == null) return;
     final src = File(res.files.single.path!);
     final bytes = await src.readAsBytes();
@@ -1535,7 +1546,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   }
 
   Future<void> _pickQrFromGallery() async {
-    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    await Permission.photos.request();
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
     if (res == null || res.files.single.path == null) return;
     final capture = await _camCtrl.analyzeImage(res.files.single.path!);
     if (capture == null || _done) return;
@@ -1872,6 +1884,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       style: const TextStyle(fontWeight: FontWeight.bold)),
                                   onTap: () async {
                                     Navigator.pop(ctx);
+                                    await Permission.photos.request();
                                     final res = await FilePicker.platform.pickFiles(type: FileType.image);
                                     if (res != null && res.files.single.path != null) {
                                       await widget.onSend(
