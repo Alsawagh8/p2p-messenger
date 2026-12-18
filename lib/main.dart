@@ -136,6 +136,8 @@ class RustCryptoBridge {
 class PeerContact {
   final String nodeId;
   String name;
+  String status;
+  String avatarPath;
   final String publicKeyB64;
   String irohId;
   String lastIp;
@@ -145,6 +147,8 @@ class PeerContact {
   PeerContact({
     required this.nodeId,
     required this.name,
+    this.status = '',
+    this.avatarPath = '',
     required this.publicKeyB64,
     this.irohId = '',
     this.lastIp = '',
@@ -160,6 +164,8 @@ class PeerContact {
   Map<String, dynamic> toJson() => {
         'nodeId': nodeId,
         'name': name,
+        'status': status,
+        'avatarPath': avatarPath,
         'publicKeyB64': publicKeyB64,
         'irohId': irohId,
         'lastIp': lastIp,
@@ -170,6 +176,8 @@ class PeerContact {
   factory PeerContact.fromJson(Map<String, dynamic> j) => PeerContact(
         nodeId: j['nodeId'] ?? '',
         name: j['name'] ?? 'جهاز',
+        status: j['status'] ?? '',
+        avatarPath: j['avatarPath'] ?? '',
         publicKeyB64: j['publicKeyB64'] ?? '',
         irohId: j['irohId'] ?? '',
         lastIp: j['lastIp'] ?? '',
@@ -288,13 +296,14 @@ class HomeHubScreen extends StatefulWidget {
   State<HomeHubScreen> createState() => _HomeHubScreenState();
 }
 
-class _HomeHubScreenState extends State<HomeHubScreen> {
+class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserver {
   static const int discoveryPort = 45888;
   static const int messagePort = 45889;
 
   final _crypto = RustCryptoBridge();
   final _notifications = FlutterLocalNotificationsPlugin();
   late final TextEditingController _nameCtrl;
+  late final TextEditingController _statusCtrl;
 
   int _tabIndex = 0;
   String _myNodeId = '';
@@ -302,6 +311,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   String _mySecretKey = '';
   String _myIrohId = '';
   String _myName = '';
+  String _myStatus = '';
+  String _myAvatarPath = '';
   String _localIp = '';
   String? _activeChatPeerId;
 
@@ -320,7 +331,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _nameCtrl = TextEditingController();
+    _statusCtrl = TextEditingController();
     _initNotifications();
     _initNode().then((_) => _initDeepLinks());
   }
@@ -355,12 +368,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _broadcastEncryptedPresence();
+      _flushPendingMessages();
+    }
+  }
+
+  @override
   void dispose() {
     _privatePingTimer?.cancel();
     _flushTimer?.cancel();
     _udpSocket?.close();
     _tcpServer?.close();
+    WidgetsBinding.instance.removeObserver(this);
     _nameCtrl.dispose();
+    _statusCtrl.dispose();
     super.dispose();
   }
 
@@ -402,6 +425,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     var pub = prefs.getString('pub_key') ?? '';
     var sec = prefs.getString('sec_key') ?? '';
     var name = prefs.getString('display_name') ?? '';
+    var status = prefs.getString('display_status') ?? (ar ? 'متاح للمحادثة' : 'Available');
+    var avatarPath = prefs.getString('avatar_path') ?? '';
 
     if (nid.isEmpty || pub.isEmpty || sec.isEmpty) {
       final idMap = _crypto.generateIdentity();
@@ -434,12 +459,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     _localIp = await _detectLocalIp();
     final irohId = _crypto.getIrohId(sec);
     _nameCtrl.text = name;
+    _statusCtrl.text = status;
     setState(() {
       _myNodeId = nid;
       _myPublicKey = pub;
       _mySecretKey = sec;
       _myIrohId = irohId;
       _myName = name;
+      _myStatus = status;
+      _myAvatarPath = avatarPath;
     });
 
     await _startPrivateNetworkEngines();
@@ -616,7 +644,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         }
       }
 
-      if (kind == 'HELLO') {
+      final fromStatus = (env['fromStatus'] ?? '').toString();
+      final fromAvatarB64 = env['fromAvatarB64'] as String?;
+      if (fromStatus.isNotEmpty) {
+        _contacts[fromId]!.status = fromStatus;
+      }
+      if (fromAvatarB64 != null && fromAvatarB64.isNotEmpty) {
+        final dir = await getApplicationDocumentsDirectory();
+        final avFile = File('${dir.path}/avatar_$fromId.jpg');
+        await avFile.writeAsBytes(base64Decode(fromAvatarB64));
+        _contacts[fromId]!.avatarPath = avFile.path;
+      }
+
+      if (kind == 'HELLO' || kind == 'PROFILE') {
         await _saveLocalData();
         if (mounted) setState(() {});
         return;
@@ -659,6 +699,47 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         }
       }
     } catch (_) {}
+  }
+
+  Future<void> _syncProfileToAllPeers() async {
+    String? avatarB64;
+    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
+      final bytes = await File(_myAvatarPath).readAsBytes();
+      if (bytes.length <= 450 * 1024) {
+        avatarB64 = base64Encode(bytes);
+      }
+    }
+    for (final peer in _contacts.values) {
+      final packetJson = _crypto.encryptText(
+          _mySecretKey, peer.publicKeyB64, 'P2P_PROFILE_SYNC');
+      final envelope = jsonEncode({
+        'kind': 'PROFILE',
+        'fromNodeId': _myNodeId,
+        'fromName': _myName,
+        'fromStatus': _myStatus,
+        'fromAvatarB64': avatarB64,
+        'fromPublicKey': _myPublicKey,
+        'fromIrohId': _myIrohId,
+        'packet': packetJson,
+      });
+      if (peer.lastIp.isNotEmpty) {
+        try {
+          final socket = await Socket.connect(peer.lastIp, peer.port,
+              timeout: const Duration(seconds: 2));
+          socket.add(utf8.encode(envelope));
+          await socket.flush();
+          await socket.close();
+          continue;
+        } catch (_) {}
+      }
+      if (peer.irohId.isNotEmpty) {
+        try {
+          final target = peer.irohId;
+          await Isolate.run(
+              () => RustCryptoBridge().sendIrohEnvelope(target, envelope));
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> _sendHandshakeToPeer(PeerContact peer) async {
@@ -1107,13 +1188,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 CircleAvatar(
                   radius: 25,
                   backgroundColor: const Color(0xFFDBEAFE),
-                  child: Text(
-                    peer.name.isNotEmpty ? peer.name[0] : 'P',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        color: Color(0xFF1E40AF)),
-                  ),
+                  backgroundImage: (peer.avatarPath.isNotEmpty &&
+                          File(peer.avatarPath).existsSync())
+                      ? FileImage(File(peer.avatarPath))
+                      : null,
+                  child: (peer.avatarPath.isNotEmpty &&
+                          File(peer.avatarPath).existsSync())
+                      ? null
+                      : Text(
+                          peer.name.isNotEmpty ? peer.name[0] : 'P',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: Color(0xFF1E40AF)),
+                        ),
                 ),
                 Positioned(
                   bottom: 0,
@@ -1188,8 +1276,42 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     );
   }
 
+  Future<void> _pickMyAvatar() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (res == null || res.files.single.path == null) return;
+    final src = File(res.files.single.path!);
+    final bytes = await src.readAsBytes();
+    if (bytes.length > 450 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ar
+              ? 'يرجى اختيار صورة بحجم أقل من 450 كيلوبايت لسرعة المزامنة'
+              : 'Please pick an image under 450 KB for fast sync'),
+        ));
+      }
+      return;
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final dest = File('${dir.path}/my_profile_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    await dest.writeAsBytes(bytes);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('avatar_path', dest.path);
+    setState(() => _myAvatarPath = dest.path);
+    await _syncProfileToAllPeers();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ar ? '✅ تم تحديث صورتك الشخصية ومزامنتها!' : '✅ Profile photo updated & synced!'),
+      ));
+    }
+  }
+
   Widget _buildIdentityTab() {
     final qrData = _myNodeId.isEmpty ? 'P2P' : _buildCompactQrPayload();
+    final hasAvatar = _myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync();
+    final quickStatuses = ar
+        ? ['متاح للمحادثة', 'مشغول حالياً', 'في العمل', 'في المنزل']
+        : ['Available', 'Busy', 'At work', 'At home'];
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -1198,19 +1320,137 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             padding: const EdgeInsets.all(18),
             child: Column(
               children: [
+                GestureDetector(
+                  onTap: _pickMyAvatar,
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: const Color(0xFFDBEAFE),
+                        backgroundImage: hasAvatar ? FileImage(File(_myAvatarPath)) : null,
+                        child: hasAvatar
+                            ? null
+                            : Text(
+                                _myName.isNotEmpty ? _myName[0] : 'A',
+                                style: const TextStyle(
+                                    fontSize: 32,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1E40AF)),
+                              ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2563EB),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: const Icon(Icons.camera_alt_rounded,
+                              size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  ar ? 'اضغط على الصورة لتغيير صورتك الشخصية' : 'Tap photo to change avatar',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: ar ? 'الاسم الظاهر' : 'Display Name',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _statusCtrl,
+                  decoration: InputDecoration(
+                    labelText: ar ? 'رسالة الحالة' : 'Status Message',
+                    prefixIcon: const Icon(Icons.info_outline_rounded),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: quickStatuses
+                      .map((st) => ActionChip(
+                            label: Text(st, style: const TextStyle(fontSize: 12)),
+                            backgroundColor: const Color(0xFFF1F5F9),
+                            onPressed: () {
+                              setState(() => _statusCtrl.text = st);
+                            },
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        padding: const EdgeInsets.symmetric(vertical: 12)),
+                    onPressed: () async {
+                      final newName = _nameCtrl.text.trim();
+                      final newStatus = _statusCtrl.text.trim();
+                      if (newName.isEmpty) return;
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.setString('display_name', newName);
+                      await prefs.setString('display_status', newStatus);
+                      setState(() {
+                        _myName = newName;
+                        _myStatus = newStatus;
+                      });
+                      await _broadcastEncryptedPresence();
+                      await _syncProfileToAllPeers();
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(ar
+                              ? '✅ تم حفظ الملف الشخصي ومزامنته مع جهات اتصالك!'
+                              : '✅ Profile saved & synced with contacts!')));
+                    },
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text(ar ? 'حفظ الملف الشخصي' : 'Save Profile'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
                 Text(
                   ar
-                      ? 'اجعل صديقك يمسح هذا الباركود لإضافتك فوراً'
-                      : 'Have your friend scan this QR code to connect',
+                      ? 'باركود الدعوة الخاص بك'
+                      : 'Your Invite QR Code',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 15,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF0F172A)),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
@@ -1221,67 +1461,30 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   child: QrImageView(
                     data: qrData,
                     version: QrVersions.auto,
-                    size: 220,
+                    size: 200,
                     backgroundColor: Colors.white,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 SelectableText(
                   'ID: $_myNodeId',
                   style: const TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 16,
+                      fontSize: 15,
                       color: Color(0xFF2563EB),
                       fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: ar ? 'اسمك الظاهر لجهات اتصالك' : 'Your Display Name',
-                    filled: true,
-                    fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF1E40AF)),
-                        onPressed: () async {
-                          final newName = _nameCtrl.text.trim();
-                          if (newName.isEmpty) return;
-                          final prefs = await SharedPreferences.getInstance();
-                          await prefs.setString('display_name', newName);
-                          setState(() => _myName = newName);
-                          await _broadcastEncryptedPresence();
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                              content: Text(ar
-                                  ? '✅ تم حفظ الاسم وتحديثه عند جهات اتصالك!'
-                                  : '✅ Name saved & synced to contacts!')));
-                        },
-                        icon: const Icon(Icons.check_rounded),
-                        label: Text(ar ? 'حفظ الاسم' : 'Save Name'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: qrData));
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text(ar
-                                ? '✅ تم نسخ الكود الاحتياطي'
-                                : '✅ Backup code copied')));
-                      },
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: Text(ar ? 'نسخ الكود' : 'Copy Code'),
-                    ),
-                  ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: qrData));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(ar
+                            ? '✅ تم نسخ رابط الدعوة المباشر'
+                            : '✅ Direct invite link copied')));
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(ar ? 'نسخ رابط الدعوة' : 'Copy Invite Link'),
                 ),
               ],
             ),
@@ -1296,8 +1499,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 ? 'حذف جميع الرسائل من الهاتف نهائياً'
                 : 'Wipe All Local Messages'),
             subtitle: Text(ar
-                ? 'كل بياناتك محفوظة محلياً فقط بدون أي سيرفر'
-                : 'Stored locally only — zero cloud copies'),
+                ? 'حذف سجل المحادثات من هذا الجهاز'
+                : 'Clear local chat history from this device'),
             onTap: () async {
               setState(() => _messages.clear());
               await _saveLocalData();
@@ -1827,8 +2030,48 @@ class PeerMediaScreen extends StatelessWidget {
             ],
           ),
         ),
-        body: TabBarView(
+        body: Column(
           children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+              color: Colors.white,
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 38,
+                    backgroundColor: const Color(0xFFDBEAFE),
+                    backgroundImage: (peer.avatarPath.isNotEmpty &&
+                            File(peer.avatarPath).existsSync())
+                        ? FileImage(File(peer.avatarPath))
+                        : null,
+                    child: (peer.avatarPath.isNotEmpty &&
+                            File(peer.avatarPath).existsSync())
+                        ? null
+                        : Text(
+                            peer.name.isNotEmpty ? peer.name[0] : 'P',
+                            style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF1E40AF)),
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(peer.name,
+                      style: const TextStyle(
+                          fontSize: 17, fontWeight: FontWeight.bold)),
+                  if (peer.status.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(peer.status,
+                        style: const TextStyle(
+                            fontSize: 13, color: Color(0xFF64748B))),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
             photos.isEmpty
                 ? Center(child: Text(ar ? 'لا توجد صور مشتركة بعد' : 'No shared photos yet'))
                 : GridView.builder(
@@ -1878,8 +2121,11 @@ class PeerMediaScreen extends StatelessWidget {
                       );
                     },
                   ),
-          ],
-        ),
+              ],
+            ),
+          ),
+        ],
+      ),
       ),
     );
   }
