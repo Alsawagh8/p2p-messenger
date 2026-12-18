@@ -1,0 +1,82 @@
+name: Build P2P Direct Android APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Setup Rust & Android Targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache Rust Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust_core
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Generate Android Project & Permissions
+        run: |
+          flutter create --org io.github.alsawagh8 --project-name p2p_messenger --platforms=android .
+          flutter pub get
+          sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 35/' android/app/build.gradle.kts || true
+          NDK_VER=$(ls "$ANDROID_HOME/ndk" | sort -V | tail -n 1)
+          if [ -n "$NDK_VER" ]; then sed -i "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"$NDK_VER\"/" android/app/build.gradle.kts || true; fi
+          sed -i 's/android:label="p2p_messenger"/android:label="P2P Direct"/g' android/app/src/main/AndroidManifest.xml
+          python3 - << 'PYEOF'
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p).read()
+          perms = "\n    ".join([
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
+              '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
+              '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
+              '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>',
+          ])
+          s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
+          open(p, "w").write(s)
+          PYEOF
+
+      - name: Build Rust P2P Crypto Core
+        working-directory: rust_core
+        run: |
+          mkdir -p ../android/app/src/main/jniLibs
+          cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release
+          ls -lh ../android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Build Release APK
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter build apk --release
+          APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/P2P-Direct-v${APP_VER}.apk"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: P2P-Direct-APK
+          path: build/app/outputs/flutter-apk/P2P-Direct-v*.apk
