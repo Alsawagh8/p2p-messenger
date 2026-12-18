@@ -613,7 +613,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   Text(
                     ar ? 'محلي ومشفر 100% على جهازك' : '100% Local & E2EE',
                     style: TextStyle(
-                        fontSize: 11, color: Colors.emeraldAccent.shade100),
+                        fontSize: 11, color: const Color(0xFF6EE7B7)),
                   ),
                 ],
               ),
