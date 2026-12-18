@@ -315,7 +315,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         ?.requestNotificationsPermission();
   }
 
-  Future<void> _showIncomingNotification(String senderName, String body) async {
+  int _peerNotifId(String peerNodeId) => peerNodeId.hashCode & 0x7fffffff;
+
+  Future<void> _showIncomingNotification(
+      String peerNodeId, String senderName, String body) async {
     const androidDetails = AndroidNotificationDetails(
       'p2p_messages_channel',
       'Direct P2P Messages',
@@ -327,7 +330,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     );
     const details = NotificationDetails(android: androidDetails);
     await _notifications.show(
-      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      _peerNotifId(peerNodeId),
       senderName,
       body,
       details,
@@ -599,7 +602,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   ? (ar ? '📷 مرفق: $fileName' : '📷 Attachment: $fileName')
                   : plainText;
               await _showIncomingNotification(
-                  _contacts[fromId]?.name ?? fromName, notifBody);
+                  fromId, _contacts[fromId]?.name ?? fromName, notifBody);
             }
           }
         } catch (_) {}
@@ -994,6 +997,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             ),
             onTap: () {
               _activeChatPeerId = peer.nodeId;
+              _notifications.cancel(_peerNotifId(peer.nodeId));
               Navigator.push(
                 context,
                 MaterialPageRoute(

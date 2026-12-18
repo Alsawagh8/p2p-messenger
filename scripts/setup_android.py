@@ -22,6 +22,7 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
+    '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
 ])
 s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
 intent_filter = """            <intent-filter>
@@ -35,7 +36,16 @@ intent_filter = """            <intent-filter>
             android:name=".P2PKeepAliveService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />"""
+            android:foregroundServiceType="dataSync" />
+        <receiver
+            android:name=".BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>"""
 s = s.replace("</activity>", intent_filter, 1)
 open(p, "w", encoding="utf-8").write(s)
 
@@ -75,6 +85,17 @@ class P2PKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val restartIntent = Intent(applicationContext, P2PKeepAliveService::class.java)
+        val pi = PendingIntent.getService(
+            applicationContext, 1, restartIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + 1000, pi)
+        super.onTaskRemoved(rootIntent)
+    }
     override fun onDestroy() {
         try { wakeLock?.release(); wifiLock?.release(); multicastLock?.release() } catch (_: Exception) {}
         super.onDestroy()
@@ -134,4 +155,41 @@ class MainActivity: FlutterActivity() {
 }
 """
 open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(kt_code)
+
+boot_code = '''package io.github.alsawagh8.p2p_messenger
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val svc = Intent(context, P2PKeepAliveService::class.java)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(svc)
+            } else {
+                context.startService(svc)
+            }
+        } catch (_: Exception) {}
+    }
+}
+'''
+open(f"{pkg_dir}/BootReceiver.kt", "w", encoding="utf-8").write(boot_code)
+
+pg_path = "android/app/proguard-rules.pro"
+pg_rules = '''-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.mlkit.**
+'''
+open(pg_path, "w", encoding="utf-8").write(pg_rules)
+gs2 = open(gp, "r", encoding="utf-8").read()
+if "proguardFiles" not in gs2:
+    gs2 = gs2.replace(
+        'signingConfig = signingConfigs.getByName("release")',
+        'signingConfig = signingConfigs.getByName("release")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+    )
+    open(gp, "w", encoding="utf-8").write(gs2)
+
 print("✅ تم إعداد خدمة الخلفية المستمرة P2PKeepAliveService بنجاح!")
