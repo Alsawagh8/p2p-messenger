@@ -83,38 +83,38 @@ jobs:
           kt_path = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger/MainActivity.kt"
           kt_code = '''package io.github.alsawagh8.p2p_messenger
 
-import android.content.Intent
-import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
+          import android.content.Intent
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
 
-class MainActivity: FlutterActivity() {
-    private var initialLink: String? = null
-    private var channel: MethodChannel? = null
+          class MainActivity: FlutterActivity() {
+          private var initialLink: String? = null
+          private var channel: MethodChannel? = null
 
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        initialLink = intent?.dataString
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
-        channel?.setMethodCallHandler { call, result ->
-            if (call.method == "getInitialLink") {
-                result.success(initialLink)
-                initialLink = null
-            } else {
-                result.notImplemented()
-            }
-        }
-    }
+          override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+          super.configureFlutterEngine(flutterEngine)
+          initialLink = intent?.dataString
+          channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
+          channel?.setMethodCallHandler { call, result ->
+          if (call.method == "getInitialLink") {
+          result.success(initialLink)
+          initialLink = null
+          } else {
+          result.notImplemented()
+          }
+          }
+          }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        intent.dataString?.let { link ->
-            channel?.invokeMethod("onLink", link)
-        }
-    }
-}
-'''
+          override fun onNewIntent(intent: Intent) {
+          super.onNewIntent(intent)
+          setIntent(intent)
+          intent.dataString?.let { link ->
+          channel?.invokeMethod("onLink", link)
+          }
+          }
+          }
+          '''
           open(kt_path, "w").write(kt_code)
           PYEOF
 

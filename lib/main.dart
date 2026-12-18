@@ -197,14 +197,14 @@ class P2PMessengerApp extends StatelessWidget {
         brightness: Brightness.light,
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F766E),
+          seedColor: const Color(0xFF2563EB),
           brightness: Brightness.light,
-          surface: const Color(0xFFF3F6F5),
+          surface: const Color(0xFFF7F8FA),
         ),
-        scaffoldBackgroundColor: const Color(0xFFF3F6F5),
+        scaffoldBackgroundColor: const Color(0xFFF7F8FA),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0F5132),
-          foregroundColor: Colors.white,
+          backgroundColor: Color(0xFFF7F8FA),
+          foregroundColor: Color(0xFF0F172A),
           elevation: 0,
         ),
         cardTheme: CardThemeData(
@@ -795,7 +795,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         appBar: AppBar(
           title: Row(
             children: [
-              const Icon(Icons.shield_rounded, color: Color(0xFF6EE7B7)),
+              const Icon(Icons.shield_rounded, color: Color(0xFF2563EB)),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -806,7 +806,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   Text(
                     ar ? 'بدون سيرفر • خصوصية تامة' : 'Serverless • End-to-End Encrypted',
                     style: const TextStyle(
-                        fontSize: 11, color: Color(0xFFA7F3D0)),
+                        fontSize: 11, color: Color(0xFF2563EB)),
                   ),
                 ],
               ),
@@ -834,7 +834,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         ),
         floatingActionButton: _tabIndex == 0
             ? FloatingActionButton.extended(
-                backgroundColor: const Color(0xFF0F766E),
+                backgroundColor: const Color(0xFF2563EB),
                 foregroundColor: Colors.white,
                 onPressed: _openQrScanner,
                 icon: const Icon(Icons.qr_code_scanner_rounded),
@@ -843,20 +843,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             : null,
         bottomNavigationBar: NavigationBar(
           backgroundColor: Colors.white,
-          indicatorColor: const Color(0xFFD1FAE5),
+          indicatorColor: const Color(0xFFDBEAFE),
           selectedIndex: _tabIndex,
           onDestinationSelected: (i) => setState(() => _tabIndex = i),
           destinations: [
             NavigationDestination(
               icon: const Icon(Icons.chat_bubble_outline_rounded),
               selectedIcon: const Icon(Icons.chat_bubble_rounded,
-                  color: Color(0xFF0F5132)),
+                  color: Color(0xFF1E40AF)),
               label: ar ? 'المحادثات' : 'Chats',
             ),
             NavigationDestination(
               icon: const Icon(Icons.qr_code_2_rounded),
               selectedIcon: const Icon(Icons.qr_code_2_rounded,
-                  color: Color(0xFF0F5132)),
+                  color: Color(0xFF1E40AF)),
               label: ar ? 'باركودي وهويتي' : 'My QR & ID',
             ),
           ],
@@ -877,11 +877,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               Container(
                 padding: const EdgeInsets.all(22),
                 decoration: const BoxDecoration(
-                  color: Color(0xFFD1FAE5),
+                  color: Color(0xFFDBEAFE),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.qr_code_scanner_rounded,
-                    size: 54, color: Color(0xFF0F5132)),
+                    size: 54, color: Color(0xFF1E40AF)),
               ),
               const SizedBox(height: 18),
               Text(
@@ -922,13 +922,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               children: [
                 CircleAvatar(
                   radius: 25,
-                  backgroundColor: const Color(0xFFD1FAE5),
+                  backgroundColor: const Color(0xFFDBEAFE),
                   child: Text(
                     peer.name.isNotEmpty ? peer.name[0] : 'P',
                     style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 18,
-                        color: Color(0xFF0F5132)),
+                        color: Color(0xFF1E40AF)),
                   ),
                 ),
                 Positioned(
@@ -972,7 +972,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: peer.isOnline
-                        ? const Color(0xFF059669)
+                        ? const Color(0xFF2563EB)
                         : Colors.grey,
                   ),
                 ),
@@ -1030,7 +1030,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                        color: const Color(0xFF0F766E).withValues(alpha: 0.25),
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.25),
                         width: 2),
                   ),
                   child: QrImageView(
@@ -1046,7 +1046,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 16,
-                      color: Color(0xFF0F766E),
+                      color: Color(0xFF2563EB),
                       fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 14),
@@ -1066,7 +1066,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                     Expanded(
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF0F5132)),
+                            backgroundColor: const Color(0xFF1E40AF)),
                         onPressed: () async {
                           final newName = _nameCtrl.text.trim();
                           if (newName.isEmpty) return;
@@ -1272,7 +1272,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         .toList();
 
     return Scaffold(
-      backgroundColor: const Color(0xFFE7ECE9),
+      backgroundColor: const Color(0xFFF7F8FA),
       appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1287,8 +1287,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               style: TextStyle(
                   fontSize: 11,
                   color: widget.peer.isOnline
-                      ? const Color(0xFFA7F3D0)
-                      : Colors.amberAccent.shade100),
+                      ? const Color(0xFF2563EB)
+                      : const Color(0xFFD97706)),
             ),
           ],
         ),
@@ -1315,7 +1315,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
-                      color: m.isMe ? const Color(0xFFD1FAE5) : Colors.white,
+                      color: m.isMe ? const Color(0xFFDBEAFE) : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       boxShadow: [
                         BoxShadow(
@@ -1356,7 +1356,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(Icons.insert_drive_file_rounded,
-                                    size: 18, color: Color(0xFF0F766E)),
+                                    size: 18, color: Color(0xFF2563EB)),
                                 const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
@@ -1398,7 +1398,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     : Icons.schedule_rounded,
                                 size: 15,
                                 color: m.delivered
-                                    ? const Color(0xFF059669)
+                                    ? const Color(0xFF2563EB)
                                     : Colors.grey,
                               ),
                             ],
@@ -1419,7 +1419,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 children: [
                   IconButton(
                     icon: const Icon(Icons.photo_library_rounded,
-                        color: Color(0xFF0F766E)),
+                        color: Color(0xFF2563EB)),
                     onPressed: () async {
                       final res = await FilePicker.platform.pickFiles();
                       if (res != null && res.files.single.path != null) {
@@ -1452,7 +1452,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   ),
                   const SizedBox(width: 6),
                   CircleAvatar(
-                    backgroundColor: const Color(0xFF0F5132),
+                    backgroundColor: const Color(0xFF1E40AF),
                     child: IconButton(
                       icon: const Icon(Icons.send_rounded, color: Colors.white),
                       onPressed: () async {
