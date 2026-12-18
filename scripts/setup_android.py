@@ -21,10 +21,16 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>',
-    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
     '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
 ])
-s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
+if "xmlns:tools" not in s:
+    s = s.replace("<manifest ", "<manifest xmlns:tools=\"http://android.com\" ", 1)
+remove_perms = "\n    ".join([
+    '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
+    '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove"/>',
+    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
+])
+s = s.replace("<application", perms + "\n    " + remove_perms + '\n    <application android:usesCleartextTraffic="true"', 1)
 intent_filter = """            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -108,10 +114,7 @@ open(f"{pkg_dir}/P2PKeepAliveService.kt", "w", encoding="utf-8").write(svc_code)
 kt_code = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -131,17 +134,7 @@ class MainActivity: FlutterActivity() {
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialLink" -> { result.success(initialLink); initialLink = null }
-                "requestBatteryExemption" -> {
-                    try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            val pm = getSystemService(POWER_SERVICE) as PowerManager
-                            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-                            }
-                        }
-                    } catch (_: Exception) {}
-                    result.success(true)
-                }
+
                 else -> result.notImplemented()
             }
         }

@@ -382,7 +382,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     });
 
     await _startPrivateNetworkEngines();
-    try { await _deepLinkChannel.invokeMethod('requestBatteryExemption'); } catch (_) {}
   }
 
   Future<String> _detectLocalIp() async {
@@ -817,11 +816,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ar ? 'مراسلة مباشرة مشفرة' : 'Private P2P Direct',
+                  Text(ar ? 'المحادثات' : 'Chats',
                       style: const TextStyle(
                           fontSize: 17, fontWeight: FontWeight.bold)),
                   Text(
-                    ar ? 'بدون سيرفر • خصوصية تامة' : 'Serverless • End-to-End Encrypted',
+                    ar ? 'متصل مباشر' : 'Direct Connected',
                     style: const TextStyle(
                         fontSize: 11, color: Color(0xFF2563EB)),
                   ),
@@ -911,8 +910,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               const SizedBox(height: 8),
               Text(
                 ar
-                    ? 'امسح باركود هاتف صديقك بالكاميرا وسيُضاف الطرفان تلقائياً لبدء الدردشة المشفرة فوراً!'
-                    : 'Scan your friend\'s QR code with the camera — both devices connect automatically!',
+                    ? 'امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً'
+                    : 'Scan your friend\'s QR code with the camera to start chatting',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
@@ -973,7 +972,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   ? (lastMsg.fileName != null
                       ? '📷 ${lastMsg.fileName}'
                       : lastMsg.text)
-                  : (ar ? 'اضغط لبدء المحادثة المشفرة' : 'Tap to start chat'),
+                  : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Color(0xFF64748B)),
@@ -1262,37 +1261,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   Timer? _refreshTimer;
-  int _lastCount = 0;
 
-  void _scrollToBottom({bool animated = true}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollCtrl.hasClients) return;
-      final maxPos = _scrollCtrl.position.maxScrollExtent;
-      if (animated) {
-        _scrollCtrl.animateTo(maxPos,
-            duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
-      } else {
-        _scrollCtrl.jumpTo(maxPos);
-      }
-    });
+  void _jumpToLatest() {
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   @override
   void initState() {
     super.initState();
-    _scrollToBottom(animated: false);
-    _refreshTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
-      if (!mounted) return;
-      final count = widget.messages
-          .where((m) => m.peerNodeId == widget.peer.nodeId)
-          .length;
-      if (count != _lastCount) {
-        _lastCount = count;
-        setState(() {});
-        _scrollToBottom();
-      } else {
-        setState(() {});
-      }
+    _refreshTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() {});
     });
   }
 
@@ -1314,9 +1298,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final ar = widget.isArabic;
     final chatMsgs = widget.messages
         .where((m) => m.peerNodeId == widget.peer.nodeId)
+        .toList()
+        .reversed
         .toList();
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       backgroundColor: const Color(0xFFF7F8FA),
       appBar: AppBar(
         title: Column(
@@ -1325,10 +1312,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             Text(widget.peer.name, style: const TextStyle(fontSize: 16)),
             Text(
               widget.peer.isOnline
-                  ? (ar ? 'متصل مباشر P2P 🔒' : 'Direct P2P Online 🔒')
-                  : (ar
-                      ? 'بانتظار اتصال الجهاز ⏳'
-                      : 'Waiting for peer device ⏳'),
+                  ? (ar ? 'متصل الآن' : 'Online')
+                  : (ar ? 'غير متصل حالياً' : 'Offline'),
               style: TextStyle(
                   fontSize: 11,
                   color: widget.peer.isOnline
@@ -1343,7 +1328,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           Expanded(
             child: ListView.builder(
               controller: _scrollCtrl,
-              padding: const EdgeInsets.all(14),
+              reverse: true,
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
                 final m = chatMsgs[i];
@@ -1363,13 +1349,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     decoration: BoxDecoration(
                       color: m.isMe ? const Color(0xFFDBEAFE) : Colors.white,
                       borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.05),
-                          blurRadius: 4,
-                          offset: const Offset(0, 1),
-                        ),
-                      ],
+                      border: m.isMe
+                          ? null
+                          : Border.all(color: const Color(0xFFE5E7EB), width: 1),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
@@ -1460,7 +1442,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              color: Colors.white,
+              decoration: const BoxDecoration(
+                color: Color(0xFFF7F8FA),
+                border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1)),
+              ),
               child: Row(
                 children: [
                   IconButton(
@@ -1476,21 +1461,23 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         );
                         _msgCtrl.clear();
                         setState(() {});
+                        _jumpToLatest();
                       }
                     },
                   ),
                   Expanded(
                     child: TextField(
                       controller: _msgCtrl,
+                      onTap: _jumpToLatest,
                       style: const TextStyle(color: Color(0xFF0F172A)),
                       decoration: InputDecoration(
-                        hintText: ar ? 'اكتب رسالة مشفرة...' : 'Type encrypted message...',
+                        hintText: ar ? 'اكتب رسالة...' : 'Type a message...',
                         hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                             borderSide: BorderSide.none),
                         filled: true,
-                        fillColor: const Color(0xFFF1F5F9),
+                        fillColor: Colors.white,
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                       ),
@@ -1498,7 +1485,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   ),
                   const SizedBox(width: 6),
                   CircleAvatar(
-                    backgroundColor: const Color(0xFF1E40AF),
+                    backgroundColor: const Color(0xFF2563EB),
                     child: IconButton(
                       icon: const Icon(Icons.send_rounded, color: Colors.white),
                       onPressed: () async {
@@ -1507,6 +1494,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         _msgCtrl.clear();
                         await widget.onSend(t);
                         setState(() {});
+                        _jumpToLatest();
                       },
                     ),
                   ),
