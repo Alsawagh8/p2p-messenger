@@ -1191,10 +1191,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 const SizedBox(height: 12),
                 Text(
                   ar
-                      ? 'تعذر فتح الكاميرا (${err.errorCode.name})
-يمكنك اختيار صورة الباركود من المعرض:'
-                      : 'Camera unavailable (${err.errorCode.name})
-Pick QR image from gallery:',
+                      ? 'تعذر فتح الكاميرا (${err.errorCode.name})\nيمكنك اختيار صورة الباركود من المعرض:'
+                      : 'Camera unavailable (${err.errorCode.name})\nPick QR image from gallery:',
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 14),
