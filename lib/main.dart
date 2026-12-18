@@ -6,8 +6,11 @@ import 'package:ffi/ffi.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
@@ -137,6 +140,15 @@ class ChatMessage {
     this.delivered = false,
   });
 
+  bool get isImage {
+    final n = (fileName ?? filePath ?? '').toLowerCase();
+    return n.endsWith('.jpg') ||
+        n.endsWith('.jpeg') ||
+        n.endsWith('.png') ||
+        n.endsWith('.webp') ||
+        n.endsWith('.gif');
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'peerNodeId': peerNodeId,
@@ -182,20 +194,25 @@ class P2PMessengerApp extends StatelessWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       theme: ThemeData(
-        brightness: Brightness.dark,
+        brightness: Brightness.light,
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF10B981),
-          brightness: Brightness.dark,
-          surface: const Color(0xFF0B1120),
+          seedColor: const Color(0xFF0F766E),
+          brightness: Brightness.light,
+          surface: const Color(0xFFF3F6F5),
         ),
-        scaffoldBackgroundColor: const Color(0xFF0B1120),
-        cardTheme: CardThemeData(
-          color: const Color(0xFF131C31),
+        scaffoldBackgroundColor: const Color(0xFFF3F6F5),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: Color(0xFF0F5132),
+          foregroundColor: Colors.white,
           elevation: 0,
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 1,
+          shadowColor: Colors.black.withValues(alpha: 0.06),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.07)),
           ),
         ),
       ),
@@ -217,13 +234,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   static const int messagePort = 45889;
 
   final _crypto = RustCryptoBridge();
-  int _tabIndex = 0;
+  final _notifications = FlutterLocalNotificationsPlugin();
+  late final TextEditingController _nameCtrl;
 
+  int _tabIndex = 0;
   String _myNodeId = '';
   String _myPublicKey = '';
   String _mySecretKey = '';
   String _myName = '';
   String _localIp = '';
+  String? _activeChatPeerId;
 
   final Map<String, PeerContact> _contacts = {};
   final List<ChatMessage> _messages = [];
@@ -238,6 +258,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   @override
   void initState() {
     super.initState();
+    _nameCtrl = TextEditingController();
+    _initNotifications();
     _initNode();
   }
 
@@ -247,7 +269,37 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     _flushTimer?.cancel();
     _udpSocket?.close();
     _tcpServer?.close();
+    _nameCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _initNotifications() async {
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const initSettings = InitializationSettings(android: androidInit);
+    await _notifications.initialize(initSettings);
+    await _notifications
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
+  }
+
+  Future<void> _showIncomingNotification(String senderName, String body) async {
+    const androidDetails = AndroidNotificationDetails(
+      'p2p_messages_channel',
+      'Direct P2P Messages',
+      channelDescription: 'Encrypted peer-to-peer incoming messages',
+      importance: Importance.max,
+      priority: Priority.high,
+      playSound: true,
+      enableVibration: true,
+    );
+    const details = NotificationDetails(android: androidDetails);
+    await _notifications.show(
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      senderName,
+      body,
+      details,
+    );
   }
 
   Future<void> _initNode() async {
@@ -262,7 +314,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       nid = idMap['node_id'] ?? '';
       pub = idMap['public_key_b64'] ?? '';
       sec = idMap['secret_key_b64'] ?? '';
-      name = ar ? 'جهازي (${nid.substring(0, 4)})' : 'Device (${nid.substring(0, 4)})';
+      name = ar ? 'مستخدم (${nid.substring(0, 4)})' : 'User (${nid.substring(0, 4)})';
       await prefs.setString('node_id', nid);
       await prefs.setString('pub_key', pub);
       await prefs.setString('sec_key', sec);
@@ -286,6 +338,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
 
     _localIp = await _detectLocalIp();
+    _nameCtrl.text = name;
     setState(() {
       _myNodeId = nid;
       _myPublicKey = pub;
@@ -311,8 +364,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
   Future<void> _saveLocalData() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-        'contacts_json', jsonEncode(_contacts.values.map((e) => e.toJson()).toList()));
+    await prefs.setString('contacts_json',
+        jsonEncode(_contacts.values.map((e) => e.toJson()).toList()));
     await prefs.setString(
         'messages_json', jsonEncode(_messages.map((e) => e.toJson()).toList()));
   }
@@ -324,8 +377,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       _tcpServer!.listen(_handleIncomingConnection);
     } catch (_) {}
 
-    // Private Encrypted Presence: Only contacts mutually added can decrypt and verify presence.
-    // No plaintext identity or public broadcast is ever leaked to strangers.
     try {
       _udpSocket = await RawDatagramSocket.bind(
           InternetAddress.anyIPv4, discoveryPort,
@@ -349,14 +400,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   final inner = jsonDecode(decMap['text'] ?? '{}')
                       as Map<String, dynamic>;
                   if (inner['nodeId'] == peer.nodeId) {
-                    if (!mounted) return;
-                    setState(() {
-                      peer.lastIp = dg.address.address;
-                      peer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
-                      if ((inner['name'] ?? '').toString().isNotEmpty) {
-                        peer.name = inner['name'];
-                      }
-                    });
+                    final newName = (inner['name'] ?? '').toString();
+                    final nameChanged =
+                        newName.isNotEmpty && newName != peer.name;
+                    peer.lastIp = dg.address.address;
+                    peer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+                    if (nameChanged) {
+                      peer.name = newName;
+                      _saveLocalData();
+                    }
+                    if (mounted) setState(() {});
                     break;
                   }
                 }
@@ -367,35 +420,60 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       });
     } catch (_) {}
 
-    _privatePingTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
-      if (_myNodeId.isEmpty || _udpSocket == null || _contacts.isEmpty) return;
-      _localIp = await _detectLocalIp();
-      final innerPlain = jsonEncode({
-        'nodeId': _myNodeId,
-        'name': _myName,
-        'port': messagePort,
-      });
-      for (final peer in _contacts.values) {
-        final encPkt =
-            _crypto.encryptText(_mySecretKey, peer.publicKeyB64, innerPlain);
-        final payload = utf8.encode(jsonEncode({
-          'type': 'P2P_ENC_PING',
-          'pkt': encPkt,
-        }));
-        try {
-          if (peer.lastIp.isNotEmpty) {
-            _udpSocket!.send(payload, InternetAddress(peer.lastIp), discoveryPort);
-          }
-          _udpSocket!
-              .send(payload, InternetAddress('255.255.255.255'), discoveryPort);
-        } catch (_) {}
-      }
-      if (mounted) setState(() {});
+    _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      await _broadcastEncryptedPresence();
     });
 
     _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       _flushPendingMessages();
     });
+  }
+
+  Future<void> _broadcastEncryptedPresence() async {
+    if (_myNodeId.isEmpty || _udpSocket == null || _contacts.isEmpty) return;
+    _localIp = await _detectLocalIp();
+    final innerPlain = jsonEncode({
+      'nodeId': _myNodeId,
+      'name': _myName,
+      'port': messagePort,
+    });
+    for (final peer in _contacts.values) {
+      final encPkt =
+          _crypto.encryptText(_mySecretKey, peer.publicKeyB64, innerPlain);
+      final payload = utf8.encode(jsonEncode({
+        'type': 'P2P_ENC_PING',
+        'pkt': encPkt,
+      }));
+      try {
+        if (peer.lastIp.isNotEmpty) {
+          _udpSocket!.send(payload, InternetAddress(peer.lastIp), discoveryPort);
+        }
+        _udpSocket!
+            .send(payload, InternetAddress('255.255.255.255'), discoveryPort);
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _sendHandshakeToPeer(PeerContact peer) async {
+    if (peer.lastIp.isEmpty) return;
+    try {
+      final packetJson =
+          _crypto.encryptText(_mySecretKey, peer.publicKeyB64, 'P2P_HANDSHAKE');
+      final envelope = jsonEncode({
+        'kind': 'HELLO',
+        'fromNodeId': _myNodeId,
+        'fromName': _myName,
+        'fromPublicKey': _myPublicKey,
+        'fromIp': _localIp,
+        'packet': packetJson,
+      });
+      final socket = await Socket.connect(peer.lastIp, peer.port,
+          timeout: const Duration(seconds: 3));
+      socket.add(utf8.encode(envelope));
+      await socket.flush();
+      await socket.close();
+    } catch (_) {}
   }
 
   Future<void> _handleIncomingConnection(Socket client) async {
@@ -406,38 +484,67 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         try {
           final raw = utf8.decode(chunks);
           final env = jsonDecode(raw) as Map<String, dynamic>;
+          final kind = env['kind'] ?? 'MSG';
           final fromId = env['fromNodeId'] ?? '';
+          final fromName = (env['fromName'] ?? fromId).toString();
           final fromPub = env['fromPublicKey'] ?? '';
-          final msgId = env['msgId'] ?? '${DateTime.now().millisecondsSinceEpoch}';
           final packetJson = env['packet'] ?? '';
-          final fileName = env['fileName'] as String?;
-          final fileB64 = env['fileB64'] as String?;
 
-          // Strict Zero-Trust Allowlist: Silently drop any packet from unadded peers
-          final existingPeer = _contacts[fromId];
-          if (existingPeer == null || existingPeer.publicKeyB64 != fromPub) {
+          if (fromId.isEmpty || fromPub.isEmpty) {
             client.destroy();
             return;
           }
 
+          // Verify cryptographic signature/decryption using shared ECDH key
           final decJson = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
           final decMap = jsonDecode(decJson) as Map<String, dynamic>;
           if (decMap.containsKey('error')) {
             client.destroy();
             return;
           }
+
+          // One-sided QR scan support: If someone scanned my QR and sent a valid
+          // encrypted packet or handshake, auto-register them so both sides can chat immediately!
+          final senderIp = client.remoteAddress.address;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (!_contacts.containsKey(fromId)) {
+            _contacts[fromId] = PeerContact(
+              nodeId: fromId,
+              name: fromName,
+              publicKeyB64: fromPub,
+              lastIp: senderIp,
+              port: messagePort,
+              lastSeenMs: now,
+            );
+            await _saveLocalData();
+            if (mounted) setState(() {});
+          } else {
+            _contacts[fromId]!.lastIp = senderIp;
+            _contacts[fromId]!.lastSeenMs = now;
+            if (fromName.isNotEmpty) {
+              _contacts[fromId]!.name = fromName;
+            }
+          }
+
+          if (kind == 'HELLO') {
+            await _saveLocalData();
+            if (mounted) setState(() {});
+            client.destroy();
+            return;
+          }
+
+          final msgId = env['msgId'] ?? '$now';
           final plainText = decMap['text'] ?? '';
+          final fileName = env['fileName'] as String?;
+          final fileB64 = env['fileB64'] as String?;
 
           String? savedFilePath;
           if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
             final dir = await getApplicationDocumentsDirectory();
-            final f = File('${dir.path}/recv_${DateTime.now().millisecondsSinceEpoch}_$fileName');
+            final f = File('${dir.path}/recv_${now}_$fileName');
             await f.writeAsBytes(base64Decode(fileB64));
             savedFilePath = f.path;
           }
-
-          existingPeer.lastIp = client.remoteAddress.address;
-          existingPeer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
 
           final already = _messages.any((m) => m.id == msgId);
           if (!already) {
@@ -448,11 +555,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               text: plainText,
               fileName: fileName,
               filePath: savedFilePath,
-              timestampMs: DateTime.now().millisecondsSinceEpoch,
+              timestampMs: now,
               delivered: true,
             ));
             await _saveLocalData();
             if (mounted) setState(() {});
+
+            if (_activeChatPeerId != fromId) {
+              final notifBody = fileName != null
+                  ? (ar ? '📷 مرفق: $fileName' : '📷 Attachment: $fileName')
+                  : plainText;
+              await _showIncomingNotification(
+                  _contacts[fromId]?.name ?? fromName, notifBody);
+            }
           }
         } catch (_) {}
         client.destroy();
@@ -472,6 +587,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         fileB64 = base64Encode(bytes);
       }
       final envelope = jsonEncode({
+        'kind': 'MSG',
         'fromNodeId': _myNodeId,
         'fromName': _myName,
         'fromPublicKey': _myPublicKey,
@@ -482,7 +598,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       });
 
       final socket = await Socket.connect(peer.lastIp, peer.port,
-          timeout: const Duration(seconds: 3));
+          timeout: const Duration(seconds: 4));
       socket.add(utf8.encode(envelope));
       await socket.flush();
       await socket.close();
@@ -536,43 +652,84 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
   }
 
-  String _buildInviteCode() {
+  String _buildCompactQrPayload() {
+    // Compact keys so QR code stays low-density and scans instantly
     final raw = jsonEncode({
-      'nodeId': _myNodeId,
-      'name': _myName,
-      'publicKeyB64': _myPublicKey,
-      'ip': _localIp,
-      'port': messagePort,
+      'i': _myNodeId,
+      'n': _myName,
+      'k': _myPublicKey,
+      'a': _localIp,
+      'p': messagePort,
     });
     return 'P2P://${base64Encode(utf8.encode(raw))}';
   }
 
-  void _showAddByInviteDialog() {
+  Future<bool> _processInviteString(String raw) async {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('P2P://')) return false;
+    try {
+      final decoded = utf8.decode(base64Decode(trimmed.substring(6)));
+      final map = jsonDecode(decoded) as Map<String, dynamic>;
+      final peerId = (map['i'] ?? map['nodeId'] ?? '').toString();
+      final pubKey = (map['k'] ?? map['publicKeyB64'] ?? '').toString();
+      final peerName = (map['n'] ?? map['name'] ?? peerId).toString();
+      final peerIp = (map['a'] ?? map['ip'] ?? '').toString();
+      final peerPort = (map['p'] ?? map['port'] ?? messagePort) as int;
+
+      if (peerId.isEmpty || pubKey.isEmpty || peerId == _myNodeId) return false;
+      final peer = PeerContact(
+        nodeId: peerId,
+        name: peerName,
+        publicKeyB64: pubKey,
+        lastIp: peerIp,
+        port: peerPort,
+        lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      setState(() {
+        _contacts[peer.nodeId] = peer;
+        _tabIndex = 0;
+      });
+      await _saveLocalData();
+      // Immediately send encrypted handshake so the other phone adds me automatically!
+      await _sendHandshakeToPeer(peer);
+      await _broadcastEncryptedPresence();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openQrScanner() async {
+    final scanned = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(builder: (_) => QrScannerScreen(isArabic: ar)),
+    );
+    if (scanned != null && scanned.isNotEmpty) {
+      final ok = await _processInviteString(scanned);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ok
+            ? (ar
+                ? '✅ تمت إضافة جهة الاتصال وتفعيل الدردشة المشفرة فوراً!'
+                : '✅ Contact added & encrypted chat activated!')
+            : (ar ? '❌ رمز QR غير صالح' : '❌ Invalid QR code')),
+      ));
+    }
+  }
+
+  void _showPasteCodeDialog() {
     final ctrl = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(ar ? 'إضافة جهة اتصال مشفرة' : 'Add Encrypted Contact'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              ar
-                  ? 'الصق كود الدعوة الخاص بالطرف الآخر (يجب أن يضيفك هو أيضاً لتبادل الرسائل بخصوصية تامة):'
-                  : 'Paste the peer invite code (mutual addition is required for private messaging):',
-              style: const TextStyle(fontSize: 12.5, color: Colors.white70),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: ctrl,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'P2P://...',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
+        title: Text(ar ? 'لصق كود الدعوة' : 'Paste Invite Code'),
+        content: TextField(
+          controller: ctrl,
+          maxLines: 3,
+          decoration: InputDecoration(
+            hintText: 'P2P://...',
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
         ),
         actions: [
           TextButton(
@@ -580,26 +737,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               child: Text(ar ? 'إلغاء' : 'Cancel')),
           FilledButton(
             onPressed: () async {
-              final raw = ctrl.text.trim();
-              if (!raw.startsWith('P2P://')) return;
-              try {
-                final decoded =
-                    utf8.decode(base64Decode(raw.substring(6)));
-                final map = jsonDecode(decoded) as Map<String, dynamic>;
-                final peerId = map['nodeId'] ?? '';
-                if (peerId.isEmpty || peerId == _myNodeId) return;
-                final peer = PeerContact(
-                  nodeId: peerId,
-                  name: map['name'] ?? peerId,
-                  publicKeyB64: map['publicKeyB64'],
-                  lastIp: map['ip'] ?? '',
-                  port: map['port'] ?? messagePort,
-                  lastSeenMs: DateTime.now().millisecondsSinceEpoch,
-                );
-                setState(() => _contacts[peer.nodeId] = peer);
-                await _saveLocalData();
-                if (ctx.mounted) Navigator.pop(ctx);
-              } catch (_) {}
+              final ok = await _processInviteString(ctrl.text);
+              if (ok && ctx.mounted) Navigator.pop(ctx);
             },
             child: Text(ar ? 'إضافة' : 'Add'),
           ),
@@ -615,28 +754,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       onPointerDown: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       child: Scaffold(
         appBar: AppBar(
-          backgroundColor: const Color(0xFF0B1120),
           title: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981).withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.shield_rounded, color: Color(0xFF10B981)),
-              ),
+              const Icon(Icons.shield_rounded, color: Color(0xFF6EE7B7)),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ar ? 'اتصال مباشر خاص' : 'Private P2P Direct',
+                  Text(ar ? 'مراسلة مباشرة مشفرة' : 'Private P2P Direct',
                       style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.bold)),
+                          fontSize: 17, fontWeight: FontWeight.bold)),
                   Text(
-                    ar ? 'مخفي عن الغرباء • بدون سيرفر' : 'Stealth Mode • Zero Server',
+                    ar ? 'بدون سيرفر • خصوصية تامة' : 'Serverless • End-to-End Encrypted',
                     style: const TextStyle(
-                        fontSize: 11, color: Color(0xFF6EE7B7)),
+                        fontSize: 11, color: Color(0xFFA7F3D0)),
                   ),
                 ],
               ),
@@ -644,9 +775,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           ),
           actions: [
             IconButton(
-              icon: const Icon(Icons.person_add_alt_1_rounded),
-              tooltip: ar ? 'إضافة بكود الدعوة' : 'Add via Invite',
-              onPressed: _showAddByInviteDialog,
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              tooltip: ar ? 'مسح باركود صديق' : 'Scan Friend QR',
+              onPressed: _openQrScanner,
+            ),
+            IconButton(
+              icon: const Icon(Icons.paste_rounded),
+              tooltip: ar ? 'لصق كود' : 'Paste Code',
+              onPressed: _showPasteCodeDialog,
             ),
           ],
         ),
@@ -657,20 +793,32 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             _buildIdentityTab(),
           ],
         ),
+        floatingActionButton: _tabIndex == 0
+            ? FloatingActionButton.extended(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                onPressed: _openQrScanner,
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                label: Text(ar ? 'مسح باركود' : 'Scan QR'),
+              )
+            : null,
         bottomNavigationBar: NavigationBar(
-          backgroundColor: const Color(0xFF131C31),
+          backgroundColor: Colors.white,
+          indicatorColor: const Color(0xFFD1FAE5),
           selectedIndex: _tabIndex,
           onDestinationSelected: (i) => setState(() => _tabIndex = i),
           destinations: [
             NavigationDestination(
               icon: const Icon(Icons.chat_bubble_outline_rounded),
-              selectedIcon: const Icon(Icons.chat_bubble_rounded),
+              selectedIcon: const Icon(Icons.chat_bubble_rounded,
+                  color: Color(0xFF0F5132)),
               label: ar ? 'المحادثات' : 'Chats',
             ),
             NavigationDestination(
-              icon: const Icon(Icons.verified_user_outlined),
-              selectedIcon: const Icon(Icons.verified_user_rounded),
-              label: ar ? 'هويتي والدعوة' : 'My Identity',
+              icon: const Icon(Icons.qr_code_2_rounded),
+              selectedIcon: const Icon(Icons.qr_code_2_rounded,
+                  color: Color(0xFF0F5132)),
+              label: ar ? 'باركودي وهويتي' : 'My QR & ID',
             ),
           ],
         ),
@@ -687,22 +835,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.visibility_off_rounded,
-                  size: 64, color: Colors.white.withValues(alpha: 0.25)),
-              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFD1FAE5),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.qr_code_scanner_rounded,
+                    size: 54, color: Color(0xFF0F5132)),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                ar ? 'لا توجد محادثات بعد' : 'No chats yet',
+                style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 8),
               Text(
                 ar
-                    ? 'جهازك مخفي تماماً عن أي شخص لم تُضفه\n\nللبدء:\n١. انسخ «كود الدعوة» من تبويب «هويتي» وأرسله للطرف الآخر.\n٢. اضغط أيقونة الإضافة بالأعلى للصق كود دعوته.'
-                    : 'Your device is completely invisible to strangers.\n\nTo start:\n1. Copy your Invite Code from "My Identity".\n2. Tap Add above to paste your contact\'s Invite Code.',
+                    ? 'امسح باركود هاتف صديقك بالكاميرا وسيُضاف الطرفان تلقائياً لبدء الدردشة المشفرة فوراً!'
+                    : 'Scan your friend\'s QR code with the camera — both devices connect automatically!',
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                    height: 1.5, color: Colors.white.withValues(alpha: 0.75)),
-              ),
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: _showAddByInviteDialog,
-                icon: const Icon(Icons.person_add_alt_1_rounded),
-                label: Text(ar ? 'إضافة جهة اتصال بكود الدعوة' : 'Add Contact Code'),
+                style: const TextStyle(
+                    height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
               ),
             ],
           ),
@@ -725,55 +882,82 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             leading: Stack(
               children: [
                 CircleAvatar(
-                  radius: 24,
-                  backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.2),
-                  child: Text(peer.name.isNotEmpty ? peer.name[0] : 'P',
-                      style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF10B981))),
+                  radius: 25,
+                  backgroundColor: const Color(0xFFD1FAE5),
+                  child: Text(
+                    peer.name.isNotEmpty ? peer.name[0] : 'P',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 18,
+                        color: Color(0xFF0F5132)),
+                  ),
                 ),
                 Positioned(
                   bottom: 0,
                   right: 0,
                   child: Container(
-                    width: 12,
-                    height: 12,
+                    width: 13,
+                    height: 13,
                     decoration: BoxDecoration(
-                      color: peer.isOnline ? Colors.greenAccent : Colors.grey,
+                      color: peer.isOnline
+                          ? const Color(0xFF10B981)
+                          : Colors.grey.shade400,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                          color: const Color(0xFF131C31), width: 2),
+                      border: Border.all(color: Colors.white, width: 2),
                     ),
                   ),
                 ),
               ],
             ),
             title: Text(peer.name,
-                style: const TextStyle(fontWeight: FontWeight.bold)),
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
             subtitle: Text(
               lastMsg != null
                   ? (lastMsg.fileName != null
-                      ? '📎 ${lastMsg.fileName}'
+                      ? '📷 ${lastMsg.fileName}'
                       : lastMsg.text)
-                  : (ar ? 'محادثة خاصة مشفرة من جهاز لجهاز' : 'Private E2EE chat'),
+                  : (ar ? 'اضغط لبدء المحادثة المشفرة' : 'Tap to start chat'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Color(0xFF64748B)),
             ),
-            trailing: Text(peer.nodeId.substring(0, 4),
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => DirectChatScreen(
-                  peer: peer,
-                  isArabic: ar,
-                  messages: _messages,
-                  onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
-                      peer, txt,
-                      fileName: fileName, filePath: filePath),
+            trailing: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  peer.isOnline
+                      ? (ar ? 'متصل' : 'Online')
+                      : (ar ? 'غير متصل' : 'Offline'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: peer.isOnline
+                        ? const Color(0xFF059669)
+                        : Colors.grey,
+                  ),
                 ),
-              ),
-            ).then((_) => setState(() {})),
+              ],
+            ),
+            onTap: () {
+              _activeChatPeerId = peer.nodeId;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DirectChatScreen(
+                    peer: peer,
+                    isArabic: ar,
+                    messages: _messages,
+                    onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
+                        peer, txt,
+                        fileName: fileName, filePath: filePath),
+                  ),
+                ),
+              ).then((_) {
+                _activeChatPeerId = null;
+                if (mounted) setState(() {});
+              });
+            },
           ),
         );
       },
@@ -781,7 +965,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   Widget _buildIdentityTab() {
-    final nameCtrl = TextEditingController(text: _myName);
+    final qrData = _myNodeId.isEmpty ? 'P2P' : _buildCompactQrPayload();
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -789,33 +973,50 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(ar ? 'هويتك التشفيرية الخاصة' : 'Your Private Crypto Identity',
-                    style: const TextStyle(
-                        fontSize: 16, fontWeight: FontWeight.bold)),
+                Text(
+                  ar
+                      ? 'اجعل صديقك يمسح هذا الباركود لإضافتك فوراً'
+                      : 'Have your friend scan this QR code to connect',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F172A)),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                        color: const Color(0xFF0F766E).withValues(alpha: 0.25),
+                        width: 2),
+                  ),
+                  child: QrImageView(
+                    data: qrData,
+                    version: QrVersions.auto,
+                    size: 220,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 SelectableText(
                   'ID: $_myNodeId',
                   style: const TextStyle(
                       fontFamily: 'monospace',
-                      fontSize: 18,
-                      color: Color(0xFF10B981),
+                      fontSize: 16,
+                      color: Color(0xFF0F766E),
                       fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  ar
-                      ? 'لا يراك أي جهاز إلا من تشاركه كود دعوتك ويضيفك'
-                      : 'Completely invisible unless you exchange invite codes',
-                  style: TextStyle(
-                      fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
                 ),
                 const SizedBox(height: 14),
                 TextField(
-                  controller: nameCtrl,
+                  controller: _nameCtrl,
                   decoration: InputDecoration(
-                    labelText: ar ? 'الاسم الظاهر لجهات اتصالك فقط' : 'Private Display Name',
+                    labelText: ar ? 'اسمك الظاهر لجهات اتصالك' : 'Your Display Name',
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
@@ -823,30 +1024,38 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    FilledButton.icon(
-                      onPressed: () async {
-                        final prefs = await SharedPreferences.getInstance();
-                        await prefs.setString(
-                            'display_name', nameCtrl.text.trim());
-                        setState(() => _myName = nameCtrl.text.trim());
-                      },
-                      icon: const Icon(Icons.save_rounded),
-                      label: Text(ar ? 'حفظ' : 'Save'),
-                    ),
-                    const SizedBox(width: 8),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(
-                              ClipboardData(text: _buildInviteCode()));
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0F5132)),
+                        onPressed: () async {
+                          final newName = _nameCtrl.text.trim();
+                          if (newName.isEmpty) return;
+                          final prefs = await SharedPreferences.getInstance();
+                          await prefs.setString('display_name', newName);
+                          setState(() => _myName = newName);
+                          await _broadcastEncryptedPresence();
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                               content: Text(ar
-                                  ? '✅ تم نسخ كود الدعوة الخاص بك!'
-                                  : '✅ Private invite code copied!')));
+                                  ? '✅ تم حفظ الاسم وتحديثه عند جهات اتصالك!'
+                                  : '✅ Name saved & synced to contacts!')));
                         },
-                        icon: const Icon(Icons.copy_rounded),
-                        label: Text(ar ? 'نسخ كود الدعوة' : 'Copy Invite Code'),
+                        icon: const Icon(Icons.check_rounded),
+                        label: Text(ar ? 'حفظ الاسم' : 'Save Name'),
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: qrData));
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(ar
+                                ? '✅ تم نسخ الكود الاحتياطي'
+                                : '✅ Backup code copied')));
+                      },
+                      icon: const Icon(Icons.copy_rounded, size: 18),
+                      label: Text(ar ? 'نسخ الكود' : 'Copy Code'),
                     ),
                   ],
                 ),
@@ -863,8 +1072,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 ? 'حذف جميع الرسائل من الهاتف نهائياً'
                 : 'Wipe All Local Messages'),
             subtitle: Text(ar
-                ? 'لا توجد أي نسخة على أي سيرفر في العالم'
-                : 'Zero cloud copies exist anywhere'),
+                ? 'كل بياناتك محفوظة محلياً فقط بدون أي سيرفر'
+                : 'Stored locally only — zero cloud copies'),
             onTap: () async {
               setState(() => _messages.clear());
               await _saveLocalData();
@@ -872,6 +1081,42 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class QrScannerScreen extends StatefulWidget {
+  final bool isArabic;
+  const QrScannerScreen({super.key, required this.isArabic});
+
+  @override
+  State<QrScannerScreen> createState() => _QrScannerScreenState();
+}
+
+class _QrScannerScreenState extends State<QrScannerScreen> {
+  bool _done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.isArabic
+            ? 'وجّه الكاميرا نحو باركود صديقك'
+            : 'Scan Friend QR Code'),
+      ),
+      body: MobileScanner(
+        onDetect: (capture) {
+          if (_done) return;
+          for (final barcode in capture.barcodes) {
+            final val = barcode.rawValue ?? '';
+            if (val.startsWith('P2P://')) {
+              _done = true;
+              Navigator.pop(context, val);
+              break;
+            }
+          }
+        },
+      ),
     );
   }
 }
@@ -914,6 +1159,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     super.dispose();
   }
 
+  String _fmtTime(int ms) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
@@ -922,8 +1172,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         .toList();
 
     return Scaffold(
+      backgroundColor: const Color(0xFFE7ECE9),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF131C31),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -937,8 +1187,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               style: TextStyle(
                   fontSize: 11,
                   color: widget.peer.isOnline
-                      ? Colors.greenAccent
-                      : Colors.amberAccent),
+                      ? const Color(0xFFA7F3D0)
+                      : Colors.amberAccent.shade100),
             ),
           ],
         ),
@@ -951,56 +1201,109 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
                 final m = chatMsgs[i];
+                final hasValidImage = m.isImage &&
+                    m.filePath != null &&
+                    File(m.filePath!).existsSync();
+
                 return Align(
                   alignment: m.isMe
                       ? AlignmentDirectional.centerEnd
                       : AlignmentDirectional.centerStart,
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 10),
+                    padding: const EdgeInsets.all(10),
                     constraints: BoxConstraints(
-                        maxWidth: MediaQuery.of(context).size.width * 0.76),
+                        maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
-                      color: m.isMe
-                          ? const Color(0xFF065F46)
-                          : const Color(0xFF1E293B),
+                      color: m.isMe ? const Color(0xFFD1FAE5) : Colors.white,
                       borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 4,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        if (m.fileName != null)
+                        if (hasValidImage)
+                          GestureDetector(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => FullscreenImageViewer(
+                                  imagePath: m.filePath!,
+                                  title: m.fileName ?? '',
+                                ),
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.file(
+                                File(m.filePath!),
+                                width: 230,
+                                height: 230,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          )
+                        else if (m.fileName != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 4),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(Icons.insert_drive_file_rounded,
-                                    size: 16),
+                                    size: 18, color: Color(0xFF0F766E)),
                                 const SizedBox(width: 6),
                                 Flexible(
-                                    child: Text(m.fileName!,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold))),
+                                  child: Text(
+                                    m.fileName!,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF0F172A)),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
                         if (m.text.isNotEmpty)
-                          Text(m.text, style: const TextStyle(fontSize: 15)),
-                        if (m.isMe)
                           Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Icon(
-                              m.delivered
-                                  ? Icons.done_all_rounded
-                                  : Icons.schedule_rounded,
-                              size: 14,
-                              color: m.delivered
-                                  ? Colors.greenAccent
-                                  : Colors.white54,
+                            padding: EdgeInsets.only(
+                                top: hasValidImage ? 6 : 0,
+                                left: 4,
+                                right: 4),
+                            child: Text(
+                              m.text,
+                              style: const TextStyle(
+                                  fontSize: 15.5, color: Color(0xFF0F172A)),
                             ),
                           ),
+                        const SizedBox(height: 4),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _fmtTime(m.timestampMs),
+                              style: const TextStyle(
+                                  fontSize: 10.5, color: Color(0xFF64748B)),
+                            ),
+                            if (m.isMe) ...[
+                              const SizedBox(width: 4),
+                              Icon(
+                                m.delivered
+                                    ? Icons.done_all_rounded
+                                    : Icons.schedule_rounded,
+                                size: 15,
+                                color: m.delivered
+                                    ? const Color(0xFF059669)
+                                    : Colors.grey,
+                              ),
+                            ],
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -1011,11 +1314,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              color: const Color(0xFF131C31),
+              color: Colors.white,
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(Icons.attach_file_rounded),
+                    icon: const Icon(Icons.photo_library_rounded,
+                        color: Color(0xFF0F766E)),
                     onPressed: () async {
                       final res = await FilePicker.platform.pickFiles();
                       if (res != null && res.files.single.path != null) {
@@ -1032,15 +1336,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   Expanded(
                     child: TextField(
                       controller: _msgCtrl,
+                      style: const TextStyle(color: Color(0xFF0F172A)),
                       decoration: InputDecoration(
-                        hintText: ar
-                            ? 'رسالة مشفرة من جهاز لجهاز...'
-                            : 'Encrypted P2P message...',
+                        hintText: ar ? 'اكتب رسالة مشفرة...' : 'Type encrypted message...',
+                        hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
                         border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(24),
                             borderSide: BorderSide.none),
                         filled: true,
-                        fillColor: const Color(0xFF0B1120),
+                        fillColor: const Color(0xFFF1F5F9),
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 10),
                       ),
@@ -1048,9 +1352,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   ),
                   const SizedBox(width: 6),
                   CircleAvatar(
-                    backgroundColor: const Color(0xFF10B981),
+                    backgroundColor: const Color(0xFF0F5132),
                     child: IconButton(
-                      icon: const Icon(Icons.send_rounded, color: Colors.black),
+                      icon: const Icon(Icons.send_rounded, color: Colors.white),
                       onPressed: () async {
                         final t = _msgCtrl.text.trim();
                         if (t.isEmpty) return;
@@ -1065,6 +1369,36 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class FullscreenImageViewer extends StatelessWidget {
+  final String imagePath;
+  final String title;
+
+  const FullscreenImageViewer({
+    super.key,
+    required this.imagePath,
+    required this.title,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(title, style: const TextStyle(fontSize: 14)),
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.5,
+          maxScale: 4.0,
+          child: Image.file(File(imagePath)),
+        ),
       ),
     );
   }
