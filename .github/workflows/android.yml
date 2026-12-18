@@ -47,76 +47,9 @@ jobs:
           flutter pub get && rm -rf test
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts || true
-          python3 - << 'DESUG_EOF'
-          gp = "android/app/build.gradle.kts"
-          gs = open(gp).read()
-          gs = gs.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
-          gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
-          open(gp, "w").write(gs)
-          DESUG_EOF
-          NDK_VER="28.2.13676358"
-          if [ -n "$NDK_VER" ]; then sed -i "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"$NDK_VER\"/" android/app/build.gradle.kts || true; fi
+          sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "28.2.13676358"/' android/app/build.gradle.kts || true
           sed -i 's/android:label="p2p_messenger"/android:label="P2P Direct"/g' android/app/src/main/AndroidManifest.xml
-          python3 - << 'PYEOF'
-          p = "android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          perms = "\n    ".join([
-              '<uses-permission android:name="android.permission.INTERNET"/>',
-              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
-              '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
-              '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
-              '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>',
-              '<uses-permission android:name="android.permission.CAMERA"/>',
-              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
-              '<uses-permission android:name="android.permission.VIBRATE"/>',
-          ])
-          s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
-          intent_filter = '''            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="p2pdirect" android:host="connect" />
-            </intent-filter>
-        </activity>'''
-          s = s.replace("</activity>", intent_filter, 1)
-          open(p, "w").write(s)
-          kt_path = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger/MainActivity.kt"
-          kt_code = '''package io.github.alsawagh8.p2p_messenger
-
-          import android.content.Intent
-          import io.flutter.embedding.android.FlutterActivity
-          import io.flutter.embedding.engine.FlutterEngine
-          import io.flutter.plugin.common.MethodChannel
-
-          class MainActivity: FlutterActivity() {
-          private var initialLink: String? = null
-          private var channel: MethodChannel? = null
-
-          override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-          super.configureFlutterEngine(flutterEngine)
-          initialLink = intent?.dataString
-          channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
-          channel?.setMethodCallHandler { call, result ->
-          if (call.method == "getInitialLink") {
-          result.success(initialLink)
-          initialLink = null
-          } else {
-          result.notImplemented()
-          }
-          }
-          }
-
-          override fun onNewIntent(intent: Intent) {
-          super.onNewIntent(intent)
-          setIntent(intent)
-          intent.dataString?.let { link ->
-          channel?.invokeMethod("onLink", link)
-          }
-          }
-          }
-          '''
-          open(kt_path, "w").write(kt_code)
-          PYEOF
+          python3 scripts/setup_android.py
 
       - name: Configure Official Release Signing
         env:
@@ -128,37 +61,15 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
             printf "storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n" "$KEYSTORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS" > android/key.properties
-            python3 - << 'PYEOF'
-          import os
+            python3 -c '
           p = "android/app/build.gradle.kts"
           s = open(p).read()
-          imports = "import java.util.Properties\nimport java.io.FileInputStream\n"
-          if "FileInputStream" not in s:
-              s = imports + s
-          signing_block = """    signingConfigs {
-                  create("release") {
-                      val keystorePropertiesFile = rootProject.file("key.properties")
-                      val keystoreProperties = Properties()
-                      keystoreProperties.load(FileInputStream(keystorePropertiesFile))
-                      keyAlias = keystoreProperties.getProperty("keyAlias")
-                      keyPassword = keystoreProperties.getProperty("keyPassword")
-                      storeFile = file(keystoreProperties.getProperty("storeFile"))
-                      storePassword = keystoreProperties.getProperty("storePassword")
-                  }
-              }"""
-          s = s.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
-          s = s.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+          s = "import java.util.Properties\nimport java.io.FileInputStream\n" + s
+          sb = "    signingConfigs {\n        create(\"release\") {\n            val kp = rootProject.file(\"key.properties\")\n            val props = Properties()\n            props.load(FileInputStream(kp))\n            keyAlias = props.getProperty(\"keyAlias\")\n            keyPassword = props.getProperty(\"keyPassword\")\n            storeFile = file(props.getProperty(\"storeFile\"))\n            storePassword = props.getProperty(\"storePassword\")\n        }\n    }\n"
+          s = s.replace("buildTypes {", sb + "    buildTypes {", 1)
+          s = s.replace("signingConfig = signingConfigs.getByName(\"debug\")", "signingConfig = signingConfigs.getByName(\"release\")")
           open(p, "w").write(s)
-          PYEOF
-          fi
-
-      - name: Point Gradle to Pre-installed Android NDK
-        run: |
-          INSTALLED_NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n 1)
-          echo "Using pre-installed NDK: $INSTALLED_NDK"
-          if [ -n "$INSTALLED_NDK" ]; then
-            echo "ndk.dir=$INSTALLED_NDK" >> android/local.properties
-            sed -i "s/ndkVersion = .*/ndkVersion = \"$(basename "$INSTALLED_NDK")\"/" android/app/build.gradle.kts || true
+          '
           fi
 
       - name: Build Rust P2P Crypto Core
@@ -166,7 +77,6 @@ jobs:
         run: |
           mkdir -p ../android/app/src/main/jniLibs
           cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release
-          ls -lh ../android/app/src/main/jniLibs/arm64-v8a/
 
       - name: Build Release APK
         run: |
