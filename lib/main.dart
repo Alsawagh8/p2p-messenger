@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
+import 'dart:isolate';
 import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:file_picker/file_picker.dart';
@@ -20,6 +21,12 @@ typedef _CryptoNative = ffi.Pointer<Utf8> Function(
     ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _CryptoDart = ffi.Pointer<Utf8> Function(
     ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
+typedef _TwoStrNative = ffi.Pointer<Utf8> Function(
+    ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
+typedef _TwoStrDart = ffi.Pointer<Utf8> Function(
+    ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
+typedef _OneStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>);
+typedef _OneStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>);
 typedef _FreeNative = ffi.Void Function(ffi.Pointer<Utf8>);
 typedef _FreeDart = void Function(ffi.Pointer<Utf8>);
 
@@ -28,6 +35,9 @@ class RustCryptoBridge {
   late final _GenIdDart _genId;
   late final _CryptoDart _encrypt;
   late final _CryptoDart _decrypt;
+  late final _OneStrDart _getIrohId;
+  late final _TwoStrDart _startIrohNode;
+  late final _TwoStrDart _sendIrohEnvelope;
   late final _FreeDart _free;
 
   RustCryptoBridge._() {
@@ -35,7 +45,50 @@ class RustCryptoBridge {
     _genId = lib.lookupFunction<_GenIdNative, _GenIdDart>('p2p_generate_identity');
     _encrypt = lib.lookupFunction<_CryptoNative, _CryptoDart>('p2p_encrypt_text');
     _decrypt = lib.lookupFunction<_CryptoNative, _CryptoDart>('p2p_decrypt_text');
+    _getIrohId = lib.lookupFunction<_OneStrNative, _OneStrDart>('p2p_get_iroh_id');
+    _startIrohNode = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_start_iroh_node');
+    _sendIrohEnvelope = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_send_iroh_envelope');
     _free = lib.lookupFunction<_FreeNative, _FreeDart>('p2p_free_string');
+  }
+
+  String getIrohId(String mySecretB64) {
+    final p1 = mySecretB64.toNativeUtf8();
+    try {
+      final resPtr = _getIrohId(p1);
+      final out = resPtr.toDartString();
+      _free(resPtr);
+      return out;
+    } finally {
+      calloc.free(p1);
+    }
+  }
+
+  Map<String, dynamic> startIrohNode(String mySecretB64, String inboxDir) {
+    final p1 = mySecretB64.toNativeUtf8();
+    final p2 = inboxDir.toNativeUtf8();
+    try {
+      final resPtr = _startIrohNode(p1, p2);
+      final out = resPtr.toDartString();
+      _free(resPtr);
+      return jsonDecode(out) as Map<String, dynamic>;
+    } finally {
+      calloc.free(p1);
+      calloc.free(p2);
+    }
+  }
+
+  Map<String, dynamic> sendIrohEnvelope(String peerIrohId, String envelopeJson) {
+    final p1 = peerIrohId.toNativeUtf8();
+    final p2 = envelopeJson.toNativeUtf8();
+    try {
+      final resPtr = _sendIrohEnvelope(p1, p2);
+      final out = resPtr.toDartString();
+      _free(resPtr);
+      return jsonDecode(out) as Map<String, dynamic>;
+    } finally {
+      calloc.free(p1);
+      calloc.free(p2);
+    }
   }
 
   factory RustCryptoBridge() => _instance ??= RustCryptoBridge._();
@@ -84,6 +137,7 @@ class PeerContact {
   final String nodeId;
   String name;
   final String publicKeyB64;
+  String irohId;
   String lastIp;
   int port;
   int lastSeenMs;
@@ -92,19 +146,22 @@ class PeerContact {
     required this.nodeId,
     required this.name,
     required this.publicKeyB64,
+    this.irohId = '',
     this.lastIp = '',
     this.port = 45889,
     this.lastSeenMs = 0,
   });
 
   bool get isOnline =>
-      lastIp.isNotEmpty &&
-      (DateTime.now().millisecondsSinceEpoch - lastSeenMs) < 12000;
+      irohId.isNotEmpty ||
+      (lastIp.isNotEmpty &&
+          (DateTime.now().millisecondsSinceEpoch - lastSeenMs) < 12000);
 
   Map<String, dynamic> toJson() => {
         'nodeId': nodeId,
         'name': name,
         'publicKeyB64': publicKeyB64,
+        'irohId': irohId,
         'lastIp': lastIp,
         'port': port,
         'lastSeenMs': lastSeenMs,
@@ -114,6 +171,7 @@ class PeerContact {
         nodeId: j['nodeId'] ?? '',
         name: j['name'] ?? 'جهاز',
         publicKeyB64: j['publicKeyB64'] ?? '',
+        irohId: j['irohId'] ?? '',
         lastIp: j['lastIp'] ?? '',
         port: j['port'] ?? 45889,
         lastSeenMs: j['lastSeenMs'] ?? 0,
@@ -242,6 +300,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   String _myNodeId = '';
   String _myPublicKey = '';
   String _mySecretKey = '';
+  String _myIrohId = '';
   String _myName = '';
   String _localIp = '';
   String? _activeChatPeerId;
@@ -373,15 +432,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     }
 
     _localIp = await _detectLocalIp();
+    final irohId = _crypto.getIrohId(sec);
     _nameCtrl.text = name;
     setState(() {
       _myNodeId = nid;
       _myPublicKey = pub;
       _mySecretKey = sec;
+      _myIrohId = irohId;
       _myName = name;
     });
 
     await _startPrivateNetworkEngines();
+    await _startIrohInternetEngine();
   }
 
   Future<String> _detectLocalIp() async {
@@ -490,25 +552,143 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _sendHandshakeToPeer(PeerContact peer) async {
-    if (peer.lastIp.isEmpty) return;
+  Future<void> _startIrohInternetEngine() async {
+    if (_mySecretKey.isEmpty) return;
     try {
-      final packetJson =
-          _crypto.encryptText(_mySecretKey, peer.publicKeyB64, 'P2P_HANDSHAKE');
-      final envelope = jsonEncode({
-        'kind': 'HELLO',
-        'fromNodeId': _myNodeId,
-        'fromName': _myName,
-        'fromPublicKey': _myPublicKey,
-        'fromIp': _localIp,
-        'packet': packetJson,
+      final docs = await getApplicationDocumentsDirectory();
+      final inboxDir = Directory('${docs.path}/iroh_inbox');
+      await inboxDir.create(recursive: true);
+      final sec = _mySecretKey;
+      final path = inboxDir.path;
+      await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
+
+      Timer.periodic(const Duration(milliseconds: 900), (_) async {
+        if (!inboxDir.existsSync()) return;
+        final files = inboxDir.listSync().whereType<File>().toList();
+        for (final f in files) {
+          try {
+            final raw = await f.readAsString();
+            await f.delete();
+            await _processIncomingEnvelope(raw, '');
+          } catch (_) {
+            try { await f.delete(); } catch (_) {}
+          }
+        }
       });
-      final socket = await Socket.connect(peer.lastIp, peer.port,
-          timeout: const Duration(seconds: 3));
-      socket.add(utf8.encode(envelope));
-      await socket.flush();
-      await socket.close();
     } catch (_) {}
+  }
+
+  Future<void> _processIncomingEnvelope(String raw, String senderIp) async {
+    try {
+      final env = jsonDecode(raw) as Map<String, dynamic>;
+      final kind = env['kind'] ?? 'MSG';
+      final fromId = env['fromNodeId'] ?? '';
+      final fromName = (env['fromName'] ?? fromId).toString();
+      final fromPub = env['fromPublicKey'] ?? '';
+      final fromIroh = (env['fromIrohId'] ?? '').toString();
+      final packetJson = env['packet'] ?? '';
+
+      if (fromId.isEmpty || fromPub.isEmpty) return;
+
+      final decJson = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
+      final decMap = jsonDecode(decJson) as Map<String, dynamic>;
+      if (decMap.containsKey('error')) return;
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (!_contacts.containsKey(fromId)) {
+        _contacts[fromId] = PeerContact(
+          nodeId: fromId,
+          name: fromName,
+          publicKeyB64: fromPub,
+          irohId: fromIroh,
+          lastIp: senderIp,
+          port: messagePort,
+          lastSeenMs: now,
+        );
+        await _saveLocalData();
+        if (mounted) setState(() {});
+      } else {
+        if (senderIp.isNotEmpty) _contacts[fromId]!.lastIp = senderIp;
+        if (fromIroh.isNotEmpty) _contacts[fromId]!.irohId = fromIroh;
+        _contacts[fromId]!.lastSeenMs = now;
+        if (fromName.isNotEmpty) {
+          _contacts[fromId]!.name = fromName;
+        }
+      }
+
+      if (kind == 'HELLO') {
+        await _saveLocalData();
+        if (mounted) setState(() {});
+        return;
+      }
+
+      final msgId = env['msgId'] ?? '$now';
+      final plainText = decMap['text'] ?? '';
+      final fileName = env['fileName'] as String?;
+      final fileB64 = env['fileB64'] as String?;
+
+      String? savedFilePath;
+      if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
+        final dir = await getApplicationDocumentsDirectory();
+        final f = File('${dir.path}/recv_${now}_$fileName');
+        await f.writeAsBytes(base64Decode(fileB64));
+        savedFilePath = f.path;
+      }
+
+      final already = _messages.any((m) => m.id == msgId);
+      if (!already) {
+        _messages.add(ChatMessage(
+          id: msgId,
+          peerNodeId: fromId,
+          isMe: false,
+          text: plainText,
+          fileName: fileName,
+          filePath: savedFilePath,
+          timestampMs: now,
+          delivered: true,
+        ));
+        await _saveLocalData();
+        if (mounted) setState(() {});
+
+        if (_activeChatPeerId != fromId) {
+          final notifBody = fileName != null
+              ? (ar ? '📷 مرفق: $fileName' : '📷 Attachment: $fileName')
+              : plainText;
+          await _showIncomingNotification(
+              fromId, _contacts[fromId]?.name ?? fromName, notifBody);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _sendHandshakeToPeer(PeerContact peer) async {
+    final packetJson =
+        _crypto.encryptText(_mySecretKey, peer.publicKeyB64, 'P2P_HANDSHAKE');
+    final envelope = jsonEncode({
+      'kind': 'HELLO',
+      'fromNodeId': _myNodeId,
+      'fromName': _myName,
+      'fromPublicKey': _myPublicKey,
+      'fromIrohId': _myIrohId,
+      'fromIp': _localIp,
+      'packet': packetJson,
+    });
+    if (peer.lastIp.isNotEmpty) {
+      try {
+        final socket = await Socket.connect(peer.lastIp, peer.port,
+            timeout: const Duration(seconds: 2));
+        socket.add(utf8.encode(envelope));
+        await socket.flush();
+        await socket.close();
+        return;
+      } catch (_) {}
+    }
+    if (peer.irohId.isNotEmpty) {
+      try {
+        final target = peer.irohId;
+        await Isolate.run(() => RustCryptoBridge().sendIrohEnvelope(target, envelope));
+      } catch (_) {}
+    }
   }
 
   Future<void> _handleIncomingConnection(Socket client) async {
@@ -516,95 +696,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     client.listen(
       (data) => chunks.addAll(data),
       onDone: () async {
-        try {
-          final raw = utf8.decode(chunks);
-          final env = jsonDecode(raw) as Map<String, dynamic>;
-          final kind = env['kind'] ?? 'MSG';
-          final fromId = env['fromNodeId'] ?? '';
-          final fromName = (env['fromName'] ?? fromId).toString();
-          final fromPub = env['fromPublicKey'] ?? '';
-          final packetJson = env['packet'] ?? '';
-
-          if (fromId.isEmpty || fromPub.isEmpty) {
-            client.destroy();
-            return;
-          }
-
-          // Verify cryptographic signature/decryption using shared ECDH key
-          final decJson = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
-          final decMap = jsonDecode(decJson) as Map<String, dynamic>;
-          if (decMap.containsKey('error')) {
-            client.destroy();
-            return;
-          }
-
-          // One-sided QR scan support: If someone scanned my QR and sent a valid
-          // encrypted packet or handshake, auto-register them so both sides can chat immediately!
-          final senderIp = client.remoteAddress.address;
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (!_contacts.containsKey(fromId)) {
-            _contacts[fromId] = PeerContact(
-              nodeId: fromId,
-              name: fromName,
-              publicKeyB64: fromPub,
-              lastIp: senderIp,
-              port: messagePort,
-              lastSeenMs: now,
-            );
-            await _saveLocalData();
-            if (mounted) setState(() {});
-          } else {
-            _contacts[fromId]!.lastIp = senderIp;
-            _contacts[fromId]!.lastSeenMs = now;
-            if (fromName.isNotEmpty) {
-              _contacts[fromId]!.name = fromName;
-            }
-          }
-
-          if (kind == 'HELLO') {
-            await _saveLocalData();
-            if (mounted) setState(() {});
-            client.destroy();
-            return;
-          }
-
-          final msgId = env['msgId'] ?? '$now';
-          final plainText = decMap['text'] ?? '';
-          final fileName = env['fileName'] as String?;
-          final fileB64 = env['fileB64'] as String?;
-
-          String? savedFilePath;
-          if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
-            final dir = await getApplicationDocumentsDirectory();
-            final f = File('${dir.path}/recv_${now}_$fileName');
-            await f.writeAsBytes(base64Decode(fileB64));
-            savedFilePath = f.path;
-          }
-
-          final already = _messages.any((m) => m.id == msgId);
-          if (!already) {
-            _messages.add(ChatMessage(
-              id: msgId,
-              peerNodeId: fromId,
-              isMe: false,
-              text: plainText,
-              fileName: fileName,
-              filePath: savedFilePath,
-              timestampMs: now,
-              delivered: true,
-            ));
-            await _saveLocalData();
-            if (mounted) setState(() {});
-
-            if (_activeChatPeerId != fromId) {
-              final notifBody = fileName != null
-                  ? (ar ? '📷 مرفق: $fileName' : '📷 Attachment: $fileName')
-                  : plainText;
-              await _showIncomingNotification(
-                  fromId, _contacts[fromId]?.name ?? fromName, notifBody);
-            }
-          }
-        } catch (_) {}
+        final raw = utf8.decode(chunks, allowMalformed: true);
+        final senderIp = client.remoteAddress.address;
+        await _processIncomingEnvelope(raw, senderIp);
         client.destroy();
       },
       onError: (_) => client.destroy(),
@@ -612,35 +706,47 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
-    if (peer.lastIp.isEmpty) return false;
-    try {
-      final packetJson =
-          _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
-      String? fileB64;
-      if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-        final bytes = await File(msg.filePath!).readAsBytes();
-        fileB64 = base64Encode(bytes);
-      }
-      final envelope = jsonEncode({
-        'kind': 'MSG',
-        'fromNodeId': _myNodeId,
-        'fromName': _myName,
-        'fromPublicKey': _myPublicKey,
-        'msgId': msg.id,
-        'packet': packetJson,
-        'fileName': msg.fileName,
-        'fileB64': fileB64,
-      });
-
-      final socket = await Socket.connect(peer.lastIp, peer.port,
-          timeout: const Duration(seconds: 4));
-      socket.add(utf8.encode(envelope));
-      await socket.flush();
-      await socket.close();
-      return true;
-    } catch (_) {
-      return false;
+    final packetJson =
+        _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
+    String? fileB64;
+    if (msg.filePath != null && File(msg.filePath!).existsSync()) {
+      final bytes = await File(msg.filePath!).readAsBytes();
+      fileB64 = base64Encode(bytes);
     }
+    final envelope = jsonEncode({
+      'kind': 'MSG',
+      'fromNodeId': _myNodeId,
+      'fromName': _myName,
+      'fromPublicKey': _myPublicKey,
+      'fromIrohId': _myIrohId,
+      'msgId': msg.id,
+      'packet': packetJson,
+      'fileName': msg.fileName,
+      'fileB64': fileB64,
+    });
+
+    // 1. Fast path: Direct Local LAN TCP if on same Wi-Fi
+    if (peer.lastIp.isNotEmpty) {
+      try {
+        final socket = await Socket.connect(peer.lastIp, peer.port,
+            timeout: const Duration(seconds: 2));
+        socket.add(utf8.encode(envelope));
+        await socket.flush();
+        await socket.close();
+        return true;
+      } catch (_) {}
+    }
+
+    // 2. Global path: Direct Remote Internet Iroh QUIC Hole-Punching
+    if (peer.irohId.isNotEmpty) {
+      try {
+        final target = peer.irohId;
+        final res = await Isolate.run(
+            () => RustCryptoBridge().sendIrohEnvelope(target, envelope));
+        if (res['ok'] == true) return true;
+      } catch (_) {}
+    }
+    return false;
   }
 
   Future<void> _flushPendingMessages() async {
@@ -693,6 +799,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       'n': _myName,
       'k': _myPublicKey,
       'a': _localIp,
+      'r': _myIrohId,
       'p': messagePort,
     });
     final b64 = base64UrlEncode(utf8.encode(raw));
@@ -717,6 +824,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       final pubKey = (map['k'] ?? map['publicKeyB64'] ?? '').toString();
       final peerName = (map['n'] ?? map['name'] ?? peerId).toString();
       final peerIp = (map['a'] ?? map['ip'] ?? '').toString();
+      final peerIroh = (map['r'] ?? '').toString();
       final peerPort = (map['p'] ?? map['port'] ?? messagePort) as int;
 
       if (peerId.isEmpty || pubKey.isEmpty || peerId == _myNodeId) return false;
@@ -724,6 +832,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         nodeId: peerId,
         name: peerName,
         publicKeyB64: pubKey,
+        irohId: peerIroh,
         lastIp: peerIp,
         port: peerPort,
         lastSeenMs: DateTime.now().millisecondsSinceEpoch,
