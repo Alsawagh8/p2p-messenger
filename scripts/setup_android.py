@@ -18,6 +18,10 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.CAMERA"/>',
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
+    '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>',
+    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
 ])
 s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
 intent_filter = """            <intent-filter>
@@ -26,14 +30,67 @@ intent_filter = """            <intent-filter>
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
-        </activity>"""
+        </activity>
+        <service
+            android:name=".P2PKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />"""
 s = s.replace("</activity>", intent_filter, 1)
 open(p, "w", encoding="utf-8").write(s)
 
-kt_path = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger/MainActivity.kt"
+pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
+os.makedirs(pkg_dir, exist_ok=True)
+
+svc_code = """package io.github.alsawagh8.p2p_messenger
+
+import android.app.*
+import android.content.*
+import android.net.wifi.WifiManager
+import android.os.*
+
+class P2PKeepAliveService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel("p2p_bg", "P2P Direct Connection", NotificationManager.IMPORTANCE_MIN)
+            ch.setShowBadge(false)
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+        }
+        val pi = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
+        val nb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, "p2p_bg") else @Suppress("DEPRECATION") Notification.Builder(this)
+        val notif = nb.setContentTitle("P2P Direct").setContentText("متصل لاستقبال الرسائل في الخلفية").setSmallIcon(android.R.drawable.stat_notify_chat).setContentIntent(pi).setOngoing(true).build()
+        startForeground(9001, notif)
+        try { wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "P2P::WL").apply { acquire() } } catch (_: Exception) {}
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "P2P::Wifi").apply { acquire() }
+            multicastLock = wm.createMulticastLock("P2P::Mcast").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {}
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onDestroy() {
+        try { wakeLock?.release(); wifiLock?.release(); multicastLock?.release() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+"""
+open(f"{pkg_dir}/P2PKeepAliveService.kt", "w", encoding="utf-8").write(svc_code)
+
 kt_code = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -44,14 +101,27 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        try {
+            val i = Intent(this, P2PKeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+        } catch (_: Exception) {}
         initialLink = intent?.dataString
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         channel?.setMethodCallHandler { call, result ->
-            if (call.method == "getInitialLink") {
-                result.success(initialLink)
-                initialLink = null
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "getInitialLink" -> { result.success(initialLink); initialLink = null }
+                "requestBatteryExemption" -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val pm = getSystemService(POWER_SERVICE) as PowerManager
+                            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                            }
+                        }
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
+                else -> result.notImplemented()
             }
         }
     }
@@ -59,11 +129,9 @@ class MainActivity: FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.dataString?.let { link ->
-            channel?.invokeMethod("onLink", link)
-        }
+        intent.dataString?.let { channel?.invokeMethod("onLink", it) }
     }
 }
 """
-open(kt_path, "w", encoding="utf-8").write(kt_code)
-print("Android setup complete.")
+open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(kt_code)
+print("✅ تم إعداد خدمة الخلفية المستمرة P2PKeepAliveService بنجاح!")

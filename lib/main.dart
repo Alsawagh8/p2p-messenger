@@ -10,6 +10,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -378,6 +379,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     });
 
     await _startPrivateNetworkEngines();
+    try { await _deepLinkChannel.invokeMethod('requestBatteryExemption'); } catch (_) {}
   }
 
   Future<String> _detectLocalIp() async {
@@ -739,6 +741,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   }
 
   Future<void> _openQrScanner() async {
+    final status = await Permission.camera.request();
+    if (!status.isGranted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ar
+              ? 'يرجى السماح بصلاحية الكاميرا لمسح الباركود'
+              : 'Please allow camera permission to scan QR'),
+        ));
+      }
+      return;
+    }
+    if (!mounted) return;
     final scanned = await Navigator.push<String>(
       context,
       MaterialPageRoute(builder: (_) => QrScannerScreen(isArabic: ar)),
@@ -1242,13 +1256,39 @@ class DirectChatScreen extends StatefulWidget {
 
 class _DirectChatScreenState extends State<DirectChatScreen> {
   final _msgCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
   Timer? _refreshTimer;
+  int _lastCount = 0;
+
+  void _scrollToBottom({bool animated = true}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scrollCtrl.hasClients) return;
+      final maxPos = _scrollCtrl.position.maxScrollExtent;
+      if (animated) {
+        _scrollCtrl.animateTo(maxPos,
+            duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+      } else {
+        _scrollCtrl.jumpTo(maxPos);
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+    _scrollToBottom(animated: false);
+    _refreshTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
+      if (!mounted) return;
+      final count = widget.messages
+          .where((m) => m.peerNodeId == widget.peer.nodeId)
+          .length;
+      if (count != _lastCount) {
+        _lastCount = count;
+        setState(() {});
+        _scrollToBottom();
+      } else {
+        setState(() {});
+      }
     });
   }
 
@@ -1256,6 +1296,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void dispose() {
     _refreshTimer?.cancel();
     _msgCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -1297,6 +1338,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         children: [
           Expanded(
             child: ListView.builder(
+              controller: _scrollCtrl,
               padding: const EdgeInsets.all(14),
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
