@@ -47,6 +47,13 @@ jobs:
           flutter pub get && rm -rf test
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts || true
+          python3 - << 'DESUG_EOF'
+          gp = "android/app/build.gradle.kts"
+          gs = open(gp).read()
+          gs = gs.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+          gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+          open(gp, "w").write(gs)
+          DESUG_EOF
           NDK_VER="28.2.13676358"
           if [ -n "$NDK_VER" ]; then sed -i "s/ndkVersion = flutter.ndkVersion/ndkVersion = \"$NDK_VER\"/" android/app/build.gradle.kts || true; fi
           sed -i 's/android:label="p2p_messenger"/android:label="P2P Direct"/g' android/app/src/main/AndroidManifest.xml
