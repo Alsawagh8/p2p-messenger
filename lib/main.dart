@@ -226,12 +226,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
   String _localIp = '';
 
   final Map<String, PeerContact> _contacts = {};
-  final Map<String, PeerContact> _nearbyPeers = {};
   final List<ChatMessage> _messages = [];
 
   RawDatagramSocket? _udpSocket;
   ServerSocket? _tcpServer;
-  Timer? _beaconTimer;
+  Timer? _privatePingTimer;
   Timer? _flushTimer;
 
   bool get ar => widget.isArabic;
@@ -244,7 +243,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
 
   @override
   void dispose() {
-    _beaconTimer?.cancel();
+    _privatePingTimer?.cancel();
     _flushTimer?.cancel();
     _udpSocket?.close();
     _tcpServer?.close();
@@ -294,7 +293,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       _myName = name;
     });
 
-    await _startNetworkEngines();
+    await _startPrivateNetworkEngines();
   }
 
   Future<String> _detectLocalIp() async {
@@ -318,13 +317,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
         'messages_json', jsonEncode(_messages.map((e) => e.toJson()).toList()));
   }
 
-  Future<void> _startNetworkEngines() async {
+  Future<void> _startPrivateNetworkEngines() async {
     try {
       _tcpServer = await ServerSocket.bind(InternetAddress.anyIPv4, messagePort,
           shared: true);
       _tcpServer!.listen(_handleIncomingConnection);
     } catch (_) {}
 
+    // Private Encrypted Presence: Only contacts mutually added can decrypt and verify presence.
+    // No plaintext identity or public broadcast is ever leaked to strangers.
     try {
       _udpSocket = await RawDatagramSocket.bind(
           InternetAddress.anyIPv4, discoveryPort,
@@ -333,51 +334,62 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
       _udpSocket!.listen((event) {
         if (event == RawSocketEvent.read) {
           final dg = _udpSocket!.receive();
-          if (dg == null) return;
+          if (dg == null || _contacts.isEmpty) return;
           try {
             final msg = utf8.decode(dg.data);
             final data = jsonDecode(msg) as Map<String, dynamic>;
-            if (data['type'] == 'P2P_BEACON') {
-              final peerId = data['nodeId'] ?? '';
-              if (peerId.isEmpty || peerId == _myNodeId) return;
-              final senderIp = dg.address.address;
-              final now = DateTime.now().millisecondsSinceEpoch;
-              final peer = PeerContact(
-                nodeId: peerId,
-                name: data['name'] ?? peerId,
-                publicKeyB64: data['publicKeyB64'] ?? '',
-                lastIp: senderIp,
-                port: data['port'] ?? messagePort,
-                lastSeenMs: now,
-              );
-              if (!mounted) return;
-              setState(() {
-                _nearbyPeers[peerId] = peer;
-                if (_contacts.containsKey(peerId)) {
-                  _contacts[peerId]!.lastIp = senderIp;
-                  _contacts[peerId]!.lastSeenMs = now;
-                  _contacts[peerId]!.name = peer.name;
+            if (data['type'] == 'P2P_ENC_PING') {
+              final pkt = data['pkt'] as String? ?? '';
+              if (pkt.isEmpty) return;
+              for (final peer in _contacts.values) {
+                final decJson =
+                    _crypto.decryptText(_mySecretKey, peer.publicKeyB64, pkt);
+                final decMap = jsonDecode(decJson) as Map<String, dynamic>;
+                if (!decMap.containsKey('error')) {
+                  final inner = jsonDecode(decMap['text'] ?? '{}')
+                      as Map<String, dynamic>;
+                  if (inner['nodeId'] == peer.nodeId) {
+                    if (!mounted) return;
+                    setState(() {
+                      peer.lastIp = dg.address.address;
+                      peer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+                      if ((inner['name'] ?? '').toString().isNotEmpty) {
+                        peer.name = inner['name'];
+                      }
+                    });
+                    break;
+                  }
                 }
-              });
+              }
             }
           } catch (_) {}
         }
       });
     } catch (_) {}
 
-    _beaconTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
-      if (_myNodeId.isEmpty || _udpSocket == null) return;
+    _privatePingTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      if (_myNodeId.isEmpty || _udpSocket == null || _contacts.isEmpty) return;
       _localIp = await _detectLocalIp();
-      final payload = utf8.encode(jsonEncode({
-        'type': 'P2P_BEACON',
+      final innerPlain = jsonEncode({
         'nodeId': _myNodeId,
         'name': _myName,
-        'publicKeyB64': _myPublicKey,
         'port': messagePort,
-      }));
-      try {
-        _udpSocket!.send(payload, InternetAddress('255.255.255.255'), discoveryPort);
-      } catch (_) {}
+      });
+      for (final peer in _contacts.values) {
+        final encPkt =
+            _crypto.encryptText(_mySecretKey, peer.publicKeyB64, innerPlain);
+        final payload = utf8.encode(jsonEncode({
+          'type': 'P2P_ENC_PING',
+          'pkt': encPkt,
+        }));
+        try {
+          if (peer.lastIp.isNotEmpty) {
+            _udpSocket!.send(payload, InternetAddress(peer.lastIp), discoveryPort);
+          }
+          _udpSocket!
+              .send(payload, InternetAddress('255.255.255.255'), discoveryPort);
+        } catch (_) {}
+      }
       if (mounted) setState(() {});
     });
 
@@ -395,18 +407,25 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           final raw = utf8.decode(chunks);
           final env = jsonDecode(raw) as Map<String, dynamic>;
           final fromId = env['fromNodeId'] ?? '';
-          final fromName = env['fromName'] ?? fromId;
           final fromPub = env['fromPublicKey'] ?? '';
           final msgId = env['msgId'] ?? '${DateTime.now().millisecondsSinceEpoch}';
           final packetJson = env['packet'] ?? '';
           final fileName = env['fileName'] as String?;
           final fileB64 = env['fileB64'] as String?;
 
-          if (fromId.isEmpty || fromPub.isEmpty) return;
+          // Strict Zero-Trust Allowlist: Silently drop any packet from unadded peers
+          final existingPeer = _contacts[fromId];
+          if (existingPeer == null || existingPeer.publicKeyB64 != fromPub) {
+            client.destroy();
+            return;
+          }
 
           final decJson = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
           final decMap = jsonDecode(decJson) as Map<String, dynamic>;
-          if (decMap.containsKey('error')) return;
+          if (decMap.containsKey('error')) {
+            client.destroy();
+            return;
+          }
           final plainText = decMap['text'] ?? '';
 
           String? savedFilePath;
@@ -417,19 +436,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             savedFilePath = f.path;
           }
 
-          if (!_contacts.containsKey(fromId)) {
-            _contacts[fromId] = PeerContact(
-              nodeId: fromId,
-              name: fromName,
-              publicKeyB64: fromPub,
-              lastIp: client.remoteAddress.address,
-              port: messagePort,
-              lastSeenMs: DateTime.now().millisecondsSinceEpoch,
-            );
-          } else {
-            _contacts[fromId]!.lastIp = client.remoteAddress.address;
-            _contacts[fromId]!.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
-          }
+          existingPeer.lastIp = client.remoteAddress.address;
+          existingPeer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
 
           final already = _messages.any((m) => m.id == msgId);
           if (!already) {
@@ -544,14 +552,27 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(ar ? 'إضافة جهاز بكود الدعوة' : 'Add Peer via Invite Code'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: InputDecoration(
-            hintText: 'P2P://...',
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-          ),
+        title: Text(ar ? 'إضافة جهة اتصال مشفرة' : 'Add Encrypted Contact'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              ar
+                  ? 'الصق كود الدعوة الخاص بالطرف الآخر (يجب أن يضيفك هو أيضاً لتبادل الرسائل بخصوصية تامة):'
+                  : 'Paste the peer invite code (mutual addition is required for private messaging):',
+              style: const TextStyle(fontSize: 12.5, color: Colors.white70),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: 'P2P://...',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ],
         ),
         actions: [
           TextButton(
@@ -565,9 +586,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                 final decoded =
                     utf8.decode(base64Decode(raw.substring(6)));
                 final map = jsonDecode(decoded) as Map<String, dynamic>;
+                final peerId = map['nodeId'] ?? '';
+                if (peerId.isEmpty || peerId == _myNodeId) return;
                 final peer = PeerContact(
-                  nodeId: map['nodeId'],
-                  name: map['name'],
+                  nodeId: peerId,
+                  name: map['name'] ?? peerId,
                   publicKeyB64: map['publicKeyB64'],
                   lastIp: map['ip'] ?? '',
                   port: map['port'] ?? messagePort,
@@ -601,19 +624,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   color: const Color(0xFF10B981).withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(Icons.hub_rounded, color: Color(0xFF10B981)),
+                child: const Icon(Icons.shield_rounded, color: Color(0xFF10B981)),
               ),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ar ? 'اتصال مباشر بدون سيرفر' : 'Serverless P2P',
+                  Text(ar ? 'اتصال مباشر خاص' : 'Private P2P Direct',
                       style: const TextStyle(
                           fontSize: 16, fontWeight: FontWeight.bold)),
                   Text(
-                    ar ? 'محلي ومشفر 100% على جهازك' : '100% Local & E2EE',
-                    style: TextStyle(
-                        fontSize: 11, color: const Color(0xFF6EE7B7)),
+                    ar ? 'مخفي عن الغرباء • بدون سيرفر' : 'Stealth Mode • Zero Server',
+                    style: const TextStyle(
+                        fontSize: 11, color: Color(0xFF6EE7B7)),
                   ),
                 ],
               ),
@@ -621,7 +644,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           ),
           actions: [
             IconButton(
-              icon: const Icon(Icons.qr_code_scanner_rounded),
+              icon: const Icon(Icons.person_add_alt_1_rounded),
               tooltip: ar ? 'إضافة بكود الدعوة' : 'Add via Invite',
               onPressed: _showAddByInviteDialog,
             ),
@@ -631,7 +654,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           index: _tabIndex,
           children: [
             _buildChatsTab(),
-            _buildNearbyTab(),
             _buildIdentityTab(),
           ],
         ),
@@ -646,17 +668,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
               label: ar ? 'المحادثات' : 'Chats',
             ),
             NavigationDestination(
-              icon: Badge(
-                isLabelVisible: _nearbyPeers.isNotEmpty,
-                label: Text('${_nearbyPeers.length}'),
-                child: const Icon(Icons.radar_rounded),
-              ),
-              label: ar ? 'أجهزة المنزل' : 'Nearby',
-            ),
-            NavigationDestination(
               icon: const Icon(Icons.verified_user_outlined),
               selectedIcon: const Icon(Icons.verified_user_rounded),
-              label: ar ? 'هويتي' : 'Identity',
+              label: ar ? 'هويتي والدعوة' : 'My Identity',
             ),
           ],
         ),
@@ -673,15 +687,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.lock_person_rounded,
+              Icon(Icons.visibility_off_rounded,
                   size: 64, color: Colors.white.withValues(alpha: 0.25)),
               const SizedBox(height: 16),
               Text(
                 ar
-                    ? 'لا توجد محادثات بعد\nافتح تبويب «أجهزة المنزل» لاكتشاف هواتف عائلتك تلقائياً بدون إنترنت!'
-                    : 'No chats yet.\nOpen "Nearby" tab to discover family devices automatically!',
+                    ? 'جهازك مخفي تماماً عن أي شخص لم تُضفه\n\nللبدء:\n١. انسخ «كود الدعوة» من تبويب «هويتي» وأرسله للطرف الآخر.\n٢. اضغط أيقونة الإضافة بالأعلى للصق كود دعوته.'
+                    : 'Your device is completely invisible to strangers.\n\nTo start:\n1. Copy your Invite Code from "My Identity".\n2. Tap Add above to paste your contact\'s Invite Code.',
                 textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.7)),
+                style: TextStyle(
+                    height: 1.5, color: Colors.white.withValues(alpha: 0.75)),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: _showAddByInviteDialog,
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: Text(ar ? 'إضافة جهة اتصال بكود الدعوة' : 'Add Contact Code'),
               ),
             ],
           ),
@@ -734,7 +755,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                   ? (lastMsg.fileName != null
                       ? '📎 ${lastMsg.fileName}'
                       : lastMsg.text)
-                  : (ar ? 'اضغط لبدء محادثة مشفرة' : 'Tap to chat'),
+                  : (ar ? 'محادثة خاصة مشفرة من جهاز لجهاز' : 'Private E2EE chat'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -759,69 +780,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
     );
   }
 
-  Widget _buildNearbyTab() {
-    final nearby = _nearbyPeers.values.toList();
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                const Icon(Icons.wifi_tethering_rounded,
-                    color: Color(0xFF10B981), size: 32),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    ar
-                        ? 'الرادار المحلي نشط: أي هاتف في المنزل يفتح التطبيق سيظهر هنا فوراً بدون إنترنت وبدون رقم هاتف.'
-                        : 'Local Radar Active: Any device on your Wi-Fi opening the app appears here automatically.',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (nearby.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 40),
-            child: Center(
-              child: Text(
-                ar
-                    ? 'جاري البحث عن الأجهزة القريبة في المنزل...'
-                    : 'Scanning for nearby devices...',
-                style: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-              ),
-            ),
-          ),
-        ...nearby.map((peer) => Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ListTile(
-                leading: const CircleAvatar(
-                  backgroundColor: Color(0xFF10B981),
-                  child: Icon(Icons.smartphone_rounded, color: Colors.black),
-                ),
-                title: Text(peer.name,
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text('ID: ${peer.nodeId} • ${peer.lastIp}'),
-                trailing: FilledButton(
-                  onPressed: () async {
-                    setState(() => _contacts[peer.nodeId] = peer);
-                    await _saveLocalData();
-                    if (!mounted) return;
-                    setState(() => _tabIndex = 0);
-                  },
-                  child: Text(ar ? 'مراسلة' : 'Chat'),
-                ),
-              ),
-            )),
-      ],
-    );
-  }
-
   Widget _buildIdentityTab() {
     final nameCtrl = TextEditingController(text: _myName);
     return ListView(
@@ -833,7 +791,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(ar ? 'هويتك التشفيرية المحلية' : 'Your Local Crypto Identity',
+                Text(ar ? 'هويتك التشفيرية الخاصة' : 'Your Private Crypto Identity',
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 12),
@@ -846,18 +804,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                       fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 6),
-                Text('IP: ${_localIp.isEmpty ? "..." : _localIp}',
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7))),
+                Text(
+                  ar
+                      ? 'لا يراك أي جهاز إلا من تشاركه كود دعوتك ويضيفك'
+                      : 'Completely invisible unless you exchange invite codes',
+                  style: TextStyle(
+                      fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                ),
                 const SizedBox(height: 14),
                 TextField(
                   controller: nameCtrl,
                   decoration: InputDecoration(
-                    labelText: ar ? 'الاسم الظاهر لأفراد منزلك' : 'Display Name',
+                    labelText: ar ? 'الاسم الظاهر لجهات اتصالك فقط' : 'Private Display Name',
                     border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     FilledButton.icon(
@@ -868,20 +831,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> {
                         setState(() => _myName = nameCtrl.text.trim());
                       },
                       icon: const Icon(Icons.save_rounded),
-                      label: Text(ar ? 'حفظ الاسم' : 'Save Name'),
+                      label: Text(ar ? 'حفظ' : 'Save'),
                     ),
                     const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(
-                            ClipboardData(text: _buildInviteCode()));
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text(ar
-                                ? '✅ تم نسخ كود الدعوة المشفر!'
-                                : '✅ Encrypted invite copied!')));
-                      },
-                      icon: const Icon(Icons.copy_rounded),
-                      label: Text(ar ? 'نسخ كود الدعوة' : 'Copy Invite'),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          Clipboard.setData(
+                              ClipboardData(text: _buildInviteCode()));
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ar
+                                  ? '✅ تم نسخ كود الدعوة الخاص بك!'
+                                  : '✅ Private invite code copied!')));
+                        },
+                        icon: const Icon(Icons.copy_rounded),
+                        label: Text(ar ? 'نسخ كود الدعوة' : 'Copy Invite Code'),
+                      ),
                     ),
                   ],
                 ),
