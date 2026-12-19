@@ -452,7 +452,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                                     await Helper.switchCamera(tracks.first);
                                   }
                                 },
-                              )
+                              ),
                             IconButton.filled(
                                 style: IconButton.styleFrom(
                                     backgroundColor: Colors.white12,
