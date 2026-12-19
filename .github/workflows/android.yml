@@ -10,6 +10,11 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     steps:
+      - name: Free Runner Disk Space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk/25* /usr/local/lib/android/sdk/ndk/26* /usr/local/lib/android/sdk/ndk/27* || true
+          df -h
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -77,6 +82,8 @@ jobs:
         run: |
           mkdir -p ../android/app/src/main/jniLibs
           cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release
+          rm -rf target
+          df -h
 
       - name: Build Release APK
         run: |
