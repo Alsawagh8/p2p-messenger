@@ -347,10 +347,6 @@ Future<void> p2pBackgroundServiceMain() async {
           jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
 
       if (kind == 'HELLO' || kind == 'PROFILE') return;
-      if (kind.startsWith('CALL_')) {
-        _handleCallSignal(kind, fromId, fromName, decMap);
-        return;
-      }
 
       final msgId = (env['msgId'] ?? '$now').toString();
       final plainText = (decMap['text'] ?? '').toString();
@@ -935,6 +931,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (mounted) setState(() {});
         return;
       }
+      if (kind.startsWith('CALL_')) {
+        _handleCallSignal(kind, fromId, fromName, decMap);
+        return;
+      }
 
       final msgId = env['msgId'] ?? '$now';
       final plainText = decMap['text'] ?? '';
@@ -1408,7 +1408,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _sendCallSignal(
       PeerContact peer, String signalKind, Map<String, dynamic> payload) async {
     final cipherJson =
-        _bridge.encryptText(_mySecretKey, peer.publicKeyB64, jsonEncode(payload));
+        _crypto.encryptText(_mySecretKey, peer.publicKeyB64, jsonEncode(payload));
     final env = jsonEncode({
       'kind': signalKind,
       'msgId': 'call_${DateTime.now().microsecondsSinceEpoch}',
@@ -1419,12 +1419,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'packet': cipherJson,
     });
     if (peer.lastIp.isNotEmpty) {
-      unawaited(_sendTcpDirect(peer.lastIp, peer.port, env));
+      try {
+        final socket = await Socket.connect(peer.lastIp, peer.port,
+            timeout: const Duration(seconds: 2));
+        socket.add(utf8.encode(env));
+        await socket.flush();
+        await socket.close();
+        return;
+      } catch (_) {}
     }
     if (peer.irohId.isNotEmpty) {
-      final sec = _mySecretKey;
-      final dest = peer.irohId;
-      unawaited(Isolate.run(() => RustCryptoBridge().sendIrohMessage(sec, dest, env)));
+      try {
+        final target = peer.irohId;
+        await Isolate.run(
+            () => RustCryptoBridge().sendIrohEnvelope(target, env));
+      } catch (_) {}
     }
   }
 
