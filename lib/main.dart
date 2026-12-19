@@ -164,9 +164,17 @@ class PeerContact {
   });
 
   bool get isOnline =>
-      irohId.isNotEmpty ||
-      (lastIp.isNotEmpty &&
-          (DateTime.now().millisecondsSinceEpoch - lastSeenMs) < 12000);
+      lastSeenMs > 0 &&
+      (DateTime.now().millisecondsSinceEpoch - lastSeenMs) < 60000;
+
+  String lastSeenLabel(bool ar) {
+    if (isOnline) return ar ? 'متصل الآن' : 'Online';
+    if (lastSeenMs <= 0) return ar ? 'غير متصل' : 'Offline';
+    final dt = DateTime.fromMillisecondsSinceEpoch(lastSeenMs);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return ar ? 'غير متصل • آخر ظهور $hh:$mm' : 'Offline • Last seen $hh:$mm';
+  }
 
   Map<String, dynamic> toJson() => {
         'nodeId': nodeId,
@@ -263,6 +271,63 @@ class ChatMessage {
       );
 }
 
+
+String _deriveWakeTopic(String nodeId) {
+  final bytes = utf8.encode('p2p_direct_wake_v1:$nodeId');
+  int h1 = 0x811c9dc5;
+  int h2 = 0x1b873593;
+  for (final b in bytes) {
+    h1 ^= b;
+    h1 = (h1 * 0x01000193) & 0xffffffff;
+    h2 ^= (b + 17);
+    h2 = (h2 * 0x85ebca6b) & 0xffffffff;
+  }
+  return 'p2pd_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
+}
+
+Future<void> _sendAnonymousWakePing(String targetNodeId) async {
+  try {
+    final topic = _deriveWakeTopic(targetNodeId);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    final req = await client.postUrl(Uri.parse('https://ntfy.sh'));
+    req.headers.set('Title', 'w');
+    req.headers.set('Priority', 'high');
+    req.write('wake');
+    final resp = await req.close();
+    await resp.drain();
+    client.close();
+  } catch (_) {}
+}
+
+void _startBackgroundWakeListener(
+    String myNodeId, Future<void> Function() onWakeTriggered) {
+  final topic = _deriveWakeTopic(myNodeId);
+  Future<void> connectLoop() async {
+    while (true) {
+      HttpClient? client;
+      try {
+        client = HttpClient()..idleTimeout = const Duration(minutes: 5);
+        final req = await client.getUrl(Uri.parse('https://ntfy.sh'));
+        final resp = await req.close();
+        await for (final line in resp.transform(utf8.decoder).transform(const LineSplitter())) {
+          if (line.trim().isEmpty) continue;
+          try {
+            final obj = jsonDecode(line) as Map<String, dynamic>;
+            if (obj['event'] == 'message') {
+              await onWakeTriggered();
+            }
+          } catch (_) {}
+        }
+      } catch (_) {
+        await Future.delayed(const Duration(seconds: 4));
+      } finally {
+        try { client?.close(force: true); } catch (_) {}
+      }
+    }
+  }
+  unawaited(connectLoop());
+}
+
 @pragma('vm:entry-point')
 Future<void> p2pBackgroundServiceMain() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -347,6 +412,42 @@ Future<void> p2pBackgroundServiceMain() async {
           jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
 
       if (kind == 'HELLO' || kind == 'PROFILE') return;
+      if (kind.startsWith('CALL_')) {
+        final existingListRaw = prefs.getString('pending_call_signals') ?? '[]';
+        final list = (jsonDecode(existingListRaw) as List).toList();
+        list.add({
+          'kind': kind,
+          'fromId': fromId,
+          'fromName': fromName,
+          'data': decMap,
+          'ts': now,
+        });
+        await prefs.setString('pending_call_signals', jsonEncode(list));
+        if (kind == 'CALL_OFFER') {
+          final isVid = decMap['video'] == true;
+          await notifs.show(
+            998877,
+            contactsMap[fromId]?.name ?? fromName,
+            isAr
+                ? (isVid ? '📹 مكالمة فيديو واردة...' : '📞 مكالمة صوتية واردة...')
+                : (isVid ? '📹 Incoming video call...' : '📞 Incoming voice call...'),
+            const NotificationDetails(
+              android: AndroidNotificationDetails(
+                'p2p_calls_v1',
+                'Direct P2P Calls',
+                importance: Importance.max,
+                priority: Priority.max,
+                playSound: true,
+                enableVibration: true,
+                fullScreenIntent: true,
+                category: AndroidNotificationCategory.call,
+                visibility: NotificationVisibility.public,
+              ),
+            ),
+          );
+        }
+        return;
+      }
 
       final msgId = (env['msgId'] ?? '$now').toString();
       final plainText = (decMap['text'] ?? '').toString();
@@ -444,8 +545,28 @@ Future<void> p2pBackgroundServiceMain() async {
     });
   } catch (_) {}
 
-  // Poll Iroh inbox continuously 24/7 in background
-  Timer.periodic(const Duration(milliseconds: 800), (_) async {
+  Future<void> drainIrohInboxNow() async {
+    if (!inboxDir.existsSync()) return;
+    for (final f in inboxDir.listSync().whereType<File>()) {
+      try {
+        final raw = await f.readAsString();
+        await f.delete();
+        await handleBgEnvelope(raw, '');
+      } catch (_) {
+        try { await f.delete(); } catch (_) {}
+      }
+    }
+  }
+
+  _startBackgroundWakeListener(nid, () async {
+    for (int k = 0; k < 8; k++) {
+      await drainIrohInboxNow();
+      await Future.delayed(const Duration(milliseconds: 500));
+    }
+  });
+
+  // Poll Iroh inbox in background
+  Timer.periodic(const Duration(milliseconds: 600), (_) async {
     if (!inboxDir.existsSync()) return;
     for (final f in inboxDir.listSync().whereType<File>()) {
       try {
@@ -631,6 +752,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           changed = true;
         }
       }
+    }
+    final callListRaw = prefs.getString('pending_call_signals');
+    if (callListRaw != null && callListRaw.isNotEmpty && callListRaw != '[]') {
+      await prefs.remove('pending_call_signals');
+      try {
+        final items = jsonDecode(callListRaw) as List;
+        for (final item in items) {
+          final sig = item as Map<String, dynamic>;
+          final sKind = (sig['kind'] ?? '').toString();
+          final sFrom = (sig['fromId'] ?? '').toString();
+          final sName = (sig['fromName'] ?? '').toString();
+          final sData = (sig['data'] as Map<String, dynamic>?) ?? {};
+          _handleCallSignal(sKind, sFrom, sName, sData);
+        }
+      } catch (_) {}
     }
     if (changed && mounted) setState(() {});
   }
@@ -824,7 +960,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+    _flushTimer = Timer.periodic(const Duration(milliseconds: 450), (_) {
       _reloadFromPrefsIfNeeded();
       _flushPendingMessages();
     });
@@ -985,6 +1121,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _sendEnvelopeDual(PeerContact peer, String envelope) async {
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
@@ -1075,6 +1212,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return true;
       } catch (_) {}
     }
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
@@ -1577,39 +1715,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
             child: Row(
               children: [
-                Stack(
-                  children: [
-                    CircleAvatar(
-                      radius: 27,
-                      backgroundColor: const Color(0xFFDBEAFE),
-                      backgroundImage:
-                          hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
-                      child: hasPeerAv
-                          ? null
-                          : Text(
-                              peer.name.isNotEmpty ? peer.name[0] : 'P',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 19,
-                                  color: Color(0xFF1E40AF)),
-                            ),
-                    ),
-                    if (peer.isOnline)
-                      Positioned(
-                        bottom: 1,
-                        right: 1,
-                        child: Container(
-                          width: 13,
-                          height: 13,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF16A34A),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                                color: const Color(0xFFF5F2EB), width: 2),
-                          ),
+                CircleAvatar(
+                  radius: 27,
+                  backgroundColor: const Color(0xFFDBEAFE),
+                  backgroundImage:
+                      hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
+                  child: hasPeerAv
+                      ? null
+                      : Text(
+                          peer.name.isNotEmpty ? peer.name[0] : 'P',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 19,
+                              color: Color(0xFF1E40AF)),
                         ),
-                      ),
-                  ],
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -3235,9 +3354,27 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 class DirectCallBus {
   DirectCallBus._();
   static final DirectCallBus instance = DirectCallBus._();
-  void Function(String peerId, String kind, Map<String, dynamic> data)? listener;
+  final List<Map<String, dynamic>> _earlyQueue = [];
+  void Function(String peerId, String kind, Map<String, dynamic> data)? _listener;
+
+  set listener(void Function(String peerId, String kind, Map<String, dynamic> data)? fn) {
+    _listener = fn;
+    if (fn != null && _earlyQueue.isNotEmpty) {
+      final copy = List<Map<String, dynamic>>.from(_earlyQueue);
+      _earlyQueue.clear();
+      for (final item in copy) {
+        fn(item['peerId'] as String, item['kind'] as String,
+            item['data'] as Map<String, dynamic>);
+      }
+    }
+  }
+
   void dispatch(String peerId, String kind, Map<String, dynamic> data) {
-    listener?.call(peerId, kind, data);
+    if (_listener != null) {
+      _listener!(peerId, kind, data);
+    } else if (kind == 'CALL_ICE' || kind == 'CALL_ANSWER') {
+      _earlyQueue.add({'peerId': peerId, 'kind': kind, 'data': data});
+    }
   }
 }
 
@@ -3269,18 +3406,46 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
 
+  final List<RTCIceCandidate> _pendingRemoteCandidates = [];
+  bool _remoteDescSet = false;
   bool _connected = false;
   bool _ringingIncoming = false;
   bool _muted = false;
   bool _speakerOn = true;
   int _seconds = 0;
   Timer? _callTimer;
+  Timer? _ringToneTimer;
+
+  void _startRingingFeedback() {
+    _ringToneTimer?.cancel();
+    _ringToneTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) {
+      if (!mounted || _connected) {
+        _ringToneTimer?.cancel();
+        return;
+      }
+      SystemSound.play(SystemSoundType.alert);
+      HapticFeedback.heavyImpact();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _ringingIncoming = widget.isIncoming;
+    _speakerOn = widget.isVideo;
+    _startRingingFeedback();
     _initRenderersAndSignals();
+  }
+
+  Future<void> _flushPendingCandidates() async {
+    if (_pc == null || !_remoteDescSet) return;
+    final list = List<RTCIceCandidate>.from(_pendingRemoteCandidates);
+    _pendingRemoteCandidates.clear();
+    for (final c in list) {
+      try {
+        await _pc!.addCandidate(c);
+      } catch (_) {}
+    }
   }
 
   Future<void> _initRenderersAndSignals() async {
@@ -3295,16 +3460,25 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       if (peerId != widget.peer.nodeId || !mounted) return;
       if (kind == 'CALL_ANSWER') {
         final sdp = (data['sdp'] ?? '').toString();
-        await _pc?.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
-        _markConnected();
+        if (_pc != null && sdp.isNotEmpty) {
+          await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+          _remoteDescSet = true;
+          await _flushPendingCandidates();
+          _markConnected();
+        }
       } else if (kind == 'CALL_ICE') {
         final cand = data['candidate'] as Map<String, dynamic>?;
         if (cand != null) {
-          await _pc?.addCandidate(RTCIceCandidate(
+          final ice = RTCIceCandidate(
             cand['candidate']?.toString(),
             cand['sdpMid']?.toString(),
             cand['sdpMLineIndex'] as int?,
-          ));
+          );
+          if (_pc != null && _remoteDescSet) {
+            await _pc!.addCandidate(ice);
+          } else {
+            _pendingRemoteCandidates.add(ice);
+          }
         }
       } else if (kind == 'CALL_END') {
         _hangup(sendSignal: false);
@@ -3318,6 +3492,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
 
   void _markConnected() {
     if (_connected) return;
+    _ringToneTimer?.cancel();
     setState(() {
       _connected = true;
       _ringingIncoming = false;
@@ -3329,28 +3504,43 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
   }
 
   Future<void> _setupPeerConnection({required bool isCaller}) async {
+    await WebRTC.initialize(options: {
+      'androidAudioConfiguration': AndroidAudioConfiguration.communication.toMap(),
+    });
+
     final config = {
       'iceServers': [
         {'urls': 'stun:google.com'},
+        {'urls': 'stun:google.com'},
         {'urls': 'stun:cloudflare.com'},
       ],
+      'sdpSemantics': 'unified-plan',
     };
     _pc = await createPeerConnection(config);
 
     _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+      },
       'video': widget.isVideo ? {'facingMode': 'user'} : false,
     });
     _localRenderer.srcObject = _localStream;
 
     for (final track in _localStream!.getTracks()) {
+      track.enabled = true;
       await _pc!.addTrack(track, _localStream!);
     }
 
     _pc!.onTrack = (RTCTrackEvent event) {
       if (event.streams.isNotEmpty && mounted) {
+        final stream = event.streams[0];
+        for (final at in stream.getAudioTracks()) {
+          at.enabled = true;
+        }
         setState(() {
-          _remoteRenderer.srcObject = event.streams[0];
+          _remoteRenderer.srcObject = stream;
         });
         _markConnected();
       }
@@ -3377,10 +3567,14 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       }
     };
 
-    await Helper.setSpeakerphoneOn(widget.isVideo ? true : _speakerOn);
+    await Helper.setMicrophoneMute(false);
+    await Helper.setSpeakerphoneOn(_speakerOn);
 
     if (isCaller) {
-      final offer = await _pc!.createOffer();
+      final offer = await _pc!.createOffer({
+        'offerToReceiveAudio': true,
+        'offerToReceiveVideo': widget.isVideo,
+      });
       await _pc!.setLocalDescription(offer);
       await widget.onSendSignal('CALL_OFFER', {
         'video': widget.isVideo,
@@ -3389,7 +3583,12 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
     } else if (widget.remoteOfferSdp != null) {
       await _pc!.setRemoteDescription(
           RTCSessionDescription(widget.remoteOfferSdp!, 'offer'));
-      final answer = await _pc!.createAnswer();
+      _remoteDescSet = true;
+      await _flushPendingCandidates();
+      final answer = await _pc!.createAnswer({
+        'offerToReceiveAudio': true,
+        'offerToReceiveVideo': widget.isVideo,
+      });
       await _pc!.setLocalDescription(answer);
       await widget.onSendSignal('CALL_ANSWER', {
         'sdp': answer.sdp,
@@ -3399,6 +3598,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
   }
 
   Future<void> _acceptIncoming() async {
+    _ringToneTimer?.cancel();
     setState(() => _ringingIncoming = false);
     await _setupPeerConnection(isCaller: false);
   }
@@ -3408,6 +3608,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       unawaited(widget.onSendSignal('CALL_END', {}));
     }
     DirectCallBus.instance.listener = null;
+    _ringToneTimer?.cancel();
     _callTimer?.cancel();
     try {
       for (final t in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
@@ -3422,6 +3623,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
   @override
   void dispose() {
     DirectCallBus.instance.listener = null;
+    _ringToneTimer?.cancel();
     _callTimer?.cancel();
     _localRenderer.dispose();
     _remoteRenderer.dispose();
@@ -3447,6 +3649,12 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       body: SafeArea(
         child: Stack(
           children: [
+            if (!widget.isVideo)
+              SizedBox(
+                width: 1,
+                height: 1,
+                child: RTCVideoView(_remoteRenderer),
+              ),
             if (widget.isVideo && _connected)
               Positioned.fill(
                 child: RTCVideoView(
@@ -3546,8 +3754,9 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                               icon: Icon(
                                   _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
                                   color: Colors.white),
-                              onPressed: () {
+                              onPressed: () async {
                                 setState(() => _muted = !_muted);
+                                await Helper.setMicrophoneMute(_muted);
                                 for (final t in _localStream?.getAudioTracks() ??
                                     <MediaStreamTrack>[]) {
                                   t.enabled = !_muted;
