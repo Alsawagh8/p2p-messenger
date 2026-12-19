@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 43")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.0.3"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 44")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.0.4"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -233,6 +233,7 @@ class MainActivity: FlutterActivity() {
     private var initialLink: String? = null
     private var linkChannel: MethodChannel? = null
     private var ringtone: Ringtone? = null
+    private var toneGen: ToneGenerator? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

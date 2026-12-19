@@ -1002,9 +1002,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final path = inboxDir.path;
       await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
 
-      Timer.periodic(const Duration(milliseconds: 800), (_) async {
+      Timer.periodic(const Duration(milliseconds: 120), (_) async {
         if (!inboxDir.existsSync()) return;
         for (final f in inboxDir.listSync().whereType<File>()) {
+          if (f.path.contains('ui_call_')) continue;
           try {
             final raw = await f.readAsString();
             await f.delete();
