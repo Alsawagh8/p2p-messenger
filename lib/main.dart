@@ -2363,31 +2363,115 @@ class FullscreenImageViewer extends StatelessWidget {
 
   Future<void> _openEditor(BuildContext context) async {
     final ar = isArabic;
-    await Navigator.push(
-      context,
+    await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (editorCtx) => ProImageEditor.file(
           File(imagePath),
+          configs: ProImageEditorConfigs(
+            i18n: ar
+                ? const I18n(
+                    various: I18nVarious(
+                      loadingDialogMsg: 'جارٍ المعالجة...',
+                      closeEditorWarningTitle: 'إغلاق المحرر؟',
+                      closeEditorWarningMessage: 'هل تريد الخروج وتجاهل التعديلات؟',
+                      closeEditorWarningConfirmBtn: 'نعم، خروج',
+                      closeEditorWarningCancelBtn: 'إلغاء',
+                    ),
+                    paintEditor: I18nPaintEditor(
+                      bottomNavigationBarText: 'رسم',
+                      freestyle: 'حر',
+                      arrow: 'سهم',
+                      line: 'خط',
+                      rectangle: 'مربع',
+                      circle: 'دائرة',
+                      dashLine: 'خط متقطع',
+                      blur: 'تمويه',
+                      pixelate: 'بكسلة',
+                      lineWidth: 'السُمك',
+                      eraser: 'ممحاة',
+                      toggleFill: 'تعبئة',
+                      changeOpacity: 'الشفافية',
+                      undo: 'تراجع',
+                      redo: 'إعادة',
+                      done: 'تم',
+                      back: 'رجوع',
+                    ),
+                    textEditor: I18nTextEditor(
+                      inputHintText: 'اكتب نصاً...',
+                      bottomNavigationBarText: 'نص',
+                      back: 'رجوع',
+                      done: 'تم',
+                      textAlign: 'محاذاة',
+                      fontScale: 'حجم الخط',
+                      backgroundMode: 'الخلفية',
+                    ),
+                    cropRotateEditor: I18nCropRotateEditor(
+                      bottomNavigationBarText: 'قص وتدوير',
+                      rotate: 'تدوير',
+                      flip: 'قلب',
+                      ratio: 'الأبعاد',
+                      back: 'رجوع',
+                      done: 'تم',
+                      reset: 'إعادة ضبط',
+                    ),
+                    tuneEditor: I18nTuneEditor(
+                      bottomNavigationBarText: 'الألوان',
+                      back: 'رجوع',
+                      done: 'تم',
+                      brightness: 'السطوع',
+                      contrast: 'التباين',
+                      saturation: 'التشبع',
+                      exposure: 'التعريض',
+                      hue: 'درجة اللون',
+                      temperature: 'الحرارة',
+                      sharpness: 'الحدة',
+                      fade: 'بهتان',
+                      vignette: 'تظليل الحواف',
+                    ),
+                    filterEditor: I18nFilterEditor(
+                      bottomNavigationBarText: 'فلاتر',
+                      back: 'رجوع',
+                      done: 'تم',
+                      filters: I18nFilters(
+                        none: 'أصلي',
+                      ),
+                    ),
+                    blurEditor: I18nBlurEditor(
+                      bottomNavigationBarText: 'تمويه',
+                      back: 'رجوع',
+                      done: 'تم',
+                    ),
+                  )
+                : const I18n(),
+            imageGeneration: const ImageGenerationConfigs(
+              outputFormat: OutputFormat.jpg,
+              jpegQuality: 88,
+              maxOutputSize: Size(1920, 1920),
+            ),
+          ),
           callbacks: ProImageEditorCallbacks(
             onImageEditingComplete: (Uint8List bytes) async {
-              final dir = await getTemporaryDirectory();
-              final outFile = File(
-                  '${dir.path}/edited_${DateTime.now().millisecondsSinceEpoch}.jpg');
-              await outFile.writeAsBytes(bytes);
-              if (!editorCtx.mounted) return;
-              Navigator.pop(editorCtx);
-              if (onSendEdited != null) {
-                await onSendEdited!(outFile.path);
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text(ar
-                        ? '✅ تم إرسال الصورة المعدّلة!'
-                        : '✅ Edited image sent!'),
-                  ));
+              try {
+                final dir = await getTemporaryDirectory();
+                final outFile = File(
+                    '${dir.path}/edited_${DateTime.now().millisecondsSinceEpoch}.jpg');
+                await outFile.writeAsBytes(bytes);
+                if (editorCtx.mounted) Navigator.of(editorCtx).pop();
+                if (onSendEdited != null) {
+                  await onSendEdited!(outFile.path);
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(ar
+                          ? '✅ تم إرسال الصورة المعدّلة!'
+                          : '✅ Edited image sent!'),
+                    ));
+                  }
+                } else if (context.mounted) {
+                  await _saveMediaToPublicGallery(context, outFile.path, false, ar);
                 }
-              } else if (context.mounted) {
-                await _saveMediaToPublicGallery(context, outFile.path, false, ar);
+              } catch (_) {
+                if (editorCtx.mounted) Navigator.of(editorCtx).pop();
               }
             },
           ),
