@@ -1488,7 +1488,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final src = File(res.files.single.path!);
     final dir = await getTemporaryDirectory();
     final dst = File('${dir.path}/staged_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
-    await src.copy(dst.path);
+    final rawBytes = await src.readAsBytes();
+    final compBytes = await _compressAvatarBytes(rawBytes);
+    await dst.writeAsBytes(compBytes);
     setState(() => _myAvatarPath = dst.path);
   }
 
