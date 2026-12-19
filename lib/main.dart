@@ -2426,7 +2426,6 @@ class FullscreenImageViewer extends StatelessWidget {
                       temperature: 'الحرارة',
                       sharpness: 'الحدة',
                       fade: 'بهتان',
-                      vignette: 'تظليل الحواف',
                     ),
                     filterEditor: I18nFilterEditor(
                       bottomNavigationBarText: 'فلاتر',
