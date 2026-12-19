@@ -2832,6 +2832,8 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.download_rounded),
             tooltip: ar ? 'حفظ في المعرض' : 'Save to Gallery',
             onPressed: () => _saveMediaToPublicGallery(context, widget.videoPath, true, ar),
           ),
@@ -2890,10 +2892,8 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                             color: Colors.white,
                             icon: const Icon(Icons.replay_10_rounded),
                             onPressed: () {
-                              final target =
-                                  _ctrl.value.position - const Duration(seconds: 10);
-                              _ctrl.seekTo(
-                                  target < Duration.zero ? Duration.zero : target);
+                              final target = _ctrl.value.position - const Duration(seconds: 10);
+                              _ctrl.seekTo(target < Duration.zero ? Duration.zero : target);
                             },
                           ),
                           IconButton(
@@ -2913,22 +2913,16 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                             color: Colors.white,
                             icon: const Icon(Icons.forward_10_rounded),
                             onPressed: () {
-                              final target =
-                                  _ctrl.value.position + const Duration(seconds: 10);
-                              _ctrl.seekTo(target > _ctrl.value.duration
-                                  ? _ctrl.value.duration
-                                  : target);
+                              final target = _ctrl.value.position + const Duration(seconds: 10);
+                              _ctrl.seekTo(target > _ctrl.value.duration ? _ctrl.value.duration : target);
                             },
                           ),
                           IconButton(
                             iconSize: 28,
                             color: Colors.white,
-                            icon: Icon(_muted
-                                ? Icons.volume_off_rounded
-                                : Icons.volume_up_rounded),
+                            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
                             onPressed: () {
                               setState(() {
-                                _muted = !_muted;
                                 _ctrl.setVolume(_muted ? 0.0 : 1.0);
                               });
                             },
