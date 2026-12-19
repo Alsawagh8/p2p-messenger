@@ -18,6 +18,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:video_player/video_player.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
 typedef _GenIdDart = ffi.Pointer<Utf8> Function();
@@ -1892,16 +1893,52 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         else if (hasValidAudio)
                           AudioBubblePlayer(
                               filePath: m.filePath!, isMe: m.isMe, isArabic: ar)
+                        else if (m.isVideo && fileExists)
+                          GestureDetector(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => FullscreenVideoPlayer(
+                                  videoPath: m.filePath!,
+                                  title: m.fileName ?? (ar ? 'فيديو' : 'Video'),
+                                ),
+                              ),
+                            ),
+                            child: Container(
+                              width: 220,
+                              height: 140,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F172A),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  const Icon(Icons.play_circle_fill_rounded,
+                                      size: 56, color: Colors.white),
+                                  Positioned(
+                                    bottom: 8,
+                                    left: 10,
+                                    right: 10,
+                                    child: Text(
+                                      ar ? 'اضغط لتشغيل الفيديو' : 'Tap to play video',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                          color: Colors.white70, fontSize: 11.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
                         else if (m.fileName != null)
                           Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                m.isVideo
-                                    ? Icons.videocam_rounded
-                                    : Icons.insert_drive_file_rounded,
+                              const Icon(
+                                Icons.insert_drive_file_rounded,
                                 size: 20,
-                                color: const Color(0xFF2563EB),
+                                color: Color(0xFF2563EB),
                               ),
                               const SizedBox(width: 6),
                               Flexible(
@@ -2293,6 +2330,156 @@ class FullscreenImageViewer extends StatelessWidget {
           minScale: 0.5,
           maxScale: 4.0,
           child: Image.file(File(imagePath)),
+        ),
+      ),
+    );
+  }
+}
+
+
+class FullscreenVideoPlayer extends StatefulWidget {
+  final String videoPath;
+  final String title;
+
+  const FullscreenVideoPlayer({
+    super.key,
+    required this.videoPath,
+    required this.title,
+  });
+
+  @override
+  State<FullscreenVideoPlayer> createState() => _FullscreenVideoPlayerState();
+}
+
+class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
+  late final VideoPlayerController _ctrl;
+  bool _ready = false;
+  bool _muted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = VideoPlayerController.file(File(widget.videoPath))
+      ..initialize().then((_) {
+        if (mounted) {
+          setState(() => _ready = true);
+          _ctrl.play();
+        }
+      });
+    _ctrl.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  String _fmt(Duration d) =>
+      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(widget.title, style: const TextStyle(fontSize: 14)),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: _ready
+              ? Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Center(
+                        child: AspectRatio(
+                          aspectRatio: _ctrl.value.aspectRatio,
+                          child: VideoPlayer(_ctrl),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        children: [
+                          Text(_fmt(_ctrl.value.position),
+                              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              child: VideoProgressIndicator(
+                                _ctrl,
+                                allowScrubbing: true,
+                                colors: const VideoProgressColors(
+                                  playedColor: Color(0xFF2563EB),
+                                  bufferedColor: Colors.white24,
+                                  backgroundColor: Colors.white12,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Text(_fmt(_ctrl.value.duration),
+                              style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          IconButton(
+                            iconSize: 32,
+                            color: Colors.white,
+                            icon: const Icon(Icons.replay_10_rounded),
+                            onPressed: () {
+                              final target = _ctrl.value.position - const Duration(seconds: 10);
+                              _ctrl.seekTo(target < Duration.zero ? Duration.zero : target);
+                            },
+                          ),
+                          IconButton(
+                            iconSize: 52,
+                            color: Colors.white,
+                            icon: Icon(_ctrl.value.isPlaying
+                                ? Icons.pause_circle_filled_rounded
+                                : Icons.play_circle_fill_rounded),
+                            onPressed: () {
+                              setState(() {
+                                _ctrl.value.isPlaying ? _ctrl.pause() : _ctrl.play();
+                              });
+                            },
+                          ),
+                          IconButton(
+                            iconSize: 32,
+                            color: Colors.white,
+                            icon: const Icon(Icons.forward_10_rounded),
+                            onPressed: () {
+                              final target = _ctrl.value.position + const Duration(seconds: 10);
+                              _ctrl.seekTo(target > _ctrl.value.duration ? _ctrl.value.duration : target);
+                            },
+                          ),
+                          IconButton(
+                            iconSize: 28,
+                            color: Colors.white,
+                            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
+                            onPressed: () {
+                              setState(() {
+                                _muted = !_muted;
+                                _ctrl.setVolume(_muted ? 0.0 : 1.0);
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                )
+              : const CircularProgressIndicator(color: Colors.white),
         ),
       ),
     );
