@@ -1,19 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
-import 'dart:isolate';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui' as ui;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:ffi/ffi.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
 typedef _GenIdDart = ffi.Pointer<Utf8> Function();
@@ -49,6 +54,15 @@ class RustCryptoBridge {
     _startIrohNode = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_start_iroh_node');
     _sendIrohEnvelope = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_send_iroh_envelope');
     _free = lib.lookupFunction<_FreeNative, _FreeDart>('p2p_free_string');
+  }
+
+  factory RustCryptoBridge() => _instance ??= RustCryptoBridge._();
+
+  Map<String, dynamic> generateIdentity() {
+    final ptr = _genId();
+    final str = ptr.toDartString();
+    _free(ptr);
+    return jsonDecode(str) as Map<String, dynamic>;
   }
 
   String getIrohId(String mySecretB64) {
@@ -91,15 +105,6 @@ class RustCryptoBridge {
     }
   }
 
-  factory RustCryptoBridge() => _instance ??= RustCryptoBridge._();
-
-  Map<String, dynamic> generateIdentity() {
-    final ptr = _genId();
-    final str = ptr.toDartString();
-    _free(ptr);
-    return jsonDecode(str) as Map<String, dynamic>;
-  }
-
   String encryptText(String mySecretB64, String peerPublicB64, String plain) {
     final p1 = mySecretB64.toNativeUtf8();
     final p2 = peerPublicB64.toNativeUtf8();
@@ -131,6 +136,113 @@ class RustCryptoBridge {
       calloc.free(p3);
     }
   }
+}
+
+@pragma('vm:entry-point')
+void p2pBackgroundDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final sec = prefs.getString('sec_key') ?? '';
+      if (sec.isEmpty) return true;
+      final docs = await getApplicationDocumentsDirectory();
+      final inboxDir = Directory('${docs.path}/iroh_inbox');
+      await inboxDir.create(recursive: true);
+      final bridge = RustCryptoBridge();
+      bridge.startIrohNode(sec, inboxDir.path);
+      await Future.delayed(const Duration(seconds: 6));
+
+      final files = inboxDir.listSync().whereType<File>().toList();
+      if (files.isEmpty) return true;
+
+      final contactsRaw = prefs.getString('contacts_json') ?? '[]';
+      final contactsList = (jsonDecode(contactsRaw) as List)
+          .map((e) => PeerContact.fromJson(e as Map<String, dynamic>))
+          .toList();
+      final contactsMap = {for (final c in contactsList) c.nodeId: c};
+
+      final msgsRaw = prefs.getString('messages_json') ?? '[]';
+      final msgs = (jsonDecode(msgsRaw) as List)
+          .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      final notifs = FlutterLocalNotificationsPlugin();
+      const initSettings = InitializationSettings(
+          android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+      await notifs.initialize(initSettings);
+
+      for (final f in files) {
+        try {
+          final raw = await f.readAsString();
+          await f.delete();
+          final env = jsonDecode(raw) as Map<String, dynamic>;
+          final fromId = (env['fromNodeId'] ?? '').toString();
+          final fromName = (env['fromName'] ?? fromId).toString();
+          final fromPub = (env['fromPublicKey'] ?? '').toString();
+          final packetJson = (env['packet'] ?? '').toString();
+          if (fromId.isEmpty || fromPub.isEmpty) continue;
+          final decMap = jsonDecode(bridge.decryptText(sec, fromPub, packetJson))
+              as Map<String, dynamic>;
+          if (decMap.containsKey('error')) continue;
+
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (!contactsMap.containsKey(fromId)) {
+            contactsMap[fromId] = PeerContact(
+              nodeId: fromId,
+              name: fromName,
+              publicKeyB64: fromPub,
+              irohId: (env['fromIrohId'] ?? '').toString(),
+              lastSeenMs: now,
+            );
+          }
+          final kind = (env['kind'] ?? 'MSG').toString();
+          if (kind == 'MSG') {
+            final msgId = (env['msgId'] ?? '$now').toString();
+            final plainText = (decMap['text'] ?? '').toString();
+            final fileName = env['fileName'] as String?;
+            final fileB64 = env['fileB64'] as String?;
+            String? savedPath;
+            if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
+              final outF = File('${docs.path}/recv_${now}_$fileName');
+              await outF.writeAsBytes(base64Decode(fileB64));
+              savedPath = outF.path;
+            }
+            if (!msgs.any((m) => m.id == msgId)) {
+              msgs.add(ChatMessage(
+                id: msgId,
+                peerNodeId: fromId,
+                isMe: false,
+                text: plainText,
+                fileName: fileName,
+                filePath: savedPath,
+                timestampMs: now,
+                delivered: true,
+              ));
+              final body = fileName != null ? '📎 $fileName' : plainText;
+              await notifs.show(
+                fromId.hashCode & 0x7fffffff,
+                contactsMap[fromId]?.name ?? fromName,
+                body,
+                const NotificationDetails(
+                  android: AndroidNotificationDetails(
+                    'p2p_messages_channel',
+                    'Direct P2P Messages',
+                    importance: Importance.max,
+                    priority: Priority.high,
+                  ),
+                ),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+      await prefs.setString('contacts_json',
+          jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
+      await prefs.setString(
+          'messages_json', jsonEncode(msgs.map((e) => e.toJson()).toList()));
+    } catch (_) {}
+    return true;
+  });
 }
 
 class PeerContact {
@@ -216,6 +328,23 @@ class ChatMessage {
         n.endsWith('.gif');
   }
 
+  bool get isAudio {
+    final n = (fileName ?? filePath ?? '').toLowerCase();
+    return n.endsWith('.m4a') ||
+        n.endsWith('.aac') ||
+        n.endsWith('.mp3') ||
+        n.endsWith('.wav') ||
+        n.endsWith('.ogg');
+  }
+
+  bool get isVideo {
+    final n = (fileName ?? filePath ?? '').toLowerCase();
+    return n.endsWith('.mp4') ||
+        n.endsWith('.mov') ||
+        n.endsWith('.mkv') ||
+        n.endsWith('.webm');
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'peerNodeId': peerNodeId,
@@ -241,6 +370,13 @@ class ChatMessage {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  Workmanager().initialize(p2pBackgroundDispatcher, isInDebugMode: false);
+  Workmanager().registerPeriodicTask(
+    'p2p_periodic_sync',
+    'p2pBackgroundSyncTask',
+    frequency: const Duration(minutes: 15),
+    constraints: Constraints(networkType: NetworkType.connected),
+  );
   runApp(const P2PMessengerApp());
 }
 
@@ -272,14 +408,16 @@ class P2PMessengerApp extends StatelessWidget {
         appBarTheme: const AppBarTheme(
           backgroundColor: Color(0xFFF7F8FA),
           foregroundColor: Color(0xFF0F172A),
+          surfaceTintColor: Colors.transparent,
           elevation: 0,
+          scrolledUnderElevation: 0.5,
         ),
         cardTheme: CardThemeData(
           color: Colors.white,
-          elevation: 1,
-          shadowColor: Colors.black.withValues(alpha: 0.06),
+          elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE5E7EB), width: 1),
           ),
         ),
       ),
@@ -299,6 +437,7 @@ class HomeHubScreen extends StatefulWidget {
 class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserver {
   static const int discoveryPort = 45888;
   static const int messagePort = 45889;
+  static const _deepLinkChannel = MethodChannel('p2p_direct/deeplink');
 
   final _crypto = RustCryptoBridge();
   final _notifications = FlutterLocalNotificationsPlugin();
@@ -326,8 +465,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   bool get ar => widget.isArabic;
 
-  static const _deepLinkChannel = MethodChannel('p2p_direct/deeplink');
-
   @override
   void initState() {
     super.initState();
@@ -338,38 +475,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _initNode().then((_) => _initDeepLinks());
   }
 
-  Future<void> _initDeepLinks() async {
-    _deepLinkChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onLink' && call.arguments is String) {
-        final link = call.arguments as String;
-        final ok = await _processInviteString(link);
-        if (ok && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(ar
-                ? '✅ تمت إضافة جهة الاتصال تلقائياً من الرابط!'
-                : '✅ Contact added automatically via link!'),
-          ));
-        }
-      }
-    });
-    try {
-      final initial = await _deepLinkChannel.invokeMethod<String>('getInitialLink');
-      if (initial != null && initial.isNotEmpty) {
-        final ok = await _processInviteString(initial);
-        if (ok && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(ar
-                ? '✅ تمت إضافة جهة الاتصال تلقائياً!'
-                : '✅ Contact added automatically!'),
-          ));
-        }
-      }
-    } catch (_) {}
-  }
-
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
       _flushPendingMessages();
     }
@@ -377,19 +486,55 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _privatePingTimer?.cancel();
     _flushTimer?.cancel();
     _udpSocket?.close();
     _tcpServer?.close();
-    WidgetsBinding.instance.removeObserver(this);
     _nameCtrl.dispose();
     _statusCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _reloadFromPrefsIfNeeded() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    final msgsRaw = prefs.getString('messages_json');
+    if (msgsRaw != null && msgsRaw.isNotEmpty) {
+      final list = (jsonDecode(msgsRaw) as List)
+          .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+          .toList();
+      for (final m in list) {
+        if (!_messages.any((x) => x.id == m.id)) {
+          _messages.add(m);
+        }
+      }
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _initDeepLinks() async {
+    _deepLinkChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onLink' && call.arguments is String) {
+        final ok = await _processInviteString(call.arguments as String);
+        if (ok && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(ar ? '✅ تمت إضافة جهة الاتصال بنجاح!' : '✅ Contact added!'),
+          ));
+        }
+      }
+    });
+    try {
+      final initial = await _deepLinkChannel.invokeMethod<String>('getInitialLink');
+      if (initial != null && initial.isNotEmpty) {
+        await _processInviteString(initial);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _initNotifications() async {
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const initSettings = InitializationSettings(android: androidInit);
+    const initSettings = InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'));
     await _notifications.initialize(initSettings);
     await _notifications
         .resolvePlatformSpecificImplementation<
@@ -401,22 +546,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _showIncomingNotification(
       String peerNodeId, String senderName, String body) async {
-    const androidDetails = AndroidNotificationDetails(
-      'p2p_messages_channel',
-      'Direct P2P Messages',
-      channelDescription: 'Encrypted peer-to-peer incoming messages',
-      importance: Importance.max,
-      priority: Priority.high,
-      playSound: true,
-      enableVibration: true,
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'p2p_messages_channel',
+        'Direct P2P Messages',
+        importance: Importance.max,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+      ),
     );
-    const details = NotificationDetails(android: androidDetails);
-    await _notifications.show(
-      _peerNotifId(peerNodeId),
-      senderName,
-      body,
-      details,
-    );
+    await _notifications.show(_peerNotifId(peerNodeId), senderName, body, details);
   }
 
   Future<void> _initNode() async {
@@ -442,8 +582,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
     final contactsRaw = prefs.getString('contacts_json');
     if (contactsRaw != null && contactsRaw.isNotEmpty) {
-      final list = jsonDecode(contactsRaw) as List;
-      for (final item in list) {
+      for (final item in (jsonDecode(contactsRaw) as List)) {
         final c = PeerContact.fromJson(item as Map<String, dynamic>);
         _contacts[c.nodeId] = c;
       }
@@ -451,9 +590,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
     final msgsRaw = prefs.getString('messages_json');
     if (msgsRaw != null && msgsRaw.isNotEmpty) {
-      final list = jsonDecode(msgsRaw) as List;
-      _messages.addAll(
-          list.map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)));
+      _messages.addAll((jsonDecode(msgsRaw) as List)
+          .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)));
     }
 
     _localIp = await _detectLocalIp();
@@ -499,7 +637,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     try {
       _tcpServer = await ServerSocket.bind(InternetAddress.anyIPv4, messagePort,
           shared: true);
-      _tcpServer!.listen(_handleIncomingConnection);
+      _tcpServer!.listen((client) {
+        final chunks = <int>[];
+        client.listen(
+          (data) => chunks.addAll(data),
+          onDone: () async {
+            await _processIncomingEnvelope(
+                utf8.decode(chunks, allowMalformed: true),
+                client.remoteAddress.address);
+            client.destroy();
+          },
+          onError: (_) => client.destroy(),
+        );
+      });
     } catch (_) {}
 
     try {
@@ -512,28 +662,32 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           final dg = _udpSocket!.receive();
           if (dg == null || _contacts.isEmpty) return;
           try {
-            final msg = utf8.decode(dg.data);
-            final data = jsonDecode(msg) as Map<String, dynamic>;
+            final data = jsonDecode(utf8.decode(dg.data)) as Map<String, dynamic>;
             if (data['type'] == 'P2P_ENC_PING') {
               final pkt = data['pkt'] as String? ?? '';
               if (pkt.isEmpty) return;
               for (final peer in _contacts.values) {
-                final decJson =
-                    _crypto.decryptText(_mySecretKey, peer.publicKeyB64, pkt);
-                final decMap = jsonDecode(decJson) as Map<String, dynamic>;
+                final decMap = jsonDecode(
+                    _crypto.decryptText(_mySecretKey, peer.publicKeyB64, pkt))
+                    as Map<String, dynamic>;
                 if (!decMap.containsKey('error')) {
                   final inner = jsonDecode(decMap['text'] ?? '{}')
                       as Map<String, dynamic>;
                   if (inner['nodeId'] == peer.nodeId) {
                     final newName = (inner['name'] ?? '').toString();
-                    final nameChanged =
-                        newName.isNotEmpty && newName != peer.name;
+                    final newStatus = (inner['status'] ?? '').toString();
+                    bool changed = false;
+                    if (newName.isNotEmpty && newName != peer.name) {
+                      peer.name = newName;
+                      changed = true;
+                    }
+                    if (newStatus.isNotEmpty && newStatus != peer.status) {
+                      peer.status = newStatus;
+                      changed = true;
+                    }
                     peer.lastIp = dg.address.address;
                     peer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
-                    if (nameChanged) {
-                      peer.name = newName;
-                      _saveLocalData();
-                    }
+                    if (changed) _saveLocalData();
                     if (mounted) setState(() {});
                     break;
                   }
@@ -548,36 +702,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-
     _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) {
       _flushPendingMessages();
     });
-  }
-
-  Future<void> _broadcastEncryptedPresence() async {
-    if (_myNodeId.isEmpty || _udpSocket == null || _contacts.isEmpty) return;
-    _localIp = await _detectLocalIp();
-    final innerPlain = jsonEncode({
-      'nodeId': _myNodeId,
-      'name': _myName,
-      'port': messagePort,
-    });
-    for (final peer in _contacts.values) {
-      final encPkt =
-          _crypto.encryptText(_mySecretKey, peer.publicKeyB64, innerPlain);
-      final payload = utf8.encode(jsonEncode({
-        'type': 'P2P_ENC_PING',
-        'pkt': encPkt,
-      }));
-      try {
-        if (peer.lastIp.isNotEmpty) {
-          _udpSocket!.send(payload, InternetAddress(peer.lastIp), discoveryPort);
-        }
-        _udpSocket!
-            .send(payload, InternetAddress('255.255.255.255'), discoveryPort);
-      } catch (_) {}
-    }
-    if (mounted) setState(() {});
   }
 
   Future<void> _startIrohInternetEngine() async {
@@ -590,10 +717,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final path = inboxDir.path;
       await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
 
-      Timer.periodic(const Duration(milliseconds: 900), (_) async {
+      Timer.periodic(const Duration(milliseconds: 800), (_) async {
         if (!inboxDir.existsSync()) return;
-        final files = inboxDir.listSync().whereType<File>().toList();
-        for (final f in files) {
+        for (final f in inboxDir.listSync().whereType<File>()) {
           try {
             final raw = await f.readAsString();
             await f.delete();
@@ -606,6 +732,29 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } catch (_) {}
   }
 
+  Future<void> _broadcastEncryptedPresence() async {
+    if (_myNodeId.isEmpty || _udpSocket == null || _contacts.isEmpty) return;
+    _localIp = await _detectLocalIp();
+    final innerPlain = jsonEncode({
+      'nodeId': _myNodeId,
+      'name': _myName,
+      'status': _myStatus,
+      'port': messagePort,
+    });
+    for (final peer in _contacts.values) {
+      final encPkt =
+          _crypto.encryptText(_mySecretKey, peer.publicKeyB64, innerPlain);
+      final payload = utf8.encode(jsonEncode({'type': 'P2P_ENC_PING', 'pkt': encPkt}));
+      try {
+        if (peer.lastIp.isNotEmpty) {
+          _udpSocket!.send(payload, InternetAddress(peer.lastIp), discoveryPort);
+        }
+        _udpSocket!.send(payload, InternetAddress('255.255.255.255'), discoveryPort);
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _processIncomingEnvelope(String raw, String senderIp) async {
     try {
       final env = jsonDecode(raw) as Map<String, dynamic>;
@@ -615,11 +764,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final fromPub = env['fromPublicKey'] ?? '';
       final fromIroh = (env['fromIrohId'] ?? '').toString();
       final packetJson = env['packet'] ?? '';
-
       if (fromId.isEmpty || fromPub.isEmpty) return;
 
-      final decJson = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
-      final decMap = jsonDecode(decJson) as Map<String, dynamic>;
+      final decMap = jsonDecode(_crypto.decryptText(_mySecretKey, fromPub, packetJson))
+          as Map<String, dynamic>;
       if (decMap.containsKey('error')) return;
 
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -633,25 +781,24 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           port: messagePort,
           lastSeenMs: now,
         );
-        await _saveLocalData();
-        if (mounted) setState(() {});
       } else {
         if (senderIp.isNotEmpty) _contacts[fromId]!.lastIp = senderIp;
         if (fromIroh.isNotEmpty) _contacts[fromId]!.irohId = fromIroh;
         _contacts[fromId]!.lastSeenMs = now;
-        if (fromName.isNotEmpty) {
-          _contacts[fromId]!.name = fromName;
-        }
+        if (fromName.isNotEmpty) _contacts[fromId]!.name = fromName;
       }
 
       final fromStatus = (env['fromStatus'] ?? '').toString();
       final fromAvatarB64 = env['fromAvatarB64'] as String?;
-      if (fromStatus.isNotEmpty) {
-        _contacts[fromId]!.status = fromStatus;
-      }
+      if (fromStatus.isNotEmpty) _contacts[fromId]!.status = fromStatus;
       if (fromAvatarB64 != null && fromAvatarB64.isNotEmpty) {
+        final oldPath = _contacts[fromId]!.avatarPath;
+        if (oldPath.isNotEmpty && File(oldPath).existsSync()) {
+          await FileImage(File(oldPath)).evict();
+          try { await File(oldPath).delete(); } catch (_) {}
+        }
         final dir = await getApplicationDocumentsDirectory();
-        final avFile = File('${dir.path}/avatar_$fromId.jpg');
+        final avFile = File('${dir.path}/avatar_${fromId}_$now.jpg');
         await avFile.writeAsBytes(base64Decode(fromAvatarB64));
         _contacts[fromId]!.avatarPath = avFile.path;
       }
@@ -675,8 +822,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         savedFilePath = f.path;
       }
 
-      final already = _messages.any((m) => m.id == msgId);
-      if (!already) {
+      if (!_messages.any((m) => m.id == msgId)) {
         _messages.add(ChatMessage(
           id: msgId,
           peerNodeId: fromId,
@@ -692,7 +838,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
         if (_activeChatPeerId != fromId) {
           final notifBody = fileName != null
-              ? (ar ? '📷 مرفق: $fileName' : '📷 Attachment: $fileName')
+              ? (ar ? '📎 $fileName' : '📎 $fileName')
               : plainText;
           await _showIncomingNotification(
               fromId, _contacts[fromId]?.name ?? fromName, notifBody);
@@ -701,59 +847,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } catch (_) {}
   }
 
-  Future<void> _syncProfileToAllPeers() async {
-    String? avatarB64;
-    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
-      final bytes = await File(_myAvatarPath).readAsBytes();
-      if (bytes.length <= 450 * 1024) {
-        avatarB64 = base64Encode(bytes);
-      }
-    }
-    for (final peer in _contacts.values) {
-      final packetJson = _crypto.encryptText(
-          _mySecretKey, peer.publicKeyB64, 'P2P_PROFILE_SYNC');
-      final envelope = jsonEncode({
-        'kind': 'PROFILE',
-        'fromNodeId': _myNodeId,
-        'fromName': _myName,
-        'fromStatus': _myStatus,
-        'fromAvatarB64': avatarB64,
-        'fromPublicKey': _myPublicKey,
-        'fromIrohId': _myIrohId,
-        'packet': packetJson,
-      });
-      if (peer.lastIp.isNotEmpty) {
-        try {
-          final socket = await Socket.connect(peer.lastIp, peer.port,
-              timeout: const Duration(seconds: 2));
-          socket.add(utf8.encode(envelope));
-          await socket.flush();
-          await socket.close();
-          continue;
-        } catch (_) {}
-      }
-      if (peer.irohId.isNotEmpty) {
-        try {
-          final target = peer.irohId;
-          await Isolate.run(
-              () => RustCryptoBridge().sendIrohEnvelope(target, envelope));
-        } catch (_) {}
-      }
-    }
-  }
-
-  Future<void> _sendHandshakeToPeer(PeerContact peer) async {
-    final packetJson =
-        _crypto.encryptText(_mySecretKey, peer.publicKeyB64, 'P2P_HANDSHAKE');
-    final envelope = jsonEncode({
-      'kind': 'HELLO',
-      'fromNodeId': _myNodeId,
-      'fromName': _myName,
-      'fromPublicKey': _myPublicKey,
-      'fromIrohId': _myIrohId,
-      'fromIp': _localIp,
-      'packet': packetJson,
-    });
+  Future<void> _sendEnvelopeDual(PeerContact peer, String envelope) async {
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
@@ -772,18 +866,48 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
   }
 
-  Future<void> _handleIncomingConnection(Socket client) async {
-    final chunks = <int>[];
-    client.listen(
-      (data) => chunks.addAll(data),
-      onDone: () async {
-        final raw = utf8.decode(chunks, allowMalformed: true);
-        final senderIp = client.remoteAddress.address;
-        await _processIncomingEnvelope(raw, senderIp);
-        client.destroy();
-      },
-      onError: (_) => client.destroy(),
-    );
+  Future<void> _syncProfileToAllPeers() async {
+    String? avatarB64;
+    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
+      final bytes = await File(_myAvatarPath).readAsBytes();
+      avatarB64 = base64Encode(bytes);
+    }
+    for (final peer in _contacts.values) {
+      final packetJson = _crypto.encryptText(
+          _mySecretKey, peer.publicKeyB64, 'P2P_PROFILE_SYNC');
+      final envelope = jsonEncode({
+        'kind': 'PROFILE',
+        'fromNodeId': _myNodeId,
+        'fromName': _myName,
+        'fromStatus': _myStatus,
+        'fromAvatarB64': avatarB64,
+        'fromPublicKey': _myPublicKey,
+        'fromIrohId': _myIrohId,
+        'packet': packetJson,
+      });
+      await _sendEnvelopeDual(peer, envelope);
+    }
+  }
+
+  Future<void> _sendHandshakeToPeer(PeerContact peer) async {
+    String? avatarB64;
+    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
+      avatarB64 = base64Encode(await File(_myAvatarPath).readAsBytes());
+    }
+    final packetJson =
+        _crypto.encryptText(_mySecretKey, peer.publicKeyB64, 'P2P_HANDSHAKE');
+    final envelope = jsonEncode({
+      'kind': 'HELLO',
+      'fromNodeId': _myNodeId,
+      'fromName': _myName,
+      'fromStatus': _myStatus,
+      'fromAvatarB64': avatarB64,
+      'fromPublicKey': _myPublicKey,
+      'fromIrohId': _myIrohId,
+      'fromIp': _localIp,
+      'packet': packetJson,
+    });
+    await _sendEnvelopeDual(peer, envelope);
   }
 
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
@@ -791,8 +915,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
     String? fileB64;
     if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-      final bytes = await File(msg.filePath!).readAsBytes();
-      fileB64 = base64Encode(bytes);
+      fileB64 = base64Encode(await File(msg.filePath!).readAsBytes());
     }
     final envelope = jsonEncode({
       'kind': 'MSG',
@@ -805,8 +928,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'fileName': msg.fileName,
       'fileB64': fileB64,
     });
-
-    // 1. Fast path: Direct Local LAN TCP if on same Wi-Fi
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
@@ -817,8 +938,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return true;
       } catch (_) {}
     }
-
-    // 2. Global path: Direct Remote Internet Iroh QUIC Hole-Punching
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
@@ -835,9 +954,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     for (final m in _messages) {
       if (m.isMe && !m.delivered) {
         final peer = _contacts[m.peerNodeId];
-        if (peer != null && peer.lastIp.isNotEmpty) {
-          final ok = await _transmitMessage(peer, m);
-          if (ok) {
+        if (peer != null) {
+          if (await _transmitMessage(peer, m)) {
             m.delivered = true;
             changed = true;
           }
@@ -877,8 +995,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _messages.add(msg);
     });
     await _saveLocalData();
-    final sent = await _transmitMessage(peer, msg);
-    if (sent && mounted) {
+    if (await _transmitMessage(peer, msg) && mounted) {
       setState(() => msg.delivered = true);
       await _saveLocalData();
     }
@@ -893,8 +1010,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'r': _myIrohId,
       'p': messagePort,
     });
-    final b64 = base64UrlEncode(utf8.encode(raw));
-    return 'p2pdirect://connect?d=$b64';
+    return 'p2pdirect://connect?d=${base64UrlEncode(utf8.encode(raw))}';
   }
 
   Future<bool> _processInviteString(String raw) async {
@@ -908,8 +1024,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       return false;
     }
     try {
-      final norm = base64Url.normalize(b64Part);
-      final decoded = utf8.decode(base64Url.decode(norm));
+      final decoded = utf8.decode(base64Url.decode(base64Url.normalize(b64Part)));
       final map = jsonDecode(decoded) as Map<String, dynamic>;
       final peerId = (map['i'] ?? map['nodeId'] ?? '').toString();
       final pubKey = (map['k'] ?? map['publicKeyB64'] ?? '').toString();
@@ -917,7 +1032,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final peerIp = (map['a'] ?? map['ip'] ?? '').toString();
       final peerIroh = (map['r'] ?? '').toString();
       final peerPort = (map['p'] ?? map['port'] ?? messagePort) as int;
-
       if (peerId.isEmpty || pubKey.isEmpty || peerId == _myNodeId) return false;
       final peer = PeerContact(
         nodeId: peerId,
@@ -933,7 +1047,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _tabIndex = 0;
       });
       await _saveLocalData();
-      // Immediately send encrypted handshake so the other phone adds me automatically!
       await _sendHandshakeToPeer(peer);
       await _broadcastEncryptedPresence();
       return true;
@@ -944,16 +1057,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _openQrScanner() async {
     final status = await Permission.camera.request();
-    if (!status.isGranted) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ar
-              ? 'يرجى السماح بصلاحية الكاميرا لمسح الباركود'
-              : 'Please allow camera permission to scan QR'),
-        ));
-      }
-      return;
-    }
+    if (!status.isGranted) return;
     if (!mounted) return;
     final scanned = await Navigator.push<String>(
       context,
@@ -964,9 +1068,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok
-            ? (ar
-                ? '✅ تمت إضافة جهة الاتصال وتفعيل الدردشة المشفرة فوراً!'
-                : '✅ Contact added & encrypted chat activated!')
+            ? (ar ? '✅ تمت إضافة جهة الاتصال بنجاح!' : '✅ Contact added!')
             : (ar ? '❌ رمز QR غير صالح' : '❌ Invalid QR code')),
       ));
     }
@@ -992,7 +1094,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 ),
                 title: Text(ar ? 'مسح باركود بالكاميرا' : 'Scan QR with Camera',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(ar ? 'أضف صديقك القريب فوراً' : 'Add nearby friend instantly'),
                 onTap: () {
                   Navigator.pop(ctx);
                   _openQrScanner();
@@ -1005,7 +1106,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 ),
                 title: Text(ar ? 'إظهار باركودي' : 'Show My QR Code',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(ar ? 'دع صديقك يمسح باركودك من شاشتك' : 'Let a friend scan your QR'),
                 onTap: () {
                   Navigator.pop(ctx);
                   setState(() => _tabIndex = 1);
@@ -1016,9 +1116,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   backgroundColor: Color(0xFFDBEAFE),
                   child: Icon(Icons.paste_rounded, color: Color(0xFF2563EB)),
                 ),
-                title: Text(ar ? 'لصق رابط أو كود دعوة' : 'Paste Invite Link or Code',
+                title: Text(ar ? 'لصق رابط أو كود دعوة' : 'Paste Invite Link',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
-                subtitle: Text(ar ? 'أدخل رابط الدعوة المرسل إليك' : 'Enter a received invite link'),
                 onTap: () {
                   Navigator.pop(ctx);
                   _showPasteCodeDialog();
@@ -1036,12 +1135,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(ar ? 'لصق كود الدعوة' : 'Paste Invite Code'),
+        title: Text(ar ? 'لصق رابط الدعوة' : 'Paste Invite Link'),
         content: TextField(
           controller: ctrl,
           maxLines: 3,
           decoration: InputDecoration(
-            hintText: 'P2P://...',
+            hintText: 'p2pdirect://...',
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
           ),
         ),
@@ -1061,6 +1160,42 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  Future<Uint8List> _compressAvatarBytes(Uint8List rawBytes) async {
+    try {
+      final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 256);
+      final frame = await codec.getNextFrame();
+      final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData != null) return byteData.buffer.asUint8List();
+    } catch (_) {}
+    return rawBytes;
+  }
+
+  Future<void> _pickMyAvatar() async {
+    await Permission.photos.request();
+    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (res == null || res.files.single.path == null) return;
+    final rawBytes = await File(res.files.single.path!).readAsBytes();
+    final compactBytes = await _compressAvatarBytes(rawBytes);
+
+    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
+      await FileImage(File(_myAvatarPath)).evict();
+      try { await File(_myAvatarPath).delete(); } catch (_) {}
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final dest = File('${dir.path}/my_avatar_${DateTime.now().millisecondsSinceEpoch}.png');
+    await dest.writeAsBytes(compactBytes);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('avatar_path', dest.path);
+    setState(() => _myAvatarPath = dest.path);
+    await _syncProfileToAllPeers();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ar ? '✅ تم تحديث صورتك الشخصية ومزامنتها فوراً!' : '✅ Profile photo updated & synced!'),
+      ));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Listener(
@@ -1076,12 +1211,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(ar ? 'المحادثات' : 'Chats',
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.bold)),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
                   Text(
                     ar ? 'متصل مباشر' : 'Direct Connected',
-                    style: const TextStyle(
-                        fontSize: 11, color: Color(0xFF2563EB)),
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF2563EB)),
                   ),
                 ],
               ),
@@ -1095,17 +1228,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             ),
             IconButton(
               icon: const Icon(Icons.paste_rounded),
-              tooltip: ar ? 'لصق كود' : 'Paste Code',
+              tooltip: ar ? 'لصق رابط' : 'Paste Link',
               onPressed: _showPasteCodeDialog,
             ),
           ],
         ),
         body: IndexedStack(
           index: _tabIndex,
-          children: [
-            _buildChatsTab(),
-            _buildIdentityTab(),
-          ],
+          children: [_buildChatsTab(), _buildIdentityTab()],
         ),
         floatingActionButton: _tabIndex == 0
             ? FloatingActionButton.extended(
@@ -1117,21 +1247,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               )
             : null,
         bottomNavigationBar: NavigationBar(
-          backgroundColor: Colors.white,
+          backgroundColor: const Color(0xFFF7F8FA),
           indicatorColor: const Color(0xFFDBEAFE),
           selectedIndex: _tabIndex,
           onDestinationSelected: (i) => setState(() => _tabIndex = i),
           destinations: [
             NavigationDestination(
               icon: const Icon(Icons.chat_bubble_outline_rounded),
-              selectedIcon: const Icon(Icons.chat_bubble_rounded,
-                  color: Color(0xFF1E40AF)),
+              selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)),
               label: ar ? 'المحادثات' : 'Chats',
             ),
             NavigationDestination(
               icon: const Icon(Icons.settings_outlined),
-              selectedIcon: const Icon(Icons.settings_rounded,
-                  color: Color(0xFF1E40AF)),
+              selectedIcon: const Icon(Icons.settings_rounded, color: Color(0xFF1E40AF)),
               label: ar ? 'الإعدادات' : 'Settings',
             ),
           ],
@@ -1162,9 +1290,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               Text(
                 ar ? 'لا توجد محادثات بعد' : 'No chats yet',
                 style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E293B)),
+                    fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
               ),
               const SizedBox(height: 8),
               Text(
@@ -1172,8 +1298,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     ? 'امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً'
                     : 'Scan your friend\'s QR code with the camera to start chatting',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                    height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
+                style: const TextStyle(height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
               ),
             ],
           ),
@@ -1185,25 +1310,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       itemCount: list.length,
       itemBuilder: (ctx, i) {
         final peer = list[i];
-        final peerMsgs =
-            _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
+        final peerMsgs = _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
         final lastMsg = peerMsgs.isNotEmpty ? peerMsgs.last : null;
+        final hasPeerAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Stack(
               children: [
                 CircleAvatar(
                   radius: 25,
                   backgroundColor: const Color(0xFFDBEAFE),
-                  backgroundImage: (peer.avatarPath.isNotEmpty &&
-                          File(peer.avatarPath).existsSync())
-                      ? FileImage(File(peer.avatarPath))
-                      : null,
-                  child: (peer.avatarPath.isNotEmpty &&
-                          File(peer.avatarPath).existsSync())
+                  backgroundImage: hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
+                  child: hasPeerAv
                       ? null
                       : Text(
                           peer.name.isNotEmpty ? peer.name[0] : 'P',
@@ -1220,9 +1340,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     width: 13,
                     height: 13,
                     decoration: BoxDecoration(
-                      color: peer.isOnline
-                          ? const Color(0xFF10B981)
-                          : Colors.grey.shade400,
+                      color: peer.isOnline ? const Color(0xFF2563EB) : Colors.grey.shade400,
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 2),
                     ),
@@ -1231,34 +1349,30 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ],
             ),
             title: Text(peer.name,
-                style: const TextStyle(
-                    fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
             subtitle: Text(
               lastMsg != null
-                  ? (lastMsg.fileName != null
-                      ? '📷 ${lastMsg.fileName}'
-                      : lastMsg.text)
-                  : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat'),
+                  ? (lastMsg.isAudio
+                      ? (ar ? '🎤 رسالة صوتية' : '🎤 Voice message')
+                      : lastMsg.isVideo
+                          ? (ar ? '🎬 فيديو' : '🎬 Video')
+                          : lastMsg.fileName != null
+                              ? '📷 ${lastMsg.fileName}'
+                              : lastMsg.text)
+                  : (peer.status.isNotEmpty
+                      ? peer.status
+                      : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat')),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Color(0xFF64748B)),
             ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  peer.isOnline
-                      ? (ar ? 'متصل' : 'Online')
-                      : (ar ? 'غير متصل' : 'Offline'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: peer.isOnline
-                        ? const Color(0xFF2563EB)
-                        : Colors.grey,
-                  ),
-                ),
-              ],
+            trailing: Text(
+              peer.isOnline ? (ar ? 'متصل' : 'Online') : (ar ? 'غير متصل' : 'Offline'),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: peer.isOnline ? const Color(0xFF2563EB) : Colors.grey,
+              ),
             ),
             onTap: () {
               _activeChatPeerId = peer.nodeId;
@@ -1284,36 +1398,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         );
       },
     );
-  }
-
-  Future<void> _pickMyAvatar() async {
-    await Permission.photos.request();
-                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
-    if (res == null || res.files.single.path == null) return;
-    final src = File(res.files.single.path!);
-    final bytes = await src.readAsBytes();
-    if (bytes.length > 450 * 1024) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ar
-              ? 'يرجى اختيار صورة بحجم أقل من 450 كيلوبايت لسرعة المزامنة'
-              : 'Please pick an image under 450 KB for fast sync'),
-        ));
-      }
-      return;
-    }
-    final dir = await getApplicationDocumentsDirectory();
-    final dest = File('${dir.path}/my_profile_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
-    await dest.writeAsBytes(bytes);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('avatar_path', dest.path);
-    setState(() => _myAvatarPath = dest.path);
-    await _syncProfileToAllPeers();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ar ? '✅ تم تحديث صورتك الشخصية ومزامنتها!' : '✅ Profile photo updated & synced!'),
-      ));
-    }
   }
 
   Widget _buildIdentityTab() {
@@ -1379,8 +1463,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     prefixIcon: const Icon(Icons.person_outline_rounded),
                     filled: true,
                     fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1391,8 +1474,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     prefixIcon: const Icon(Icons.info_outline_rounded),
                     filled: true,
                     fillColor: const Color(0xFFF8FAFC),
-                    border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1403,9 +1485,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       .map((st) => ActionChip(
                             label: Text(st, style: const TextStyle(fontSize: 12)),
                             backgroundColor: const Color(0xFFF1F5F9),
-                            onPressed: () {
-                              setState(() => _statusCtrl.text = st);
-                            },
+                            onPressed: () => setState(() => _statusCtrl.text = st),
                           ))
                       .toList(),
                 ),
@@ -1432,8 +1512,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       if (!mounted) return;
                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                           content: Text(ar
-                              ? '✅ تم حفظ الملف الشخصي ومزامنته مع جهات اتصالك!'
-                              : '✅ Profile saved & synced with contacts!')));
+                              ? '✅ تم حفظ الملف الشخصي ومزامنته فوراً!'
+                              : '✅ Profile saved & synced!')));
                     },
                     icon: const Icon(Icons.check_rounded),
                     label: Text(ar ? 'حفظ الملف الشخصي' : 'Save Profile'),
@@ -1450,14 +1530,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             child: Column(
               children: [
                 Text(
-                  ar
-                      ? 'باركود الدعوة الخاص بك'
-                      : 'Your Invite QR Code',
-                  textAlign: TextAlign.center,
+                  ar ? 'باركود الدعوة الخاص بك' : 'Your Invite QR Code',
                   style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF0F172A)),
+                      fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                 ),
                 const SizedBox(height: 12),
                 Container(
@@ -1466,8 +1541,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                        color: const Color(0xFF2563EB).withValues(alpha: 0.25),
-                        width: 2),
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.25), width: 2),
                   ),
                   child: QrImageView(
                     data: qrData,
@@ -1490,9 +1564,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: qrData));
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        content: Text(ar
-                            ? '✅ تم نسخ رابط الدعوة المباشر'
-                            : '✅ Direct invite link copied')));
+                        content: Text(ar ? '✅ تم نسخ رابط الدعوة المباشر' : '✅ Invite link copied')));
                   },
                   icon: const Icon(Icons.copy_rounded, size: 18),
                   label: Text(ar ? 'نسخ رابط الدعوة' : 'Copy Invite Link'),
@@ -1504,14 +1576,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         const SizedBox(height: 12),
         Card(
           child: ListTile(
-            leading: const Icon(Icons.delete_forever_rounded,
-                color: Colors.redAccent),
-            title: Text(ar
-                ? 'حذف جميع الرسائل من الهاتف نهائياً'
-                : 'Wipe All Local Messages'),
-            subtitle: Text(ar
-                ? 'حذف سجل المحادثات من هذا الجهاز'
-                : 'Clear local chat history from this device'),
+            leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
+            title: Text(ar ? 'حذف جميع الرسائل من الهاتف نهائياً' : 'Wipe All Local Messages'),
             onTap: () async {
               setState(() => _messages.clear());
               await _saveLocalData();
@@ -1546,8 +1612,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   }
 
   Future<void> _pickQrFromGallery() async {
-    await Permission.photos.request();
-                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    final res = await FilePicker.platform.pickFiles(type: FileType.image);
     if (res == null || res.files.single.path == null) return;
     final capture = await _camCtrl.analyzeImage(res.files.single.path!);
     if (capture == null || _done) return;
@@ -1568,43 +1633,12 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       appBar: AppBar(
         title: Text(ar ? 'وجّه الكاميرا نحو باركود صديقك' : 'Scan Friend QR Code'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.flash_on_rounded),
-            onPressed: () => _camCtrl.toggleTorch(),
-          ),
-          IconButton(
-            icon: const Icon(Icons.photo_library_rounded),
-            tooltip: ar ? 'اختيار صورة باركود' : 'Pick QR Image',
-            onPressed: _pickQrFromGallery,
-          ),
+          IconButton(icon: const Icon(Icons.flash_on_rounded), onPressed: () => _camCtrl.toggleTorch()),
+          IconButton(icon: const Icon(Icons.photo_library_rounded), onPressed: _pickQrFromGallery),
         ],
       ),
       body: MobileScanner(
         controller: _camCtrl,
-        errorBuilder: (ctx, err, child) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.videocam_off_rounded, size: 52, color: Colors.redAccent),
-                const SizedBox(height: 12),
-                Text(
-                  ar
-                      ? 'تعذر فتح الكاميرا (${err.errorCode.name})\nيمكنك اختيار صورة الباركود من المعرض:'
-                      : 'Camera unavailable (${err.errorCode.name})\nPick QR image from gallery:',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 14),
-                FilledButton.icon(
-                  onPressed: _pickQrFromGallery,
-                  icon: const Icon(Icons.photo_library_rounded),
-                  label: Text(ar ? 'اختيار صورة الباركود' : 'Pick QR Image'),
-                ),
-              ],
-            ),
-          ),
-        ),
         onDetect: (capture) {
           if (_done) return;
           for (final barcode in capture.barcodes) {
@@ -1621,12 +1655,97 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   }
 }
 
+class AudioBubblePlayer extends StatefulWidget {
+  final String filePath;
+  final bool isMe;
+  final bool isArabic;
+
+  const AudioBubblePlayer({
+    super.key,
+    required this.filePath,
+    required this.isMe,
+    required this.isArabic,
+  });
+
+  @override
+  State<AudioBubblePlayer> createState() => _AudioBubblePlayerState();
+}
+
+class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
+  final AudioPlayer _player = AudioPlayer();
+  bool _playing = false;
+  Duration _pos = Duration.zero;
+  Duration _dur = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _player.onPlayerStateChanged.listen((st) {
+      if (mounted) setState(() => _playing = st == PlayerState.playing);
+    });
+    _player.onPositionChanged.listen((p) {
+      if (mounted) setState(() => _pos = p);
+    });
+    _player.onDurationChanged.listen((d) {
+      if (mounted) setState(() => _dur = d);
+    });
+    _player.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _pos = Duration.zero);
+    });
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxMs = _dur.inMilliseconds > 0 ? _dur.inMilliseconds.toDouble() : 1.0;
+    final valMs = _pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          icon: Icon(
+            _playing ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded,
+            color: const Color(0xFF2563EB),
+            size: 34,
+          ),
+          onPressed: () async {
+            if (_playing) {
+              await _player.pause();
+            } else {
+              await _player.play(DeviceFileSource(widget.filePath));
+            }
+          },
+        ),
+        SizedBox(
+          width: 140,
+          child: Slider(
+            value: valMs,
+            max: maxMs,
+            activeColor: const Color(0xFF2563EB),
+            onChanged: (v) async {
+              await _player.seek(Duration(milliseconds: v.toInt()));
+            },
+          ),
+        ),
+        Text(
+          '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
+          style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+        ),
+      ],
+    );
+  }
+}
+
 class DirectChatScreen extends StatefulWidget {
   final PeerContact peer;
   final bool isArabic;
   final List<ChatMessage> messages;
-  final Future<void> Function(String text, {String? fileName, String? filePath})
-      onSend;
+  final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
 
   const DirectChatScreen({
     super.key,
@@ -1643,15 +1762,17 @@ class DirectChatScreen extends StatefulWidget {
 class _DirectChatScreenState extends State<DirectChatScreen> {
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final _recorder = AudioRecorder();
+  final _picker = ImagePicker();
   Timer? _refreshTimer;
+  Timer? _recTimer;
+  bool _isRecording = false;
+  int _recSeconds = 0;
 
   void _jumpToLatest() {
     if (_scrollCtrl.hasClients) {
-      _scrollCtrl.animateTo(
-        0.0,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-      );
+      _scrollCtrl.animateTo(0.0,
+          duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
     }
   }
 
@@ -1666,6 +1787,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _recTimer?.cancel();
+    _recorder.dispose();
     _msgCtrl.dispose();
     _scrollCtrl.dispose();
     super.dispose();
@@ -1674,6 +1797,110 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   String _fmtTime(int ms) {
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _toggleVoiceRecord() async {
+    if (_isRecording) {
+      _recTimer?.cancel();
+      final path = await _recorder.stop();
+      setState(() {
+        _isRecording = false;
+        _recSeconds = 0;
+      });
+      if (path != null && File(path).existsSync()) {
+        final name = 'voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+        await widget.onSend('', fileName: name, filePath: path);
+        setState(() {});
+        _jumpToLatest();
+      }
+    } else {
+      final perm = await Permission.microphone.request();
+      if (!perm.isGranted) return;
+      final dir = await getTemporaryDirectory();
+      final outPath = '${dir.path}/rec_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc), path: outPath);
+      setState(() {
+        _isRecording = true;
+        _recSeconds = 0;
+      });
+      _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => _recSeconds++);
+      });
+    }
+  }
+
+  Future<void> _cancelVoiceRecord() async {
+    _recTimer?.cancel();
+    final path = await _recorder.stop();
+    if (path != null && File(path).existsSync()) {
+      try { await File(path).delete(); } catch (_) {}
+    }
+    setState(() {
+      _isRecording = false;
+      _recSeconds = 0;
+    });
+  }
+
+  void _openCameraOptions() {
+    final ar = widget.isArabic;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDBEAFE),
+                  child: Icon(Icons.photo_camera_rounded, color: Color(0xFF2563EB)),
+                ),
+                title: Text(ar ? 'التقاط صورة بالكاميرا' : 'Take Photo',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final photo = await _picker.pickImage(
+                      source: ImageSource.camera, imageQuality: 82);
+                  if (photo != null) {
+                    await widget.onSend(_msgCtrl.text.trim(),
+                        fileName: photo.name, filePath: photo.path);
+                    _msgCtrl.clear();
+                    setState(() {});
+                    _jumpToLatest();
+                  }
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFDBEAFE),
+                  child: Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+                ),
+                title: Text(ar ? 'تصوير فيديو بالكاميرا' : 'Record Video',
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final vid = await _picker.pickVideo(
+                      source: ImageSource.camera,
+                      maxDuration: const Duration(seconds: 45));
+                  if (vid != null) {
+                    await widget.onSend(_msgCtrl.text.trim(),
+                        fileName: vid.name, filePath: vid.path);
+                    _msgCtrl.clear();
+                    setState(() {});
+                    _jumpToLatest();
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -1694,10 +1921,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             context,
             MaterialPageRoute(
               builder: (_) => PeerMediaScreen(
-                peer: widget.peer,
-                isArabic: ar,
-                messages: widget.messages,
-              ),
+                  peer: widget.peer, isArabic: ar, messages: widget.messages),
             ),
           ),
           child: Column(
@@ -1706,8 +1930,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               Text(widget.peer.name, style: const TextStyle(fontSize: 16)),
               Text(
                 widget.peer.isOnline
-                    ? (ar ? 'متصل الآن • اضغط للوسائط والملفات' : 'Online • Tap for Media & Files')
-                    : (ar ? 'غير متصل حالياً • اضغط للوسائط والملفات' : 'Offline • Tap for Media & Files'),
+                    ? (ar ? 'متصل الآن • اضغط للوسائط' : 'Online • Tap for Media')
+                    : (ar ? 'غير متصل حالياً • اضغط للوسائط' : 'Offline • Tap for Media'),
                 style: TextStyle(
                     fontSize: 11,
                     color: widget.peer.isOnline
@@ -1720,15 +1944,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.perm_media_outlined),
-            tooltip: ar ? 'الصور والملفات' : 'Photos & Files',
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(
                 builder: (_) => PeerMediaScreen(
-                  peer: widget.peer,
-                  isArabic: ar,
-                  messages: widget.messages,
-                ),
+                    peer: widget.peer, isArabic: ar, messages: widget.messages),
               ),
             ),
           ),
@@ -1740,13 +1960,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             child: ListView.builder(
               controller: _scrollCtrl,
               reverse: true,
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              padding: const EdgeInsets.all(14),
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
                 final m = chatMsgs[i];
-                final hasValidImage = m.isImage &&
-                    m.filePath != null &&
-                    File(m.filePath!).existsSync();
+                final fileExists = m.filePath != null && File(m.filePath!).existsSync();
+                final hasValidImage = m.isImage && fileExists;
+                final hasValidAudio = m.isAudio && fileExists;
 
                 return Align(
                   alignment: m.isMe
@@ -1780,55 +2000,50 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: Image.file(
-                                File(m.filePath!),
-                                width: 230,
-                                height: 230,
-                                fit: BoxFit.cover,
-                              ),
+                              child: Image.file(File(m.filePath!),
+                                  width: 230, height: 230, fit: BoxFit.cover),
                             ),
                           )
+                        else if (hasValidAudio)
+                          AudioBubblePlayer(
+                              filePath: m.filePath!, isMe: m.isMe, isArabic: ar)
                         else if (m.fileName != null)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.insert_drive_file_rounded,
-                                    size: 18, color: Color(0xFF2563EB)),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    m.fileName!,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                m.isVideo
+                                    ? Icons.videocam_rounded
+                                    : Icons.insert_drive_file_rounded,
+                                size: 20,
+                                color: const Color(0xFF2563EB),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(m.fileName!,
                                     style: const TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        color: Color(0xFF0F172A)),
-                                  ),
-                                ),
-                              ],
-                            ),
+                                        color: Color(0xFF0F172A))),
+                              ),
+                            ],
                           ),
                         if (m.text.isNotEmpty)
                           Padding(
                             padding: EdgeInsets.only(
-                                top: hasValidImage ? 6 : 0,
+                                top: (hasValidImage || hasValidAudio) ? 6 : 0,
                                 left: 4,
                                 right: 4),
-                            child: Text(
-                              m.text,
-                              style: const TextStyle(
-                                  fontSize: 15.5, color: Color(0xFF0F172A)),
-                            ),
+                            child: Text(m.text,
+                                style: const TextStyle(
+                                    fontSize: 15.5, color: Color(0xFF0F172A))),
                           ),
                         const SizedBox(height: 4),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              _fmtTime(m.timestampMs),
-                              style: const TextStyle(
-                                  fontSize: 10.5, color: Color(0xFF64748B)),
-                            ),
+                            Text(_fmtTime(m.timestampMs),
+                                style: const TextStyle(
+                                    fontSize: 10.5, color: Color(0xFF64748B))),
                             if (m.isMe) ...[
                               const SizedBox(width: 4),
                               Icon(
@@ -1852,16 +2067,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
           SafeArea(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               decoration: const BoxDecoration(
                 color: Color(0xFFF7F8FA),
                 border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1)),
               ),
               child: Row(
                 children: [
+                  // 1. Attachment (+) button
                   IconButton(
                     icon: const Icon(Icons.add_circle_outline_rounded,
-                        color: Color(0xFF2563EB), size: 28),
+                        color: Color(0xFF2563EB), size: 26),
                     onPressed: () {
                       showModalBottomSheet(
                         context: context,
@@ -1880,18 +2096,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     backgroundColor: Color(0xFFDBEAFE),
                                     child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB)),
                                   ),
-                                  title: Text(ar ? 'صورة من المعرض' : 'Photo from Gallery',
+                                  title: Text(ar ? 'صورة أو فيديو من المعرض' : 'Gallery Photo or Video',
                                       style: const TextStyle(fontWeight: FontWeight.bold)),
                                   onTap: () async {
                                     Navigator.pop(ctx);
                                     await Permission.photos.request();
-                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.media);
                                     if (res != null && res.files.single.path != null) {
-                                      await widget.onSend(
-                                        _msgCtrl.text.trim(),
-                                        fileName: res.files.single.name,
-                                        filePath: res.files.single.path,
-                                      );
+                                      await widget.onSend(_msgCtrl.text.trim(),
+                                          fileName: res.files.single.name,
+                                          filePath: res.files.single.path);
                                       _msgCtrl.clear();
                                       setState(() {});
                                       _jumpToLatest();
@@ -1909,11 +2123,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.any);
                                     if (res != null && res.files.single.path != null) {
-                                      await widget.onSend(
-                                        _msgCtrl.text.trim(),
-                                        fileName: res.files.single.name,
-                                        filePath: res.files.single.path,
-                                      );
+                                      await widget.onSend(_msgCtrl.text.trim(),
+                                          fileName: res.files.single.name,
+                                          filePath: res.files.single.path);
                                       _msgCtrl.clear();
                                       setState(() {});
                                       _jumpToLatest();
@@ -1927,30 +2139,87 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       );
                     },
                   ),
+                  // 2. Camera button (Photo & Video)
+                  IconButton(
+                    icon: const Icon(Icons.camera_alt_rounded,
+                        color: Color(0xFF2563EB), size: 25),
+                    onPressed: _openCameraOptions,
+                  ),
+                  // 3. Text input or Recording banner
                   Expanded(
-                    child: TextField(
-                      controller: _msgCtrl,
-                      onTap: _jumpToLatest,
-                      style: const TextStyle(color: Color(0xFF0F172A)),
-                      decoration: InputDecoration(
-                        hintText: ar ? 'اكتب رسالة...' : 'Type a message...',
-                        hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
-                            borderSide: BorderSide.none),
-                        filled: true,
-                        fillColor: Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
+                    child: _isRecording
+                        ? Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.fiber_manual_record_rounded,
+                                    color: Colors.red, size: 16),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${ar ? 'جارٍ التسجيل' : 'Recording'} ${_recSeconds}s',
+                                  style: const TextStyle(
+                                      color: Colors.red, fontWeight: FontWeight.bold),
+                                ),
+                                const Spacer(),
+                                GestureDetector(
+                                  onTap: _cancelVoiceRecord,
+                                  child: Text(ar ? 'إلغاء' : 'Cancel',
+                                      style: const TextStyle(color: Colors.black54)),
+                                ),
+                              ],
+                            ),
+                          )
+                        : TextField(
+                            controller: _msgCtrl,
+                            onTap: _jumpToLatest,
+                            style: const TextStyle(color: Color(0xFF0F172A)),
+                            decoration: InputDecoration(
+                              hintText: ar ? 'اكتب رسالة...' : 'Type a message...',
+                              hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(24),
+                                  borderSide: BorderSide.none),
+                              filled: true,
+                              fillColor: Colors.white,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 4),
+                  // 4. Microphone button right next to Send button on the left side!
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: _isRecording
+                        ? Colors.red
+                        : const Color(0xFFDBEAFE),
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        _isRecording ? Icons.stop_rounded : Icons.mic_rounded,
+                        color: _isRecording ? Colors.white : const Color(0xFF2563EB),
+                        size: 22,
                       ),
+                      onPressed: _toggleVoiceRecord,
                     ),
                   ),
                   const SizedBox(width: 6),
+                  // 5. Send button on the far left side
                   CircleAvatar(
+                    radius: 20,
                     backgroundColor: const Color(0xFF2563EB),
                     child: IconButton(
-                      icon: const Icon(Icons.send_rounded, color: Colors.white),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
                       onPressed: () async {
+                        if (_isRecording) {
+                          await _toggleVoiceRecord();
+                          return;
+                        }
                         final t = _msgCtrl.text.trim();
                         if (t.isEmpty) return;
                         _msgCtrl.clear();
@@ -1965,6 +2234,151 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class PeerMediaScreen extends StatelessWidget {
+  final PeerContact peer;
+  final bool isArabic;
+  final List<ChatMessage> messages;
+
+  const PeerMediaScreen({
+    super.key,
+    required this.peer,
+    required this.isArabic,
+    required this.messages,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = isArabic;
+    final peerMsgs = messages.where((m) => m.peerNodeId == peer.nodeId).toList();
+    final photos = peerMsgs
+        .where((m) => m.isImage && m.filePath != null && File(m.filePath!).existsSync())
+        .toList()
+        .reversed
+        .toList();
+    final files = peerMsgs
+        .where((m) => !m.isImage && m.fileName != null)
+        .toList()
+        .reversed
+        .toList();
+    final hasAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
+
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(peer.name),
+          bottom: TabBar(
+            labelColor: const Color(0xFF2563EB),
+            unselectedLabelColor: const Color(0xFF64748B),
+            indicatorColor: const Color(0xFF2563EB),
+            tabs: [
+              Tab(text: ar ? 'الصور (${photos.length})' : 'Photos (${photos.length})'),
+              Tab(text: ar ? 'الملفات والصوت (${files.length})' : 'Files & Audio (${files.length})'),
+            ],
+          ),
+        ),
+        body: Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+              color: Colors.white,
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 38,
+                    backgroundColor: const Color(0xFFDBEAFE),
+                    backgroundImage: hasAv ? FileImage(File(peer.avatarPath)) : null,
+                    child: hasAv
+                        ? null
+                        : Text(
+                            peer.name.isNotEmpty ? peer.name[0] : 'P',
+                            style: const TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF1E40AF)),
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(peer.name,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                  if (peer.status.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(peer.status,
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: TabBarView(
+                children: [
+                  photos.isEmpty
+                      ? Center(child: Text(ar ? 'لا توجد صور مشتركة بعد' : 'No shared photos yet'))
+                      : GridView.builder(
+                          padding: const EdgeInsets.all(10),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            crossAxisSpacing: 6,
+                            mainAxisSpacing: 6,
+                          ),
+                          itemCount: photos.length,
+                          itemBuilder: (ctx, i) {
+                            final p = photos[i];
+                            return GestureDetector(
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => FullscreenImageViewer(
+                                    imagePath: p.filePath!,
+                                    title: p.fileName ?? '',
+                                  ),
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.file(File(p.filePath!), fit: BoxFit.cover),
+                              ),
+                            );
+                          },
+                        ),
+                  files.isEmpty
+                      ? Center(child: Text(ar ? 'لا توجد ملفات مشتركة بعد' : 'No shared files yet'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: files.length,
+                          itemBuilder: (ctx, i) {
+                            final f = files[i];
+                            final dt = DateTime.fromMillisecondsSinceEpoch(f.timestampMs);
+                            return Card(
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: const Color(0xFFDBEAFE),
+                                  child: Icon(
+                                    f.isAudio
+                                        ? Icons.mic_rounded
+                                        : Icons.insert_drive_file_rounded,
+                                    color: const Color(0xFF2563EB),
+                                  ),
+                                ),
+                                title: Text(f.fileName ?? '',
+                                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                                subtitle: Text(
+                                    '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
+                              ),
+                            );
+                          },
+                        ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1995,150 +2409,6 @@ class FullscreenImageViewer extends StatelessWidget {
           maxScale: 4.0,
           child: Image.file(File(imagePath)),
         ),
-      ),
-    );
-  }
-}
-
-
-class PeerMediaScreen extends StatelessWidget {
-  final PeerContact peer;
-  final bool isArabic;
-  final List<ChatMessage> messages;
-
-  const PeerMediaScreen({
-    super.key,
-    required this.peer,
-    required this.isArabic,
-    required this.messages,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final ar = isArabic;
-    final peerMsgs = messages.where((m) => m.peerNodeId == peer.nodeId).toList();
-    final photos = peerMsgs
-        .where((m) => m.isImage && m.filePath != null && File(m.filePath!).existsSync())
-        .toList()
-        .reversed
-        .toList();
-    final files = peerMsgs
-        .where((m) => !m.isImage && m.fileName != null)
-        .toList()
-        .reversed
-        .toList();
-
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(peer.name),
-          bottom: TabBar(
-            labelColor: const Color(0xFF2563EB),
-            unselectedLabelColor: const Color(0xFF64748B),
-            indicatorColor: const Color(0xFF2563EB),
-            tabs: [
-              Tab(text: ar ? 'الصور (${photos.length})' : 'Photos (${photos.length})'),
-              Tab(text: ar ? 'الملفات (${files.length})' : 'Files (${files.length})'),
-            ],
-          ),
-        ),
-        body: Column(
-          children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-              color: Colors.white,
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 38,
-                    backgroundColor: const Color(0xFFDBEAFE),
-                    backgroundImage: (peer.avatarPath.isNotEmpty &&
-                            File(peer.avatarPath).existsSync())
-                        ? FileImage(File(peer.avatarPath))
-                        : null,
-                    child: (peer.avatarPath.isNotEmpty &&
-                            File(peer.avatarPath).existsSync())
-                        ? null
-                        : Text(
-                            peer.name.isNotEmpty ? peer.name[0] : 'P',
-                            style: const TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF1E40AF)),
-                          ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(peer.name,
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.bold)),
-                  if (peer.status.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(peer.status,
-                        style: const TextStyle(
-                            fontSize: 13, color: Color(0xFF64748B))),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-            photos.isEmpty
-                ? Center(child: Text(ar ? 'لا توجد صور مشتركة بعد' : 'No shared photos yet'))
-                : GridView.builder(
-                    padding: const EdgeInsets.all(10),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      crossAxisSpacing: 6,
-                      mainAxisSpacing: 6,
-                    ),
-                    itemCount: photos.length,
-                    itemBuilder: (ctx, i) {
-                      final p = photos[i];
-                      return GestureDetector(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => FullscreenImageViewer(
-                              imagePath: p.filePath!,
-                              title: p.fileName ?? '',
-                            ),
-                          ),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.file(File(p.filePath!), fit: BoxFit.cover),
-                        ),
-                      );
-                    },
-                  ),
-            files.isEmpty
-                ? Center(child: Text(ar ? 'لا توجد ملفات مشتركة بعد' : 'No shared files yet'))
-                : ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: files.length,
-                    itemBuilder: (ctx, i) {
-                      final f = files[i];
-                      final dt = DateTime.fromMillisecondsSinceEpoch(f.timestampMs);
-                      return Card(
-                        child: ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: Color(0xFFDBEAFE),
-                            child: Icon(Icons.insert_drive_file_rounded, color: Color(0xFF2563EB)),
-                          ),
-                          title: Text(f.fileName ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text('${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
-                        ),
-                      );
-                    },
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
       ),
     );
   }
