@@ -233,7 +233,7 @@ class MainActivity: FlutterActivity() {
     private var initialLink: String? = null
     private var linkChannel: MethodChannel? = null
     private var ringtone: Ringtone? = null
-    private var toneGen: ToneGenerator? = null
+    private var toneGen: android.media.ToneGenerator? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
