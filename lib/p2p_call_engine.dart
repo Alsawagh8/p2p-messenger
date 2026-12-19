@@ -172,7 +172,8 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     FastCallBus.instance.isScreenOpen = false; FastCallBus.instance.listener = null;
     _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {});
     _ringbackTimer?.cancel(); _callTimer?.cancel(); _voiceLoopTimer?.cancel(); _videoLoopTimer?.cancel();
-    _camCtrl?.dispose(); _recorder.dispose(); _player.dispose();
+    _connected = false;
+    Future.delayed(const Duration(milliseconds: 600), () { try { _camCtrl?.dispose(); _recorder.dispose(); _player.dispose(); } catch (_) {} });
     super.dispose();
   }
 

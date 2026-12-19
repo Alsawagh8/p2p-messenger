@@ -1165,7 +1165,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
-            timeout: const Duration(milliseconds: 200));
+            timeout: const Duration(seconds: 2));
         socket.add(utf8.encode(envelope));
         await socket.flush();
         await socket.close();
@@ -1246,7 +1246,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
-            timeout: const Duration(milliseconds: 200));
+            timeout: const Duration(seconds: 2));
         socket.add(utf8.encode(envelope));
         await socket.flush();
         await socket.close();
@@ -1597,7 +1597,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(() async {
         try {
           final s = await Socket.connect(peer.lastIp, peer.port,
-              timeout: const Duration(milliseconds: 200));
+              timeout: const Duration(seconds: 2));
           s.add(utf8.encode(env));
           await s.flush();
           await s.close();
@@ -1606,8 +1606,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     if (peer.irohId.isNotEmpty) {
       final target = peer.irohId;
-      unawaited(Isolate.run(
-          () => RustCryptoBridge().sendIrohEnvelope(target, env)));
+      unawaited(Future(() => RustCryptoBridge().sendIrohEnvelope(target, env)));
     }
   }
 
