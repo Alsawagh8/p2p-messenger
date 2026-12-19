@@ -1251,7 +1251,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return true;
       } catch (_) {}
     }
-    unawaited(_sendAnonymousWakePing(peer.nodeId));
+    await _sendAnonymousWakePing(peer.nodeId);
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
@@ -2432,8 +2432,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             tooltip: ar ? 'مكالمة فيديو' : 'Video Call',
             onPressed: widget.onVideoCall,
           ),
+          const SizedBox(width: 8),
           IconButton(
-            icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.call_rounded, color: Color(0xFF16A34A)),
             tooltip: ar ? 'مكالمة صوتية' : 'Voice Call',
             onPressed: widget.onVoiceCall,
           ),

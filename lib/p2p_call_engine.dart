@@ -97,8 +97,8 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
         _ringbackTimer?.cancel();
         return;
       }
-      SystemSound.play(SystemSoundType.alert);
-      HapticFeedback.mediumImpact();
+      _nativeCallChannel.invokeMethod('startRingtone').catchError((_) {});
+      Future.delayed(const Duration(milliseconds: 450), () => _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {}));
     });
   }
 
