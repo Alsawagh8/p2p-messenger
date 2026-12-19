@@ -141,7 +141,7 @@ pub extern "C" fn p2p_start_iroh_node(
                         if let Ok(conn) = incoming.await {
                             if let Ok(mut recv) = conn.accept_uni().await {
                                 // Allow up to 64 MB per P2P transfer
-                                if let Ok(bytes) = recv.read_to_end(64 * 1024 * 1024).await {
+                                if let Ok(bytes) = recv.read_to_end(256 * 1024 * 1024).await {
                                     if !bytes.is_empty() {
                                         let ts = std::time::SystemTime::now()
                                             .duration_since(std::time::UNIX_EPOCH)
@@ -180,23 +180,20 @@ pub extern "C" fn p2p_send_iroh_envelope(
         Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
     };
 
-    let res = runtime().block_on(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(12), async move {
-            let conn = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
-            let mut send = conn.open_uni().await.map_err(|e| e.to_string())?;
-            send.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
-            send.finish().map_err(|e| e.to_string())?;
-            let _ = send.stopped().await;
-            Ok::<(), String>(())
+    runtime().spawn(async move {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(15), async move {
+            if let Ok(conn) = ep.connect(peer_id, P2P_ALPN).await {
+                if let Ok(mut send) = conn.open_uni().await {
+                    let _ = send.write_all(payload.as_bytes()).await;
+                    let _ = send.finish();
+                    let _ = send.stopped().await;
+                }
+            }
         })
-        .await
-        .map_err(|_| "Iroh connect timeout".to_string())?
+        .await;
     });
 
-    match res {
-        Ok(()) => to_c_string(r#"{"ok":true}"#.to_string()),
-        Err(e) => to_c_string(serde_json::json!({ "ok": false, "error": e }).to_string()),
-    }
+    to_c_string(r#"{"ok":true}"#.to_string())
 }
 
 fn derive_shared_key(my_secret_b64: &str, peer_public_b64: &str) -> Result<[u8; 32], String> {

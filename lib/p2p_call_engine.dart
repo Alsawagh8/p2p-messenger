@@ -39,7 +39,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   List<CameraDescription> _cameras = [];
   int _camIdx = 0;
   Uint8List? _remoteFrameBytes;
-  bool _connected = false, _ringingIncoming = false, _muted = false, _speakerOn = false, _recordingNow = false, _capturingFrame = false;
+  bool _connected = false, _ringingIncoming = false, _muted = false, _speakerOn = false, _recordingNow = false, _capturingFrame = false, _disposed = false;
   int _seconds = 0, _chunkSeq = 0;
   Timer? _callTimer, _ringbackTimer, _voiceLoopTimer, _videoLoopTimer;
   String _tempDir = '';
@@ -56,26 +56,53 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     } else {
       _startCallerDialTone();
     }
-    _initCall();
+    _setupTunnelSession();
   }
 
   void _startCallerDialTone() {
     _ringbackTimer?.cancel();
     _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
     _ringbackTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!_connected && mounted) _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
+      if (!_connected && !_disposed && mounted) _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
     });
   }
 
-  Future<void> _initCamera() async {
-    if (!widget.isVideo) return;
-    try {
-      _cameras = await availableCameras();
-      if (_cameras.isEmpty) return;
-      _camIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
-      if (_camIdx < 0) _camIdx = 0;
-      await _bindCamera(_cameras[_camIdx]);
-    } catch (_) {}
+  Future<void> _setupTunnelSession() async {
+    await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
+    if (_disposed) return;
+    _tempDir = (await getTemporaryDirectory()).path;
+    if (widget.isVideo) {
+      try {
+        _cameras = await availableCameras();
+        if (_cameras.isNotEmpty) {
+          _camIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+          if (_camIdx < 0) _camIdx = 0;
+          await _bindCamera(_cameras[_camIdx]);
+        }
+      } catch (_) {}
+    }
+    FastCallBus.instance.listener = (peerId, kind, data) async {
+      if (peerId != widget.peerNodeId || _disposed || !mounted) return;
+      if (kind == 'CALL_ANSWER') {
+        _ringbackTimer?.cancel();
+        _beginLiveMedia();
+      } else if (kind == 'CALL_END') {
+        _endCallCleanly(notifyPeer: false);
+      } else if (kind == 'CALL_AUDIO') {
+        final b64 = (data['b64'] ?? '').toString();
+        if (b64.isNotEmpty && !_disposed) {
+          final f = File('$_tempDir/in_call_${DateTime.now().microsecondsSinceEpoch}.wav');
+          await f.writeAsBytes(base64Decode(b64));
+          if (!_disposed) await _player.play(DeviceFileSource(f.path));
+        }
+      } else if (kind == 'CALL_VIDEO') {
+        final b64 = (data['b64'] ?? '').toString();
+        if (b64.isNotEmpty && !_disposed && mounted) setState(() => _remoteFrameBytes = base64Decode(b64));
+      }
+    };
+    if (!widget.isIncoming) {
+      await widget.onSendSignal('CALL_OFFER', {'video': widget.isVideo, 'sdp': 'IROH_V2_CALL_${DateTime.now().millisecondsSinceEpoch}'});
+    }
   }
 
   Future<void> _bindCamera(CameraDescription desc) async {
@@ -83,52 +110,24 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     _camCtrl = CameraController(desc, ResolutionPreset.low, enableAudio: false, imageFormatGroup: ImageFormatGroup.jpeg);
     await _camCtrl!.initialize();
     await prev?.dispose();
-    if (mounted) setState(() {});
+    if (!_disposed && mounted) setState(() {});
   }
 
-  Future<void> _initCall() async {
-    await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
-    _tempDir = (await getTemporaryDirectory()).path;
-    await _initCamera();
-    FastCallBus.instance.listener = (peerId, kind, data) async {
-      if (peerId != widget.peerNodeId || !mounted) return;
-      if (kind == 'CALL_ANSWER') {
-        _ringbackTimer?.cancel();
-        _markConnected();
-      } else if (kind == 'CALL_END') {
-        _hangup(sendSignal: false);
-      } else if (kind == 'CALL_AUDIO') {
-        final b64 = (data['b64'] ?? '').toString();
-        if (b64.isNotEmpty) {
-          final f = File('$_tempDir/in_call_${DateTime.now().microsecondsSinceEpoch}.wav');
-          await f.writeAsBytes(base64Decode(b64));
-          await _player.play(DeviceFileSource(f.path));
-        }
-      } else if (kind == 'CALL_VIDEO') {
-        final b64 = (data['b64'] ?? '').toString();
-        if (b64.isNotEmpty && mounted) setState(() => _remoteFrameBytes = base64Decode(b64));
-      }
-    };
-    if (!widget.isIncoming) {
-      await widget.onSendSignal('CALL_OFFER', {'video': widget.isVideo, 'sdp': 'IROH_DIRECT_CALL_${DateTime.now().millisecondsSinceEpoch}'});
-    }
-  }
-
-  void _markConnected() {
-    if (_connected) return;
+  void _beginLiveMedia() {
+    if (_connected || _disposed) return;
     setState(() { _connected = true; _ringingIncoming = false; });
     _callTimer?.cancel();
-    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() => _seconds++); });
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (!_disposed && mounted) setState(() => _seconds++); });
     _voiceLoopTimer?.cancel();
-    _voiceLoopTimer = Timer.periodic(const Duration(milliseconds: 550), (_) async {
-      if (!_connected || _muted || _recordingNow || !mounted) return;
+    _voiceLoopTimer = Timer.periodic(const Duration(milliseconds: 520), (_) async {
+      if (!_connected || _muted || _recordingNow || _disposed || !mounted) return;
       _recordingNow = true;
       try {
         final path = '$_tempDir/out_chunk_${_chunkSeq++}.wav';
         await _recorder.start(const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1), path: path);
-        await Future.delayed(const Duration(milliseconds: 450));
+        await Future.delayed(const Duration(milliseconds: 420));
         final saved = await _recorder.stop();
-        if (saved != null && File(saved).existsSync() && _connected && !_muted) {
+        if (saved != null && File(saved).existsSync() && _connected && !_muted && !_disposed) {
           final bytes = await File(saved).readAsBytes();
           if (bytes.length > 200) await widget.onSendSignal('CALL_AUDIO', {'b64': base64Encode(bytes)});
           try { await File(saved).delete(); } catch (_) {}
@@ -139,12 +138,12 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     if (widget.isVideo) {
       _videoLoopTimer?.cancel();
       _videoLoopTimer = Timer.periodic(const Duration(milliseconds: 650), (_) async {
-        if (!_connected || _capturingFrame || _camCtrl == null || !_camCtrl!.value.isInitialized || !mounted) return;
+        if (!_connected || _capturingFrame || _camCtrl == null || !_camCtrl!.value.isInitialized || _disposed || !mounted) return;
         _capturingFrame = true;
         try {
           final xFile = await _camCtrl!.takePicture();
           final bytes = await File(xFile.path).readAsBytes();
-          await widget.onSendSignal('CALL_VIDEO', {'b64': base64Encode(bytes)});
+          if (!_disposed) await widget.onSendSignal('CALL_VIDEO', {'b64': base64Encode(bytes)});
           try { await File(xFile.path).delete(); } catch (_) {}
         } catch (_) {}
         _capturingFrame = false;
@@ -152,16 +151,16 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     }
   }
 
-  Future<void> _acceptCall() async {
+  Future<void> _answerIncomingCall() async {
     _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {});
     await widget.onSendSignal('CALL_ANSWER', {'video': widget.isVideo});
-    _markConnected();
+    _beginLiveMedia();
   }
 
-  void _hangup({bool sendSignal = true}) {
+  void _endCallCleanly({bool notifyPeer = true}) {
     _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {});
     _ringbackTimer?.cancel(); _callTimer?.cancel(); _voiceLoopTimer?.cancel(); _videoLoopTimer?.cancel();
-    if (sendSignal) widget.onSendSignal('CALL_END', {});
+    if (notifyPeer) widget.onSendSignal('CALL_END', {});
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -169,11 +168,17 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   @override
   void dispose() {
-    FastCallBus.instance.isScreenOpen = false; FastCallBus.instance.listener = null;
+    _disposed = true;
+    _connected = false;
+    FastCallBus.instance.isScreenOpen = false;
+    FastCallBus.instance.listener = null;
     _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {});
     _ringbackTimer?.cancel(); _callTimer?.cancel(); _voiceLoopTimer?.cancel(); _videoLoopTimer?.cancel();
-    _connected = false;
-    Future.delayed(const Duration(milliseconds: 600), () { try { _camCtrl?.dispose(); _recorder.dispose(); _player.dispose(); } catch (_) {} });
+    Future.delayed(const Duration(milliseconds: 700), () {
+      try { _camCtrl?.dispose(); } catch (_) {}
+      try { _recorder.dispose(); } catch (_) {}
+      try { _player.dispose(); } catch (_) {}
+    });
     super.dispose();
   }
 
@@ -210,14 +215,14 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                   padding: const EdgeInsets.only(bottom: 42),
                   child: _ringingIncoming
                       ? Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                          FloatingActionButton.large(heroTag: 'rej', backgroundColor: Colors.redAccent, onPressed: () => _hangup(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
-                          FloatingActionButton.large(heroTag: 'acc', backgroundColor: const Color(0xFF22C55E), onPressed: _acceptCall, child: const Icon(Icons.call_rounded, color: Colors.white, size: 34)),
+                          FloatingActionButton.large(heroTag: 'rej', backgroundColor: Colors.redAccent, onPressed: () => _endCallCleanly(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
+                          FloatingActionButton.large(heroTag: 'acc', backgroundColor: const Color(0xFF22C55E), onPressed: _answerIncomingCall, child: const Icon(Icons.call_rounded, color: Colors.white, size: 34)),
                         ])
                       : Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                           IconButton.filled(style: IconButton.styleFrom(backgroundColor: _muted ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_muted ? Icons.mic_off_rounded : Icons.mic_rounded, color: _muted ? Colors.black : Colors.white), onPressed: () => setState(() => _muted = !_muted)),
                           if (widget.isVideo && _cameras.length > 1) IconButton.filled(style: IconButton.styleFrom(backgroundColor: Colors.white12, padding: const EdgeInsets.all(16)), icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white), onPressed: () async { _camIdx = (_camIdx + 1) % _cameras.length; await _bindCamera(_cameras[_camIdx]); }),
                           IconButton.filled(style: IconButton.styleFrom(backgroundColor: _speakerOn ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded, color: _speakerOn ? Colors.black : Colors.white), onPressed: () async { setState(() => _speakerOn = !_speakerOn); await AudioPlayer.global.setAudioContext(AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: _speakerOn, contentType: AndroidContentType.speech, usageType: AndroidUsageType.voiceCommunication, audioFocus: AndroidAudioFocus.none))); }),
-                          FloatingActionButton.large(heroTag: 'end', backgroundColor: Colors.redAccent, onPressed: () => _hangup(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
+                          FloatingActionButton.large(heroTag: 'end', backgroundColor: Colors.redAccent, onPressed: () => _endCallCleanly(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
                         ]),
                 ),
               ],

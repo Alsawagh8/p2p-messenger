@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 39")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.5.4"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 40")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.0.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -139,7 +139,7 @@ class P2PReceiverService : Service() {
             .setSilent(true)
             .setOngoing(true)
             .build()
-        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(7701) } catch (_: Exception) {}
+        startForeground(7701, notif)
 
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
