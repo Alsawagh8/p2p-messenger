@@ -21,8 +21,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 20")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "0.9.3"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 21")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.0.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
@@ -91,6 +91,19 @@ import io.flutter.embedding.engine.dart.DartExecutor
 class P2PSyncJobService : JobService() {
     companion object {
         private var sharedEngine: FlutterEngine? = null
+        private var wakeThreadRunning = false
+
+        fun deriveWakeTopic(nodeId: String): String {
+            val bytes = "p2p_direct_wake_v1:$nodeId".toByteArray(Charsets.UTF_8)
+            var h1: Long = 0x811c9dc5L
+            var h2: Long = 0x1b873593L
+            for (b in bytes) {
+                val ub = b.toInt() and 0xff
+                h1 = ((h1 xor ub.toLong()) * 0x01000193L) and 0xffffffffL
+                h2 = ((h2 xor ((ub + 17).toLong())) * 0x85ebca6bL) and 0xffffffffL
+            }
+            return "p2pd_" + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')
+        }
 
         fun schedule(context: Context) {
             try {
@@ -105,23 +118,65 @@ class P2PSyncJobService : JobService() {
         }
 
         fun ensureEngine(context: Context) {
+            val appCtx = context.applicationContext
+            startNativeWakeWatcher(appCtx)
             if (sharedEngine != null) return
-            try {
-                val appCtx = context.applicationContext
-                val loader = FlutterInjector.instance().flutterLoader()
-                if (!loader.initialized()) {
-                    loader.startInitialization(appCtx)
-                }
-                loader.ensureInitializationComplete(appCtx, null)
-                sharedEngine = FlutterEngine(appCtx).apply {
-                    dartExecutor.executeDartEntrypoint(
-                        DartExecutor.DartEntrypoint(
-                            loader.findAppBundlePath(),
-                            "p2pBackgroundServiceMain"
+            Handler(Looper.getMainLooper()).post {
+                if (sharedEngine != null) return@post
+                try {
+                    val loader = FlutterInjector.instance().flutterLoader()
+                    if (!loader.initialized()) {
+                        loader.startInitialization(appCtx)
+                    }
+                    loader.ensureInitializationComplete(appCtx, null)
+                    sharedEngine = FlutterEngine(appCtx).apply {
+                        dartExecutor.executeDartEntrypoint(
+                            DartExecutor.DartEntrypoint(
+                                loader.findAppBundlePath(),
+                                "p2pBackgroundServiceMain"
+                            )
                         )
-                    )
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        fun startNativeWakeWatcher(appCtx: Context) {
+            if (wakeThreadRunning) return
+            wakeThreadRunning = true
+            Thread {
+                while (true) {
+                    try {
+                        val prefs = appCtx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                        val nodeId = prefs.getString("flutter.my_node_id", "") ?: ""
+                        if (nodeId.isEmpty()) {
+                            Thread.sleep(3000)
+                            continue
+                        }
+                        val topic = deriveWakeTopic(nodeId)
+                        val url = java.net.URL("https://ntfy.sh")
+                        val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 10000
+                            readTimeout = 75000
+                            requestMethod = "GET"
+                        }
+                        val reader = java.io.BufferedReader(java.io.InputStreamReader(conn.inputStream))
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            if (line!!.contains("\"event\":\"message\"")) {
+                                ensureEngine(appCtx)
+                            }
+                        }
+                        reader.close()
+                        conn.disconnect()
+                    } catch (_: Exception) {
+                        try { Thread.sleep(4000) } catch (_: Exception) {}
+                    }
                 }
-            } catch (_: Exception) {}
+            }.apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
@@ -129,7 +184,7 @@ class P2PSyncJobService : JobService() {
         ensureEngine(this)
         Handler(Looper.getMainLooper()).postDelayed({
             jobFinished(params, false)
-        }, 12000)
+        }, 25000)
         return true
     }
 
@@ -178,6 +233,7 @@ class MainActivity: FlutterActivity() {
         } catch (_: Exception) {}
 
         P2PSyncJobService.schedule(this)
+        P2PSyncJobService.startNativeWakeWatcher(applicationContext)
         initialLink = intent?.dataString
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         channel?.setMethodCallHandler { call, result ->
