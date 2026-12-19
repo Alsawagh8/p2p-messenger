@@ -1620,6 +1620,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (kind == 'CALL_OFFER') {
       _notifications.cancel(998877);
       if (FastCallBus.instance.isScreenOpen) return;
+      final sdp = (data['sdp'] ?? '').toString();
       if (sdp.isEmpty || FastCallBus.instance.lastOfferId == sdp.hashCode.toString()) return;
       FastCallBus.instance.lastOfferId = sdp.hashCode.toString();
       final isVideo = (data['video'] == true || data['video'].toString() == 'true');
