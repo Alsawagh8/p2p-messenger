@@ -210,6 +210,7 @@ class ChatMessage {
   final String? filePath;
   final int timestampMs;
   bool delivered;
+  String? reaction;
 
   ChatMessage({
     required this.id,
@@ -220,6 +221,7 @@ class ChatMessage {
     this.filePath,
     required this.timestampMs,
     this.delivered = false,
+    this.reaction,
   });
 
   bool get isImage {
@@ -257,6 +259,7 @@ class ChatMessage {
         'filePath': filePath,
         'timestampMs': timestampMs,
         'delivered': delivered,
+        if (reaction != null) 'reaction': reaction,
       };
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -412,6 +415,22 @@ Future<void> p2pBackgroundServiceMain() async {
           jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
 
       if (kind == 'HELLO' || kind == 'PROFILE') return;
+      if (kind == 'REACT') {
+        final targetId = (decMap['targetMsgId'] ?? '').toString();
+        final emoji = (decMap['emoji'] ?? '').toString();
+        final msgsRaw = prefs.getString('messages_json') ?? '[]';
+        final msgs = (jsonDecode(msgsRaw) as List)
+            .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+            .toList();
+        for (final m in msgs) {
+          if (m.id == targetId) {
+            m.reaction = emoji.isEmpty ? null : emoji;
+          }
+        }
+        await prefs.setString(
+            'messages_json', jsonEncode(msgs.map((e) => e.toJson()).toList()));
+        return;
+      }
       if (kind.startsWith('CALL_')) {
         final existingListRaw = prefs.getString('pending_call_signals') ?? '[]';
         final list = (jsonDecode(existingListRaw) as List).toList();
@@ -1067,6 +1086,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (mounted) setState(() {});
         return;
       }
+      if (kind == 'REACT') {
+        final targetId = (decMap['targetMsgId'] ?? '').toString();
+        final emoji = (decMap['emoji'] ?? '').toString();
+        for (final m in _messages) {
+          if (m.id == targetId) {
+            m.reaction = emoji.isEmpty ? null : emoji;
+          }
+        }
+        await _saveLocalData();
+        if (mounted) setState(() {});
+        return;
+      }
       if (kind.startsWith('CALL_')) {
         _handleCallSignal(kind, fromId, fromName, decMap);
         return;
@@ -1543,6 +1574,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  Future<void> _sendReactionToPeer(
+      PeerContact peer, ChatMessage targetMsg, String? emoji) async {
+    setState(() {
+      targetMsg.reaction = emoji;
+    });
+    await _saveLocalData();
+    await _sendCallSignal(peer, 'REACT', {
+      'targetMsgId': targetMsg.id,
+      'emoji': emoji ?? '',
+    });
+  }
+
   Future<void> _sendCallSignal(
       PeerContact peer, String signalKind, Map<String, dynamic> payload) async {
     final cipherJson =
@@ -1694,6 +1737,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   allPeers: _contacts.values.toList(),
                   isArabic: ar,
                   messages: _messages,
+                  onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
                   onVoiceCall: () => _startOutgoingCall(peer, isVideo: false),
                   onVideoCall: () => _startOutgoingCall(peer, isVideo: true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
@@ -2139,6 +2183,7 @@ class DirectChatScreen extends StatefulWidget {
   final List<PeerContact> allPeers;
   final bool isArabic;
   final List<ChatMessage> messages;
+  final Future<void> Function(ChatMessage msg, String? emoji) onReactToMessage;
   final VoidCallback onVoiceCall;
   final VoidCallback onVideoCall;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
@@ -2151,6 +2196,7 @@ class DirectChatScreen extends StatefulWidget {
     required this.allPeers,
     required this.isArabic,
     required this.messages,
+    required this.onReactToMessage,
     required this.onVoiceCall,
     required this.onVideoCall,
     required this.onForwardToPeer,
@@ -2415,6 +2461,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     m.filePath!,
                                     m.fileName ?? 'photo.jpg',
                                   ),
+                                  currentReaction: m.reaction,
+                                  onReact: (emoji) async {
+                                    await widget.onReactToMessage(m, emoji);
+                                    if (mounted) setState(() {});
+                                  },
                                   onQuickReply: (replyTxt) async {
                                     await widget.onSend(
                                         '📷 ${ar ? "رد على صورة" : "Photo reply"}: $replyTxt');
@@ -2529,6 +2580,25 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ],
                           ],
                         ),
+                        if (m.reaction != null && m.reaction!.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: GestureDetector(
+                              onTap: () => widget.onReactToMessage(m, null),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFD6D0C4)),
+                                ),
+                                child: Text(m.reaction!,
+                                    style: const TextStyle(fontSize: 15)),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -2888,6 +2958,8 @@ class FullscreenImageViewer extends StatefulWidget {
   final String sentTime;
   final bool isArabic;
   final List<PeerContact> allPeers;
+  final String? currentReaction;
+  final Future<void> Function(String? emoji)? onReact;
   final Future<void> Function(PeerContact target)? onForwardToPeer;
   final Future<void> Function(String replyText)? onQuickReply;
   final Future<void> Function(String editedPath)? onSendEdited;
@@ -2899,6 +2971,8 @@ class FullscreenImageViewer extends StatefulWidget {
     required this.sentTime,
     required this.isArabic,
     this.allPeers = const [],
+    this.currentReaction,
+    this.onReact,
     this.onForwardToPeer,
     this.onQuickReply,
     this.onSendEdited,
@@ -2910,6 +2984,14 @@ class FullscreenImageViewer extends StatefulWidget {
 
 class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   final TextEditingController _replyCtrl = TextEditingController();
+  bool _showReactionPicker = false;
+  String? _activeReaction;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeReaction = widget.currentReaction;
+  }
 
   @override
   void dispose() {
@@ -3112,64 +3194,135 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          Expanded(
-            child: Center(
-              child: InteractiveViewer(
-                minScale: 0.5,
-                maxScale: 4.5,
-                child: Image.file(File(widget.imagePath)),
-              ),
-            ),
-          ),
-          if (widget.onQuickReply != null)
-            Container(
-              color: Colors.black87,
-              padding: EdgeInsets.fromLTRB(
-                  12, 8, 12, MediaQuery.of(context).padding.bottom + 8),
-              child: Row(
-                children: [
-                  for (final emoji in ['❤️', '👍', '😂', '🙏'])
-                    InkWell(
-                      onTap: () async {
-                        await widget.onQuickReply!(emoji);
-                        if (context.mounted) Navigator.pop(context);
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Text(emoji, style: const TextStyle(fontSize: 22)),
-                      ),
+          Column(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () {
+                    if (_showReactionPicker) {
+                      setState(() => _showReactionPicker = false);
+                    }
+                  },
+                  child: Center(
+                    child: InteractiveViewer(
+                      minScale: 0.5,
+                      maxScale: 4.5,
+                      child: Image.file(File(widget.imagePath)),
                     ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: TextField(
-                      controller: _replyCtrl,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: InputDecoration(
-                        hintText: ar ? 'رد على الصورة...' : 'Reply to photo...',
-                        hintStyle: const TextStyle(color: Colors.white54, fontSize: 13.5),
-                        filled: true,
-                        fillColor: Colors.white12,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              if (widget.onQuickReply != null)
+                Container(
+                  color: Colors.black87,
+                  padding: EdgeInsets.fromLTRB(
+                      12, 8, 12, MediaQuery.of(context).padding.bottom + 8),
+                  child: Row(
+                    children: [
+                      if (widget.onReact != null)
+                        InkWell(
+                          onTap: () => setState(
+                              () => _showReactionPicker = !_showReactionPicker),
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: _activeReaction != null
+                                  ? const Color(0xFF2563EB).withOpacity(0.35)
+                                  : Colors.white12,
+                              shape: BoxShape.circle,
+                            ),
+                            child: _activeReaction != null
+                                ? Text(_activeReaction!,
+                                    style: const TextStyle(fontSize: 18))
+                                : const Icon(Icons.add_reaction_outlined,
+                                    color: Colors.white, size: 21),
+                          ),
+                        ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: _replyCtrl,
+                          style: const TextStyle(color: Colors.white),
+                          decoration: InputDecoration(
+                            hintText: ar ? 'رد على الصورة...' : 'Reply to photo...',
+                            hintStyle: const TextStyle(color: Colors.white54, fontSize: 13.5),
+                            filled: true,
+                            fillColor: Colors.white12,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(22),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        icon: const Icon(Icons.send_rounded, color: Color(0xFF38BDF8)),
+                        onPressed: () async {
+                          final txt = _replyCtrl.text.trim();
+                          if (txt.isEmpty) return;
+                          await widget.onQuickReply!(txt);
+                          if (context.mounted) Navigator.pop(context);
+                        },
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    icon: const Icon(Icons.send_rounded, color: Color(0xFF38BDF8)),
-                    onPressed: () async {
-                      final txt = _replyCtrl.text.trim();
-                      if (txt.isEmpty) return;
-                      await widget.onQuickReply!(txt);
-                      if (context.mounted) Navigator.pop(context);
-                    },
+                ),
+            ],
+          ),
+          // Floating upward reaction popup above the input bar
+          if (_showReactionPicker && widget.onReact != null)
+            Positioned(
+              bottom: MediaQuery.of(context).padding.bottom + 66,
+              left: 16,
+              right: 16,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1E293B),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(color: Colors.white24),
+                    boxShadow: const [
+                      BoxShadow(
+                          color: Colors.black54,
+                          blurRadius: 16,
+                          offset: Offset(0, 6)),
+                    ],
                   ),
-                ],
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final emoji in ['❤️', '👍', '😂', '😮', '😢', '🙏'])
+                        InkWell(
+                          onTap: () async {
+                            final next = (_activeReaction == emoji) ? null : emoji;
+                            setState(() {
+                              _activeReaction = next;
+                              _showReactionPicker = false;
+                            });
+                            await widget.onReact!(next);
+                          },
+                          borderRadius: BorderRadius.circular(20),
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: _activeReaction == emoji
+                                  ? const Color(0xFF2563EB).withOpacity(0.45)
+                                  : Colors.transparent,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text(emoji, style: const TextStyle(fontSize: 24)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
         ],
@@ -3567,7 +3720,7 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
       }
     };
 
-    await Helper.setMicrophoneMute(false);
+    for (final t in _localStream!.getAudioTracks()) { await Helper.setMicrophoneMute(false, t); }
     await Helper.setSpeakerphoneOn(_speakerOn);
 
     if (isCaller) {
@@ -3756,10 +3909,10 @@ class _DirectCallScreenState extends State<DirectCallScreen> {
                                   color: Colors.white),
                               onPressed: () async {
                                 setState(() => _muted = !_muted);
-                                await Helper.setMicrophoneMute(_muted);
                                 for (final t in _localStream?.getAudioTracks() ??
                                     <MediaStreamTrack>[]) {
                                   t.enabled = !_muted;
+                                  await Helper.setMicrophoneMute(_muted, t);
                                 }
                               },
                             ),
