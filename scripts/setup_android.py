@@ -3,18 +3,20 @@ import os, zlib, struct, math
 
 root_gp = "android/build.gradle.kts"
 rgs = open(root_gp, "r", encoding="utf-8").read()
-if "compileSdk = 35" not in rgs:
-    rgs += """
-subprojects {
-    afterEvaluate {
-        if (project.hasProperty("android")) {
-            extensions.configure<com.android.build.gradle.BaseExtension>("android") {
-                compileSdkVersion(35)
+if "compileSdkVersion(35)" not in rgs:
+    sub_block = """subprojects {
+    if (project.name != "app") {
+        afterEvaluate {
+            if (project.hasProperty("android")) {
+                extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                    compileSdkVersion(35)
+                }
             }
         }
     }
 }
 """
+    rgs = sub_block + rgs
     open(root_gp, "w", encoding="utf-8").write(rgs)
 
 gp = "android/app/build.gradle.kts"
