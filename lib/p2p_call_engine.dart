@@ -238,6 +238,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
     _pc!.onTrack = (RTCTrackEvent ev) {
       if (mounted) {
+        Helper.setSpeakerphoneOn(_speakerOn);
         if (ev.streams.isNotEmpty) {
           _remoteStream = ev.streams[0];
           _remoteRenderer.srcObject = _remoteStream;
@@ -452,8 +453,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                                   }
                                 },
                               )
-                            else
-                              IconButton.filled(
+                            IconButton.filled(
                                 style: IconButton.styleFrom(
                                     backgroundColor: Colors.white12,
                                     padding: const EdgeInsets.all(16)),

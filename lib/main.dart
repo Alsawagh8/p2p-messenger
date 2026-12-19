@@ -1251,7 +1251,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return true;
       } catch (_) {}
     }
-    await _sendAnonymousWakePing(peer.nodeId);
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
@@ -1604,12 +1604,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     if (peer.irohId.isNotEmpty) {
       final target = peer.irohId;
-      for (int attempt = 0; attempt < 3; attempt++) {
-        final res = await Isolate.run(
-            () => RustCryptoBridge().sendIrohEnvelope(target, env));
-        if (res['ok'] == true) break;
-        await Future.delayed(const Duration(milliseconds: 500));
-      }
+      unawaited(Isolate.run(
+          () => RustCryptoBridge().sendIrohEnvelope(target, env)));
     }
   }
 
@@ -1618,12 +1614,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
-      _notifications.cancel(998877);
-      if (FastCallBus.instance.isScreenOpen) return;
+      final isVideo = data['video'] == true;
       final sdp = (data['sdp'] ?? '').toString();
-      if (sdp.isEmpty || FastCallBus.instance.lastOfferId == sdp.hashCode.toString()) return;
-      FastCallBus.instance.lastOfferId = sdp.hashCode.toString();
-      final isVideo = (data['video'] == true || data['video'].toString() == 'true');
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => FastP2PCallScreen(
@@ -2440,7 +2432,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             tooltip: ar ? 'مكالمة فيديو' : 'Video Call',
             onPressed: widget.onVideoCall,
           ),
-          const SizedBox(width: 8),
           IconButton(
             icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
             tooltip: ar ? 'مكالمة صوتية' : 'Voice Call',

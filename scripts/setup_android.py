@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 32")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.3.5"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 34")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.4.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -119,7 +119,7 @@ class P2PReceiverService : Service() {
             try {
                 val intent = Intent(context, P2PReceiverService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startService(intent)
+                    context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
@@ -130,7 +130,7 @@ class P2PReceiverService : Service() {
     override fun onCreate() {
         super.onCreate()
         createStealthChannel()
-        val notif = NotificationCompat.Builder(this, "p2p_bg_v99")
+        val notif = NotificationCompat.Builder(this, "p2p_engine_stealth")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("")
             .setContentText("")
@@ -139,7 +139,7 @@ class P2PReceiverService : Service() {
             .setSilent(true)
             .setOngoing(true)
             .build()
-        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(7701) } catch (_: Exception) {}
+        startForeground(7701, notif)
 
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -160,9 +160,9 @@ class P2PReceiverService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             try { nm.deleteNotificationChannel("p2p_silent_channel") } catch (_: Exception) {}
             val ch = NotificationChannel(
-                "p2p_bg_v99",
+                "p2p_engine_stealth",
                 "P2P Engine",
-                NotificationManager.IMPORTANCE_NONE
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
                 setShowBadge(false)
                 enableLights(false)
@@ -256,14 +256,6 @@ class MainActivity: FlutterActivity() {
                             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                             ringtone = RingtoneManager.getRingtone(applicationContext, uri)
                             ringtone?.play()
-                        } catch (_: Exception) {}
-                        result.success(true)
-                    }
-                    "playDialTone" -> {
-                        try {
-                            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 55)
-                            tg.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE, 900)
-                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ try { tg.release() } catch (_: Exception) {} }, 1100)
                         } catch (_: Exception) {}
                         result.success(true)
                     }
