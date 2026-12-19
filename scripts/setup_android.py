@@ -1,11 +1,13 @@
-import os
+import os, zlib, struct, math
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 17")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "0.9.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
-    open(gp, "w", encoding="utf-8").write(gs)
+open(gp, "w", encoding="utf-8").write(gs)
 
 p = "android/app/src/main/AndroidManifest.xml"
 s = open(p, "r", encoding="utf-8").read()
@@ -23,13 +25,12 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>',
     '<uses-permission android:name="android.permission.CAMERA"/>',
     '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
+    '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>',
+    '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>',
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
     '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
-    '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
 ])
 s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
@@ -41,10 +42,9 @@ intent_filter = """            <intent-filter>
             </intent-filter>
         </activity>
         <service
-            android:name=".P2PKeepAliveService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="remoteMessaging" />
+            android:name=".P2PSyncJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
         <receiver
             android:name=".AppReadyReceiver"
             android:enabled="true"
@@ -60,114 +60,73 @@ open(p, "w", encoding="utf-8").write(s)
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
 
-svc_code = """package io.github.alsawagh8.p2p_messenger
+job_code = """package io.github.alsawagh8.p2p_messenger
 
-import android.app.*
+import android.app.job.*
 import android.content.*
-import android.net.wifi.WifiManager
 import android.os.*
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 
-class P2PKeepAliveService : Service() {
-    private var wifiLock: WifiManager.WifiLock? = null
-    private var multicastLock: WifiManager.MulticastLock? = null
-    private var bgEngine: FlutterEngine? = null
+class P2PSyncJobService : JobService() {
+    companion object {
+        private var sharedEngine: FlutterEngine? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(
-                "p2p_silent_channel",
-                "Background Connection",
-                NotificationManager.IMPORTANCE_MIN
-            ).apply {
-                setShowBadge(false)
-                enableLights(false)
-                enableVibration(false)
-                setSound(null, null)
-                lockscreenVisibility = Notification.VISIBILITY_SECRET
-            }
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+        fun schedule(context: Context) {
+            try {
+                val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+                val info = JobInfo.Builder(7001, ComponentName(context, P2PSyncJobService::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPersisted(true)
+                    .setPeriodic(15 * 60 * 1000L)
+                    .build()
+                js.schedule(info)
+            } catch (_: Exception) {}
         }
-        val pi = PendingIntent.getActivity(
-            this, 0, packageManager.getLaunchIntentForPackage(packageName),
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        val nb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, "p2p_silent_channel")
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        val notif = nb
-            .setContentTitle("P2P Direct")
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-            .setContentIntent(pi)
-            .setVisibility(Notification.VISIBILITY_SECRET)
-            .build()
 
-        startForeground(9001, notif)
-
-        try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            @Suppress("DEPRECATION")
-            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "P2P::Wifi").apply { acquire() }
-            multicastLock = wm.createMulticastLock("P2P::Mcast").apply {
-                setReferenceCounted(false)
-                acquire()
-            }
-        } catch (_: Exception) {}
-
-        try {
-            val loader = FlutterInjector.instance().flutterLoader()
-            if (!loader.initialized()) {
-                loader.startInitialization(applicationContext)
-            }
-            loader.ensureInitializationComplete(applicationContext, null)
-            bgEngine = FlutterEngine(applicationContext).apply {
-                dartExecutor.executeDartEntrypoint(
-                    DartExecutor.DartEntrypoint(
-                        loader.findAppBundlePath(),
-                        "p2pBackgroundServiceMain"
+        fun ensureEngine(context: Context) {
+            if (sharedEngine != null) return
+            try {
+                val appCtx = context.applicationContext
+                val loader = FlutterInjector.instance().flutterLoader()
+                if (!loader.initialized()) {
+                    loader.startInitialization(appCtx)
+                }
+                loader.ensureInitializationComplete(appCtx, null)
+                sharedEngine = FlutterEngine(appCtx).apply {
+                    dartExecutor.executeDartEntrypoint(
+                        DartExecutor.DartEntrypoint(
+                            loader.findAppBundlePath(),
+                            "p2pBackgroundServiceMain"
+                        )
                     )
-                )
-            }
-        } catch (_: Exception) {}
+                }
+            } catch (_: Exception) {}
+        }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
-
-    override fun onDestroy() {
-        try {
-            bgEngine?.destroy()
-            wifiLock?.release()
-            multicastLock?.release()
-        } catch (_: Exception) {}
-        super.onDestroy()
+    override fun onStartJob(params: JobParameters?): Boolean {
+        ensureEngine(this)
+        Handler(Looper.getMainLooper()).postDelayed({
+            jobFinished(params, false)
+        }, 12000)
+        return true
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStopJob(params: JobParameters?): Boolean = true
 }
 """
-open(f"{pkg_dir}/P2PKeepAliveService.kt", "w", encoding="utf-8").write(svc_code)
+open(f"{pkg_dir}/P2PSyncJobService.kt", "w", encoding="utf-8").write(job_code)
 
 recv_code = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.*
-import android.os.Build
 
 class AppReadyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        try {
-            val svc = Intent(context, P2PKeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(svc)
-            } else {
-                context.startService(svc)
-            }
-        } catch (_: Exception) {}
+        P2PSyncJobService.schedule(context)
+        P2PSyncJobService.ensureEngine(context)
     }
 }
 """
@@ -175,6 +134,9 @@ open(f"{pkg_dir}/AppReadyReceiver.kt", "w", encoding="utf-8").write(recv_code)
 
 kt_code = """package io.github.alsawagh8.p2p_messenger
 
+import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
@@ -188,9 +150,16 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         try {
-            val svc = Intent(this, P2PKeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+            stopService(Intent().setComponent(ComponentName(packageName, "$packageName.P2PKeepAliveService")))
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(9001)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.deleteNotificationChannel("p2p_silent_channel")
+            }
         } catch (_: Exception) {}
+
+        P2PSyncJobService.schedule(this)
+        P2PSyncJobService.ensureEngine(this)
         initialLink = intent?.dataString
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         channel?.setMethodCallHandler { call, result ->
@@ -224,4 +193,50 @@ if "proguardFiles" not in gs2:
     )
     open(gp, "w", encoding="utf-8").write(gs2)
 
-print("✅ تم تحديث pubspec.yaml و scripts/setup_android.py (تشغيل تلقائي بعد التحديث + إخفاء الإشعار + محرر الصور) بنجاح!")
+def _save_png(path, w, h, pixels):
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        raw.extend(pixels[y * w * 4 : (y + 1) * w * 4])
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(png)
+
+def _in_rr(x, y, x0, y0, x1, y1, r):
+    cx = max(x0 + r, min(x, x1 - r))
+    cy = max(y0 + r, min(y, y1 - r))
+    return (x - cx)**2 + (y - cy)**2 <= r*r
+
+def _render_app_icon(S):
+    buf = bytearray(S * S * 4)
+    sc = S / 512.0
+    for y in range(S):
+        for x in range(S):
+            idx = (y * S + x) * 4
+            if not _in_rr(x, y, 0, 0, S-1, S-1, int(110*sc)):
+                buf[idx:idx+4] = b"\x00\x00\x00\x00"
+                continue
+            t = (x + y) / (2.0 * S)
+            c = (int(24 + 18*t), int(56 + 48*t), int(148 + 90*t), 255)
+            nx, ny = x / sc, y / sc
+            dist = math.hypot(nx - 256, ny - 208)
+            if ny < 185 and (90 <= dist <= 104 or 56 <= dist <= 70):
+                c = (186, 230, 253, 255)
+            if _in_rr(nx, ny, 82, 200, 254, 344, 48):
+                c = (255, 255, 255, 255)
+                if (nx - 168)**2 + (ny - 246)**2 <= 21**2 or ((nx - 168)**2 / 42**2 + (ny - 314)**2 / 34**2 <= 1.0 and ny <= 322):
+                    c = (37, 99, 235, 255)
+            if _in_rr(nx, ny, 258, 244, 430, 388, 48):
+                c = (219, 234, 254, 255)
+                if (nx - 344)**2 + (ny - 290)**2 <= 21**2 or ((nx - 344)**2 / 42**2 + (ny - 358)**2 / 34**2 <= 1.0 and ny <= 366):
+                    c = (30, 58, 138, 255)
+            buf[idx:idx+4] = bytes(c)
+    return buf
+
+for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
+    px = _render_app_icon(sz)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", sz, sz, px)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher_round.png", sz, sz, px)
