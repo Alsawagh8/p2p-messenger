@@ -2789,7 +2789,6 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   late final VideoPlayerController _ctrl;
   bool _ready = false;
   bool _muted = false;
-  bool _fillScreen = false;
 
   @override
   void initState() {
@@ -2854,7 +2853,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                     Expanded(
                       child: SizedBox.expand(
                         child: FittedBox(
-                          fit: _fillScreen ? BoxFit.cover : BoxFit.contain,
+                          fit: BoxFit.cover,
                           child: SizedBox(
                             width: _ctrl.value.size.width > 0 ? _ctrl.value.size.width : 1080,
                             height: _ctrl.value.size.height > 0 ? _ctrl.value.size.height : 1920,
