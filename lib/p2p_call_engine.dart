@@ -9,6 +9,8 @@ const MethodChannel _nativeCallChannel = MethodChannel('p2p_direct/native');
 
 class FastCallBus {
   FastCallBus._();
+  bool isScreenOpen = false;
+  String lastOfferId = '';
   static final FastCallBus instance = FastCallBus._();
   final List<Map<String, dynamic>> _queue = [];
   void Function(String peerId, String kind, Map<String, dynamic> data)? _listener;
@@ -80,6 +82,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   @override
   void initState() {
     super.initState();
+    FastCallBus.instance.isScreenOpen = true;
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
     if (widget.isIncoming) {
@@ -299,6 +302,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   @override
   void dispose() {
+    FastCallBus.instance.isScreenOpen = false;
     FastCallBus.instance.listener = null;
     _stopRingAudio();
     _callTimer?.cancel();
