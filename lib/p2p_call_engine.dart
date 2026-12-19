@@ -250,52 +250,29 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       }
     };
 
-    _pc!.onIceCandidate = (RTCIceCandidate cand) {
-      if (cand.candidate != null) {
-        unawaited(widget.onSendSignal('CALL_ICE', {
-          'candidate': {
-            'candidate': cand.candidate,
-            'sdpMid': cand.sdpMid,
-            'sdpMLineIndex': cand.sdpMLineIndex,
-          }
-        }));
-      }
-    };
-
-    _pc!.onConnectionState = (RTCPeerConnectionState st) {
-      if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        _markConnected();
-      } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _hangup(sendSignal: false);
-      }
-    };
-
+    Future<void> waitIceGather() async {
+      if (_pc!.iceGatheringState == RTCIceGatheringState.RTCIceGatheringStateComplete) return;
+      final c = Completer<void>();
+      _pc!.onIceGatheringState = (st) {
+        if (st == RTCIceGatheringState.RTCIceGatheringStateComplete && !c.isCompleted) c.complete();
+      };
+      await c.future.timeout(const Duration(milliseconds: 2200), onTimeout: () {});
+    }
     await _applyAudioOutputRoute();
-
     if (isCaller) {
-      final offer = await _pc!.createOffer({
-        'offerToReceiveAudio': true,
-        'offerToReceiveVideo': widget.isVideo,
-      });
+      final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': widget.isVideo});
       await _pc!.setLocalDescription(offer);
-      await widget.onSendSignal('CALL_OFFER', {
-        'video': widget.isVideo,
-        'sdp': offer.sdp,
-      });
+      await waitIceGather();
+      final fullOffer = await _pc!.getLocalDescription() ?? offer;
+      await widget.onSendSignal('CALL_OFFER', {'video': widget.isVideo, 'sdp': fullOffer.sdp});
     } else if (widget.remoteOfferSdp != null) {
-      await _pc!.setRemoteDescription(
-          RTCSessionDescription(widget.remoteOfferSdp!, 'offer'));
+      await _pc!.setRemoteDescription(RTCSessionDescription(widget.remoteOfferSdp!, 'offer'));
       _remoteDescSet = true;
-      await _flushCandidates();
-      final answer = await _pc!.createAnswer({
-        'offerToReceiveAudio': true,
-        'offerToReceiveVideo': widget.isVideo,
-      });
+      final answer = await _pc!.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': widget.isVideo});
       await _pc!.setLocalDescription(answer);
-      await widget.onSendSignal('CALL_ANSWER', {
-        'video': widget.isVideo,
-        'sdp': answer.sdp,
-      });
+      await waitIceGather();
+      final fullAnswer = await _pc!.getLocalDescription() ?? answer;
+      await widget.onSendSignal('CALL_ANSWER', {'video': widget.isVideo, 'sdp': fullAnswer.sdp});
       await _applyAudioOutputRoute();
       _markConnected();
     }
