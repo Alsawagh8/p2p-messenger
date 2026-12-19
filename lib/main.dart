@@ -1228,7 +1228,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
     String? fileB64;
     if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-      fileB64 = base64Encode(await File(msg.filePath!).readAsBytes());
+      final fPath = msg.filePath!;
+      fileB64 = await Isolate.run(() async => base64Encode(await File(fPath).readAsBytes()));
     }
     final envelope = jsonEncode({
       'kind': 'MSG',
