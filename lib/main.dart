@@ -15,6 +15,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1880,7 +1881,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               MaterialPageRoute(
                                 builder: (_) => FullscreenImageViewer(
                                   imagePath: m.filePath!,
-                                  title: m.fileName ?? '',
+                                  senderName: m.isMe ? (ar ? 'أنت' : 'You') : widget.peer.name,
+                                  sentTime: _fmtTime(m.timestampMs),
+                                  isArabic: ar,
+                                  onSendEdited: (editedPath) async {
+                                    await widget.onSend('',
+                                        fileName: 'edited_${DateTime.now().millisecondsSinceEpoch}.jpg',
+                                        filePath: editedPath);
+                                    if (mounted) setState(() {});
+                                    _jumpToLatest();
+                                  },
                                 ),
                               ),
                             ),
@@ -1900,7 +1910,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               MaterialPageRoute(
                                 builder: (_) => FullscreenVideoPlayer(
                                   videoPath: m.filePath!,
-                                  title: m.fileName ?? (ar ? 'فيديو' : 'Video'),
+                                  senderName: m.isMe ? (ar ? 'أنت' : 'You') : widget.peer.name,
+                                  sentTime: _fmtTime(m.timestampMs),
+                                  isArabic: ar,
                                 ),
                               ),
                             ),
@@ -2258,7 +2270,9 @@ class PeerMediaScreen extends StatelessWidget {
                                 MaterialPageRoute(
                                   builder: (_) => FullscreenImageViewer(
                                     imagePath: p.filePath!,
-                                    title: p.fileName ?? '',
+                                    senderName: p.isMe ? (ar ? 'أنت' : 'You') : peer.name,
+                                    sentTime: '${DateTime.fromMillisecondsSinceEpoch(p.timestampMs).hour.toString().padLeft(2, '0')}:${DateTime.fromMillisecondsSinceEpoch(p.timestampMs).minute.toString().padLeft(2, '0')}',
+                                    isArabic: ar,
                                   ),
                                 ),
                               ),
@@ -2306,29 +2320,116 @@ class PeerMediaScreen extends StatelessWidget {
   }
 }
 
+Future<void> _saveMediaToPublicGallery(
+    BuildContext context, String sourcePath, bool isVideo, bool ar) async {
+  try {
+    final folder = isVideo
+        ? '/storage/emulated/0/Movies/P2P Direct'
+        : '/storage/emulated/0/Pictures/P2P Direct';
+    final dir = Directory(folder);
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final ext = sourcePath.split('.').last;
+    final dest = File('$folder/P2P_${DateTime.now().millisecondsSinceEpoch}.$ext');
+    await File(sourcePath).copy(dest.path);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ar ? '✅ تم الحفظ في معرض الهاتف بنجاح!' : '✅ Saved to phone gallery!'),
+      ));
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ar ? 'تعذر الحفظ، يرجى التحقق من إذن الوسائط' : 'Could not save media'),
+      ));
+    }
+  }
+}
+
 class FullscreenImageViewer extends StatelessWidget {
   final String imagePath;
-  final String title;
+  final String senderName;
+  final String sentTime;
+  final bool isArabic;
+  final Future<void> Function(String editedPath)? onSendEdited;
 
   const FullscreenImageViewer({
     super.key,
     required this.imagePath,
-    required this.title,
+    required this.senderName,
+    required this.sentTime,
+    required this.isArabic,
+    this.onSendEdited,
   });
+
+  Future<void> _openEditor(BuildContext context) async {
+    final ar = isArabic;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (editorCtx) => ProImageEditor.file(
+          File(imagePath),
+          callbacks: ProImageEditorCallbacks(
+            onImageEditingComplete: (Uint8List bytes) async {
+              final dir = await getTemporaryDirectory();
+              final outFile = File(
+                  '${dir.path}/edited_${DateTime.now().millisecondsSinceEpoch}.jpg');
+              await outFile.writeAsBytes(bytes);
+              if (!editorCtx.mounted) return;
+              Navigator.pop(editorCtx);
+              if (onSendEdited != null) {
+                await onSendEdited!(outFile.path);
+                if (context.mounted) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(ar
+                        ? '✅ تم إرسال الصورة المعدّلة!'
+                        : '✅ Edited image sent!'),
+                  ));
+                }
+              } else if (context.mounted) {
+                await _saveMediaToPublicGallery(context, outFile.path, false, ar);
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final ar = isArabic;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.black87,
         foregroundColor: Colors.white,
-        title: Text(title, style: const TextStyle(fontSize: 14)),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(senderName,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            Text(sentTime,
+                style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.edit_rounded),
+            tooltip: ar ? 'تعديل الصورة' : 'Edit Image',
+            onPressed: () => _openEditor(context),
+          ),
+          IconButton(
+            icon: const Icon(Icons.download_rounded),
+            tooltip: ar ? 'حفظ في المعرض' : 'Save to Gallery',
+            onPressed: () => _saveMediaToPublicGallery(context, imagePath, false, ar),
+          ),
+        ],
       ),
       body: Center(
         child: InteractiveViewer(
           minScale: 0.5,
-          maxScale: 4.0,
+          maxScale: 4.5,
           child: Image.file(File(imagePath)),
         ),
       ),
@@ -2336,15 +2437,18 @@ class FullscreenImageViewer extends StatelessWidget {
   }
 }
 
-
 class FullscreenVideoPlayer extends StatefulWidget {
   final String videoPath;
-  final String title;
+  final String senderName;
+  final String sentTime;
+  final bool isArabic;
 
   const FullscreenVideoPlayer({
     super.key,
     required this.videoPath,
-    required this.title,
+    required this.senderName,
+    required this.sentTime,
+    required this.isArabic,
   });
 
   @override
@@ -2382,12 +2486,28 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 
   @override
   Widget build(BuildContext context) {
+    final ar = widget.isArabic;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.black87,
         foregroundColor: Colors.white,
-        title: Text(widget.title, style: const TextStyle(fontSize: 14)),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.senderName,
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            Text(widget.sentTime,
+                style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.download_rounded),
+            tooltip: ar ? 'حفظ في المعرض' : 'Save to Gallery',
+            onPressed: () => _saveMediaToPublicGallery(context, widget.videoPath, true, ar),
+          ),
+        ],
       ),
       body: SafeArea(
         child: Center(
@@ -2438,8 +2558,10 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                             color: Colors.white,
                             icon: const Icon(Icons.replay_10_rounded),
                             onPressed: () {
-                              final target = _ctrl.value.position - const Duration(seconds: 10);
-                              _ctrl.seekTo(target < Duration.zero ? Duration.zero : target);
+                              final target =
+                                  _ctrl.value.position - const Duration(seconds: 10);
+                              _ctrl.seekTo(
+                                  target < Duration.zero ? Duration.zero : target);
                             },
                           ),
                           IconButton(
@@ -2459,14 +2581,19 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                             color: Colors.white,
                             icon: const Icon(Icons.forward_10_rounded),
                             onPressed: () {
-                              final target = _ctrl.value.position + const Duration(seconds: 10);
-                              _ctrl.seekTo(target > _ctrl.value.duration ? _ctrl.value.duration : target);
+                              final target =
+                                  _ctrl.value.position + const Duration(seconds: 10);
+                              _ctrl.seekTo(target > _ctrl.value.duration
+                                  ? _ctrl.value.duration
+                                  : target);
                             },
                           ),
                           IconButton(
                             iconSize: 28,
                             color: Colors.white,
-                            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
+                            icon: Icon(_muted
+                                ? Icons.volume_off_rounded
+                                : Icons.volume_up_rounded),
                             onPressed: () {
                               setState(() {
                                 _muted = !_muted;

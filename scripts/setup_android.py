@@ -3,13 +3,15 @@ import os
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
 if "isCoreLibraryDesugaringEnabled" not in gs:
-    gs = gs.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
-    gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {", 1)
+    gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
     open(gp, "w", encoding="utf-8").write(gs)
 
 p = "android/app/src/main/AndroidManifest.xml"
 s = open(p, "r", encoding="utf-8").read()
+if "xmlns:tools" not in s:
+    s = s.replace("<manifest ", '<manifest xmlns:tools="http://android.com" ', 1)
+
 perms = "\n    ".join([
     '<uses-permission android:name="android.permission.INTERNET"/>',
     '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
@@ -21,19 +23,16 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>',
     '<uses-permission android:name="android.permission.CAMERA"/>',
     '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
-])
-if "xmlns:tools" not in s:
-    s = s.replace("<manifest ", "<manifest xmlns:tools=\"http://android.com\" ", 1)
-remove_perms = "\n    ".join([
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
+    '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
 ])
-s = s.replace("<application", perms + "\n    " + remove_perms + '\n    <application android:usesCleartextTraffic="true"', 1)
+s = s.replace("<application", perms + '\n    <application android:usesCleartextTraffic="true"', 1)
 intent_filter = """            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -45,15 +44,23 @@ intent_filter = """            <intent-filter>
             android:name=".P2PKeepAliveService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="remoteMessaging" />"""
+            android:foregroundServiceType="remoteMessaging" />
+        <receiver
+            android:name=".AppReadyReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>"""
 s = s.replace("</activity>", intent_filter, 1)
 open(p, "w", encoding="utf-8").write(s)
 
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
 
-
-svc_code = '''package io.github.alsawagh8.p2p_messenger
+svc_code = """package io.github.alsawagh8.p2p_messenger
 
 import android.app.*
 import android.content.*
@@ -69,8 +76,8 @@ class P2PKeepAliveService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(
                 "p2p_silent_channel",
-                "Background Sync",
-                NotificationManager.IMPORTANCE_MIN
+                "Background Connection",
+                NotificationManager.IMPORTANCE_NONE
             ).apply {
                 setShowBadge(false)
                 enableLights(false)
@@ -94,11 +101,20 @@ class P2PKeepAliveService : Service() {
             .setContentTitle("P2P Direct")
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentIntent(pi)
-            .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_SECRET)
             .build()
 
         startForeground(9001, notif)
+        Handler(Looper.getMainLooper()).postDelayed({
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+            } catch (_: Exception) {}
+        }, 350)
 
         try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -120,8 +136,28 @@ class P2PKeepAliveService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 }
-'''
+"""
 open(f"{pkg_dir}/P2PKeepAliveService.kt", "w", encoding="utf-8").write(svc_code)
+
+recv_code = """package io.github.alsawagh8.p2p_messenger
+
+import android.content.*
+import android.os.Build
+
+class AppReadyReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        try {
+            val svc = Intent(context, P2PKeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(svc)
+            } else {
+                context.startService(svc)
+            }
+        } catch (_: Exception) {}
+    }
+}
+"""
+open(f"{pkg_dir}/AppReadyReceiver.kt", "w", encoding="utf-8").write(recv_code)
 
 kt_code = """package io.github.alsawagh8.p2p_messenger
 
@@ -146,7 +182,6 @@ class MainActivity: FlutterActivity() {
         channel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialLink" -> { result.success(initialLink); initialLink = null }
-
                 else -> result.notImplemented()
             }
         }
@@ -162,10 +197,10 @@ class MainActivity: FlutterActivity() {
 open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(kt_code)
 
 pg_path = "android/app/proguard-rules.pro"
-pg_rules = '''-keep class com.google.mlkit.** { *; }
+pg_rules = """-keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.** { *; }
 -dontwarn com.google.mlkit.**
-'''
+"""
 open(pg_path, "w", encoding="utf-8").write(pg_rules)
 gs2 = open(gp, "r", encoding="utf-8").read()
 if "proguardFiles" not in gs2:
@@ -175,4 +210,4 @@ if "proguardFiles" not in gs2:
     )
     open(gp, "w", encoding="utf-8").write(gs2)
 
-print("✅ تم إعداد خدمة الخلفية المستمرة P2PKeepAliveService بنجاح!")
+print("✅ تم تحديث pubspec.yaml و scripts/setup_android.py (تشغيل تلقائي بعد التحديث + إخفاء الإشعار + محرر الصور) بنجاح!")
