@@ -24,7 +24,6 @@ dependencies:
   video_player: ^2.9.2
   image_picker: ^1.1.2
   pro_image_editor: ^11.0.0
-  flutter_webrtc: ^0.12.5+hotfix.1
 
 dev_dependencies:
   flutter_test:
