@@ -21,8 +21,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 19")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "0.9.2"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 20")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "0.9.3"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
