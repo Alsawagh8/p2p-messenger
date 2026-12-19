@@ -18,7 +18,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:workmanager/workmanager.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
 typedef _GenIdDart = ffi.Pointer<Utf8> Function();
@@ -136,113 +135,6 @@ class RustCryptoBridge {
       calloc.free(p3);
     }
   }
-}
-
-@pragma('vm:entry-point')
-void p2pBackgroundDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final sec = prefs.getString('sec_key') ?? '';
-      if (sec.isEmpty) return true;
-      final docs = await getApplicationDocumentsDirectory();
-      final inboxDir = Directory('${docs.path}/iroh_inbox');
-      await inboxDir.create(recursive: true);
-      final bridge = RustCryptoBridge();
-      bridge.startIrohNode(sec, inboxDir.path);
-      await Future.delayed(const Duration(seconds: 6));
-
-      final files = inboxDir.listSync().whereType<File>().toList();
-      if (files.isEmpty) return true;
-
-      final contactsRaw = prefs.getString('contacts_json') ?? '[]';
-      final contactsList = (jsonDecode(contactsRaw) as List)
-          .map((e) => PeerContact.fromJson(e as Map<String, dynamic>))
-          .toList();
-      final contactsMap = {for (final c in contactsList) c.nodeId: c};
-
-      final msgsRaw = prefs.getString('messages_json') ?? '[]';
-      final msgs = (jsonDecode(msgsRaw) as List)
-          .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
-          .toList();
-
-      final notifs = FlutterLocalNotificationsPlugin();
-      const initSettings = InitializationSettings(
-          android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-      await notifs.initialize(initSettings);
-
-      for (final f in files) {
-        try {
-          final raw = await f.readAsString();
-          await f.delete();
-          final env = jsonDecode(raw) as Map<String, dynamic>;
-          final fromId = (env['fromNodeId'] ?? '').toString();
-          final fromName = (env['fromName'] ?? fromId).toString();
-          final fromPub = (env['fromPublicKey'] ?? '').toString();
-          final packetJson = (env['packet'] ?? '').toString();
-          if (fromId.isEmpty || fromPub.isEmpty) continue;
-          final decMap = jsonDecode(bridge.decryptText(sec, fromPub, packetJson))
-              as Map<String, dynamic>;
-          if (decMap.containsKey('error')) continue;
-
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (!contactsMap.containsKey(fromId)) {
-            contactsMap[fromId] = PeerContact(
-              nodeId: fromId,
-              name: fromName,
-              publicKeyB64: fromPub,
-              irohId: (env['fromIrohId'] ?? '').toString(),
-              lastSeenMs: now,
-            );
-          }
-          final kind = (env['kind'] ?? 'MSG').toString();
-          if (kind == 'MSG') {
-            final msgId = (env['msgId'] ?? '$now').toString();
-            final plainText = (decMap['text'] ?? '').toString();
-            final fileName = env['fileName'] as String?;
-            final fileB64 = env['fileB64'] as String?;
-            String? savedPath;
-            if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
-              final outF = File('${docs.path}/recv_${now}_$fileName');
-              await outF.writeAsBytes(base64Decode(fileB64));
-              savedPath = outF.path;
-            }
-            if (!msgs.any((m) => m.id == msgId)) {
-              msgs.add(ChatMessage(
-                id: msgId,
-                peerNodeId: fromId,
-                isMe: false,
-                text: plainText,
-                fileName: fileName,
-                filePath: savedPath,
-                timestampMs: now,
-                delivered: true,
-              ));
-              final body = fileName != null ? '📎 $fileName' : plainText;
-              await notifs.show(
-                fromId.hashCode & 0x7fffffff,
-                contactsMap[fromId]?.name ?? fromName,
-                body,
-                const NotificationDetails(
-                  android: AndroidNotificationDetails(
-                    'p2p_messages_channel',
-                    'Direct P2P Messages',
-                    importance: Importance.max,
-                    priority: Priority.high,
-                  ),
-                ),
-              );
-            }
-          }
-        } catch (_) {}
-      }
-      await prefs.setString('contacts_json',
-          jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
-      await prefs.setString(
-          'messages_json', jsonEncode(msgs.map((e) => e.toJson()).toList()));
-    } catch (_) {}
-    return true;
-  });
 }
 
 class PeerContact {
@@ -370,13 +262,6 @@ class ChatMessage {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  Workmanager().initialize(p2pBackgroundDispatcher, isInDebugMode: false);
-  Workmanager().registerPeriodicTask(
-    'p2p_periodic_sync',
-    'p2pBackgroundSyncTask',
-    frequency: const Duration(minutes: 15),
-    constraints: Constraints(networkType: NetworkType.connected),
-  );
   runApp(const P2PMessengerApp());
 }
 
