@@ -2250,6 +2250,47 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     super.dispose();
   }
 
+  void _showBubbleReactionBar(ChatMessage m) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => SafeArea(
+        child: Center(
+          heightFactor: 1,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFF1E293B),
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: const [
+                BoxShadow(color: Colors.black38, blurRadius: 14, offset: Offset(0, 6)),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final emoji in ['❤️', '👍', '😂', '😮', '😢', '🙏'])
+                  InkWell(
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      final next = (m.reaction == emoji) ? null : emoji;
+                      await widget.onReactToMessage(m, next);
+                      if (mounted) setState(() {});
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   String _fmtTime(int ms) {
     final dt = DateTime.fromMillisecondsSinceEpoch(ms);
     return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
@@ -2399,6 +2440,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+            tooltip: ar ? 'مكالمة فيديو' : 'Video Call',
+            onPressed: widget.onVideoCall,
+          ),
+          IconButton(
+            icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
+            tooltip: ar ? 'مكالمة صوتية' : 'Voice Call',
+            onPressed: widget.onVoiceCall,
+          ),
+          IconButton(
             icon: const Icon(Icons.perm_media_outlined),
             onPressed: () => Navigator.push(
               context,
@@ -2428,9 +2479,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   alignment: m.isMe
                       ? AlignmentDirectional.centerEnd
                       : AlignmentDirectional.centerStart,
-                  child: Container(
+                  child: GestureDetector(
+                    onLongPress: () => _showBubbleReactionBar(m),
+                    child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(10),
+                    padding: (hasValidImage || m.isVideo)
+                        ? const EdgeInsets.all(3)
+                        : const EdgeInsets.all(10),
                     constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
@@ -2557,8 +2612,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 style: const TextStyle(
                                     fontSize: 15.5, color: Color(0xFF0F172A))),
                           ),
-                        const SizedBox(height: 4),
-                        Row(
+                        const SizedBox(height: 3),
+                        Padding(
+                          padding: (hasValidImage || m.isVideo)
+                              ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+                              : EdgeInsets.zero,
+                          child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(_fmtTime(m.timestampMs),
@@ -2577,6 +2636,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               ),
                             ],
                           ],
+                          ),
                         ),
                         if (m.reaction != null && m.reaction!.isNotEmpty)
                           Padding(
@@ -2599,6 +2659,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           ),
                       ],
                     ),
+                  ),
                   ),
                 );
               },
