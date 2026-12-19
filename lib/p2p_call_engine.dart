@@ -214,7 +214,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                       const SizedBox(height: 18),
                       Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
                       const SizedBox(height: 8),
-                      Text(_connected ? _fmtDuration(_seconds) : (_ringingIncoming ? (ar ? (widget.isVideo ? 'مكالمة فيديو واردة...' : 'مكالمة صوتية واردة...') : 'Incoming call...') : (ar ? 'جاري الاتصال المشفر عبر Iroh...' : 'Calling via Iroh...')), style: TextStyle(color: _connected ? const Color(0xFF4ADE80) : Colors.white70, fontSize: 16)),
+                      Text(_connected ? _fmtDuration(_seconds) : (_ringingIncoming ? (ar ? (widget.isVideo ? 'مكالمة فيديو واردة...' : 'مكالمة صوتية واردة...') : 'Incoming call...') : (ar ? 'جاري الاتصال...' : 'Calling via Iroh...')), style: TextStyle(color: _connected ? const Color(0xFF4ADE80) : Colors.white70, fontSize: 16)),
                     ],
                   ),
                 ),

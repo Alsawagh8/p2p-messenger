@@ -433,7 +433,7 @@ Future<void> p2pBackgroundServiceMain() async {
         return;
       }
       if (kind.startsWith('CALL_')) {
-        if (kind != 'CALL_OFFER' && kind != 'CALL_END') return;
+        if (kind != 'CALL_OFFER' && kind != 'CALL_END') { await File('${inboxDir.path}/ui_call_${DateTime.now().microsecondsSinceEpoch}.json').writeAsString(raw); return; }
         if (kind == 'CALL_OFFER') { const MethodChannel('p2p_direct/native').invokeMethod('startRingtone').catchError((_) {}); }
         final existingListRaw = prefs.getString('pending_call_signals') ?? '[]';
         final list = (jsonDecode(existingListRaw) as List).toList();
