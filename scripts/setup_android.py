@@ -1,5 +1,22 @@
 import os, zlib, struct, math
 
+
+root_gp = "android/build.gradle.kts"
+rgs = open(root_gp, "r", encoding="utf-8").read()
+if "compileSdk = 35" not in rgs:
+    rgs += """
+subprojects {
+    afterEvaluate {
+        if (project.hasProperty("android")) {
+            extensions.configure<com.android.build.gradle.BaseExtension>("android") {
+                compileSdkVersion(35)
+            }
+        }
+    }
+}
+"""
+    open(root_gp, "w", encoding="utf-8").write(rgs)
+
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
 gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 17")
