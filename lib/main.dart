@@ -16,6 +16,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -346,6 +347,10 @@ Future<void> p2pBackgroundServiceMain() async {
           jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
 
       if (kind == 'HELLO' || kind == 'PROFILE') return;
+      if (kind.startsWith('CALL_')) {
+        _handleCallSignal(kind, fromId, fromName, decMap);
+        return;
+      }
 
       final msgId = (env['msgId'] ?? '$now').toString();
       final plainText = (decMap['text'] ?? '').toString();
@@ -1400,6 +1405,67 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  Future<void> _sendCallSignal(
+      PeerContact peer, String signalKind, Map<String, dynamic> payload) async {
+    final cipherJson =
+        _bridge.encryptText(_mySecretKey, peer.publicKeyB64, jsonEncode(payload));
+    final env = jsonEncode({
+      'kind': signalKind,
+      'msgId': 'call_${DateTime.now().microsecondsSinceEpoch}',
+      'fromNodeId': _myNodeId,
+      'fromName': _myName,
+      'fromPublicKey': _myPublicKey,
+      'fromIrohId': _myIrohId,
+      'packet': cipherJson,
+    });
+    if (peer.lastIp.isNotEmpty) {
+      unawaited(_sendTcpDirect(peer.lastIp, peer.port, env));
+    }
+    if (peer.irohId.isNotEmpty) {
+      final sec = _mySecretKey;
+      final dest = peer.irohId;
+      unawaited(Isolate.run(() => RustCryptoBridge().sendIrohMessage(sec, dest, env)));
+    }
+  }
+
+  void _handleCallSignal(
+      String kind, String fromId, String fromName, Map<String, dynamic> data) {
+    final peer = _contacts[fromId];
+    if (peer == null || !mounted) return;
+    if (kind == 'CALL_OFFER') {
+      final isVideo = data['video'] == true;
+      final sdp = (data['sdp'] ?? '').toString();
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(
+          builder: (_) => DirectCallScreen(
+            peer: peer,
+            isIncoming: true,
+            isVideo: isVideo,
+            remoteOfferSdp: sdp,
+            isArabic: ar,
+            onSendSignal: (k, p) => _sendCallSignal(peer, k, p),
+          ),
+        ),
+      );
+    } else {
+      DirectCallBus.instance.dispatch(fromId, kind, data);
+    }
+  }
+
+  void _startOutgoingCall(PeerContact peer, {required bool isVideo}) {
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => DirectCallScreen(
+          peer: peer,
+          isIncoming: false,
+          isVideo: isVideo,
+          isArabic: ar,
+          onSendSignal: (k, p) => _sendCallSignal(peer, k, p),
+        ),
+      ),
+    );
+  }
+
   Widget _buildChatsTab() {
     final list = _contacts.values.toList();
     if (list.isEmpty) {
@@ -1437,97 +1503,162 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ),
       );
     }
-    return ListView.builder(
-      padding: const EdgeInsets.all(14),
+    return ListView.separated(
+      padding: const EdgeInsets.only(top: 6, bottom: 96),
       itemCount: list.length,
+      separatorBuilder: (_, __) => const Divider(
+        height: 1,
+        thickness: 0.6,
+        indent: 84,
+        endIndent: 16,
+        color: Color(0xFFD6D0C4),
+      ),
       itemBuilder: (ctx, i) {
         final peer = list[i];
         final peerMsgs = _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
         final lastMsg = peerMsgs.isNotEmpty ? peerMsgs.last : null;
         final hasPeerAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Stack(
-              children: [
-                CircleAvatar(
-                  radius: 25,
-                  backgroundColor: const Color(0xFFDBEAFE),
-                  backgroundImage: hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
-                  child: hasPeerAv
-                      ? null
-                      : Text(
-                          peer.name.isNotEmpty ? peer.name[0] : 'P',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                              color: Color(0xFF1E40AF)),
-                        ),
+        final preview = lastMsg != null
+            ? (lastMsg.isAudio
+                ? (ar ? '🎤 رسالة صوتية' : '🎤 Voice message')
+                : lastMsg.isVideo
+                    ? (ar ? '🎬 مقطع فيديو' : '🎬 Video')
+                    : lastMsg.fileName != null
+                        ? (ar ? '📷 صورة' : '📷 Photo')
+                        : lastMsg.text)
+            : (peer.status.isNotEmpty
+                ? peer.status
+                : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat'));
+        final timeStr = lastMsg != null
+            ? '${DateTime.fromMillisecondsSinceEpoch(lastMsg.timestampMs).hour.toString().padLeft(2, '0')}:${DateTime.fromMillisecondsSinceEpoch(lastMsg.timestampMs).minute.toString().padLeft(2, '0')}'
+            : '';
+
+        return InkWell(
+          onTap: () {
+            _activeChatPeerId = peer.nodeId;
+            SharedPreferences.getInstance()
+                .then((p) => p.setString('active_chat_peer', peer.nodeId));
+            _notifications.cancel(_peerNotifId(peer.nodeId));
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DirectChatScreen(
+                  peer: peer,
+                  allPeers: _contacts.values.toList(),
+                  isArabic: ar,
+                  messages: _messages,
+                  onVoiceCall: () => _startOutgoingCall(peer, isVideo: false),
+                  onVideoCall: () => _startOutgoingCall(peer, isVideo: true),
+                  onForwardToPeer: (targetPeer, fPath, fName) =>
+                      _sendMessageToPeer(targetPeer, '',
+                          fileName: fName, filePath: fPath),
+                  onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
+                      peer, txt,
+                      fileName: fileName, filePath: filePath),
                 ),
-                Positioned(
-                  bottom: 0,
-                  right: 0,
-                  child: Container(
-                    width: 13,
-                    height: 13,
-                    decoration: BoxDecoration(
-                      color: peer.isOnline ? const Color(0xFF2563EB) : Colors.grey.shade400,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 2),
+              ),
+            ).then((_) {
+              _activeChatPeerId = null;
+              SharedPreferences.getInstance()
+                  .then((p) => p.remove('active_chat_peer'));
+              if (mounted) setState(() {});
+            });
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Row(
+              children: [
+                Stack(
+                  children: [
+                    CircleAvatar(
+                      radius: 27,
+                      backgroundColor: const Color(0xFFDBEAFE),
+                      backgroundImage:
+                          hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
+                      child: hasPeerAv
+                          ? null
+                          : Text(
+                              peer.name.isNotEmpty ? peer.name[0] : 'P',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 19,
+                                  color: Color(0xFF1E40AF)),
+                            ),
                     ),
+                    if (peer.isOnline)
+                      Positioned(
+                        bottom: 1,
+                        right: 1,
+                        child: Container(
+                          width: 13,
+                          height: 13,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF16A34A),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                                color: const Color(0xFFF5F2EB), width: 2),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              peer.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16.5,
+                                  color: Color(0xFF1E1B16)),
+                            ),
+                          ),
+                          if (timeStr.isNotEmpty)
+                            Text(
+                              timeStr,
+                              style: const TextStyle(
+                                  fontSize: 12, color: Color(0xFF78716C)),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          if (lastMsg != null && lastMsg.isMe) ...[
+                            Icon(
+                              lastMsg.delivered
+                                  ? Icons.done_all_rounded
+                                  : Icons.access_time_rounded,
+                              size: 16,
+                              color: lastMsg.delivered
+                                  ? const Color(0xFF2563EB)
+                                  : const Color(0xFF78716C),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              preview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Color(0xFF57534E), fontSize: 14),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            title: Text(peer.name,
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-            subtitle: Text(
-              lastMsg != null
-                  ? (lastMsg.isAudio
-                      ? (ar ? '🎤 رسالة صوتية' : '🎤 Voice message')
-                      : lastMsg.isVideo
-                          ? (ar ? '🎬 فيديو' : '🎬 Video')
-                          : lastMsg.fileName != null
-                              ? '📷 ${lastMsg.fileName}'
-                              : lastMsg.text)
-                  : (peer.status.isNotEmpty
-                      ? peer.status
-                      : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat')),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Color(0xFF64748B)),
-            ),
-            trailing: Text(
-              peer.isOnline ? (ar ? 'متصل' : 'Online') : (ar ? 'غير متصل' : 'Offline'),
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: peer.isOnline ? const Color(0xFF2563EB) : Colors.grey,
-              ),
-            ),
-            onTap: () {
-              _activeChatPeerId = peer.nodeId;
-              SharedPreferences.getInstance().then((p) => p.setString('active_chat_peer', peer.nodeId));
-              _notifications.cancel(_peerNotifId(peer.nodeId));
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => DirectChatScreen(
-                    peer: peer,
-                    isArabic: ar,
-                    messages: _messages,
-                    onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
-                        peer, txt,
-                        fileName: fileName, filePath: filePath),
-                  ),
-                ),
-              ).then((_) {
-                _activeChatPeerId = null;
-                SharedPreferences.getInstance().then((p) => p.remove('active_chat_peer'));
-                if (mounted) setState(() {});
-              });
-            },
           ),
         );
       },
@@ -1877,15 +2008,24 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
 
 class DirectChatScreen extends StatefulWidget {
   final PeerContact peer;
+  final List<PeerContact> allPeers;
   final bool isArabic;
   final List<ChatMessage> messages;
+  final VoidCallback onVoiceCall;
+  final VoidCallback onVideoCall;
+  final Future<void> Function(PeerContact target, String filePath, String fileName)
+      onForwardToPeer;
   final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
 
   const DirectChatScreen({
     super.key,
     required this.peer,
+    required this.allPeers,
     required this.isArabic,
     required this.messages,
+    required this.onVoiceCall,
+    required this.onVideoCall,
+    required this.onForwardToPeer,
     required this.onSend,
   });
 
@@ -2077,6 +2217,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         ),
         actions: [
           IconButton(
+            icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+            tooltip: ar ? 'مكالمة فيديو' : 'Video Call',
+            onPressed: widget.onVideoCall,
+          ),
+          IconButton(
+            icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
+            tooltip: ar ? 'مكالمة صوتية' : 'Voice Call',
+            onPressed: widget.onVoiceCall,
+          ),
+          IconButton(
             icon: const Icon(Icons.perm_media_outlined),
             onPressed: () => Navigator.push(
               context,
@@ -2131,6 +2281,18 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   senderName: m.isMe ? (ar ? 'أنت' : 'You') : widget.peer.name,
                                   sentTime: _fmtTime(m.timestampMs),
                                   isArabic: ar,
+                                  allPeers: widget.allPeers,
+                                  onForwardToPeer: (target) => widget.onForwardToPeer(
+                                    target,
+                                    m.filePath!,
+                                    m.fileName ?? 'photo.jpg',
+                                  ),
+                                  onQuickReply: (replyTxt) async {
+                                    await widget.onSend(
+                                        '📷 ${ar ? "رد على صورة" : "Photo reply"}: $replyTxt');
+                                    if (mounted) setState(() {});
+                                    _jumpToLatest();
+                                  },
                                   onSendEdited: (editedPath) async {
                                     await widget.onSend('',
                                         fileName: 'edited_${DateTime.now().millisecondsSinceEpoch}.jpg',
@@ -2592,11 +2754,14 @@ Future<void> _saveMediaToPublicGallery(
   }
 }
 
-class FullscreenImageViewer extends StatelessWidget {
+class FullscreenImageViewer extends StatefulWidget {
   final String imagePath;
   final String senderName;
   final String sentTime;
   final bool isArabic;
+  final List<PeerContact> allPeers;
+  final Future<void> Function(PeerContact target)? onForwardToPeer;
+  final Future<void> Function(String replyText)? onQuickReply;
   final Future<void> Function(String editedPath)? onSendEdited;
 
   const FullscreenImageViewer({
@@ -2605,15 +2770,31 @@ class FullscreenImageViewer extends StatelessWidget {
     required this.senderName,
     required this.sentTime,
     required this.isArabic,
+    this.allPeers = const [],
+    this.onForwardToPeer,
+    this.onQuickReply,
     this.onSendEdited,
   });
 
+  @override
+  State<FullscreenImageViewer> createState() => _FullscreenImageViewerState();
+}
+
+class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
+  final TextEditingController _replyCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _replyCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _openEditor(BuildContext context) async {
-    final ar = isArabic;
+    final ar = widget.isArabic;
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (editorCtx) => ProImageEditor.file(
-          File(imagePath),
+          File(widget.imagePath),
           configs: ProImageEditorConfigs(
             i18n: ar
                 ? const I18n(
@@ -2678,9 +2859,7 @@ class FullscreenImageViewer extends StatelessWidget {
                       bottomNavigationBarText: 'فلاتر',
                       back: 'رجوع',
                       done: 'تم',
-                      filters: I18nFilters(
-                        none: 'أصلي',
-                      ),
+                      filters: I18nFilters(none: 'أصلي'),
                     ),
                     blurEditor: I18nBlurEditor(
                       bottomNavigationBarText: 'تمويه',
@@ -2703,8 +2882,8 @@ class FullscreenImageViewer extends StatelessWidget {
                     '${dir.path}/edited_${DateTime.now().millisecondsSinceEpoch}.jpg');
                 await outFile.writeAsBytes(bytes);
                 if (editorCtx.mounted) Navigator.of(editorCtx).pop();
-                if (onSendEdited != null) {
-                  await onSendEdited!(outFile.path);
+                if (widget.onSendEdited != null) {
+                  await widget.onSendEdited!(outFile.path);
                   if (context.mounted) {
                     Navigator.of(context).pop();
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -2726,9 +2905,52 @@ class FullscreenImageViewer extends StatelessWidget {
     );
   }
 
+  void _showForwardSheet(BuildContext context) {
+    final ar = widget.isArabic;
+    if (widget.allPeers.isEmpty || widget.onForwardToPeer == null) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFFF5F2EB),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 12),
+            Text(ar ? 'إعادة توجيه إلى...' : 'Forward to...',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            const Divider(),
+            ...widget.allPeers.map((p) => ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: const Color(0xFF2563EB),
+                    child: Text(p.name.isNotEmpty ? p.name[0] : '?',
+                        style: const TextStyle(color: Colors.white)),
+                  ),
+                  title: Text(p.name),
+                  onTap: () async {
+                    Navigator.pop(sheetCtx);
+                    await widget.onForwardToPeer!(p);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(ar
+                            ? '✅ تمت إعادة التوجيه إلى ${p.name}'
+                            : '✅ Forwarded to ${p.name}'),
+                      ));
+                    }
+                  },
+                )),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ar = isArabic;
+    final ar = widget.isArabic;
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -2737,13 +2959,19 @@ class FullscreenImageViewer extends StatelessWidget {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(senderName,
+            Text(widget.senderName,
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-            Text(sentTime,
+            Text(widget.sentTime,
                 style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
           ],
         ),
         actions: [
+          if (widget.allPeers.isNotEmpty && widget.onForwardToPeer != null)
+            IconButton(
+              icon: const Icon(Icons.forward_rounded),
+              tooltip: ar ? 'إعادة توجيه' : 'Forward',
+              onPressed: () => _showForwardSheet(context),
+            ),
           IconButton(
             icon: const Icon(Icons.edit_rounded),
             tooltip: ar ? 'تعديل الصورة' : 'Edit Image',
@@ -2752,16 +2980,71 @@ class FullscreenImageViewer extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.download_rounded),
             tooltip: ar ? 'حفظ في المعرض' : 'Save to Gallery',
-            onPressed: () => _saveMediaToPublicGallery(context, imagePath, false, ar),
+            onPressed: () => _saveMediaToPublicGallery(context, widget.imagePath, false, ar),
           ),
         ],
       ),
-      body: Center(
-        child: InteractiveViewer(
-          minScale: 0.5,
-          maxScale: 4.5,
-          child: Image.file(File(imagePath)),
-        ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: InteractiveViewer(
+                minScale: 0.5,
+                maxScale: 4.5,
+                child: Image.file(File(widget.imagePath)),
+              ),
+            ),
+          ),
+          if (widget.onQuickReply != null)
+            Container(
+              color: Colors.black87,
+              padding: EdgeInsets.fromLTRB(
+                  12, 8, 12, MediaQuery.of(context).padding.bottom + 8),
+              child: Row(
+                children: [
+                  for (final emoji in ['❤️', '👍', '😂', '🙏'])
+                    InkWell(
+                      onTap: () async {
+                        await widget.onQuickReply!(emoji);
+                        if (context.mounted) Navigator.pop(context);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                      ),
+                    ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: _replyCtrl,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: InputDecoration(
+                        hintText: ar ? 'رد على الصورة...' : 'Reply to photo...',
+                        hintStyle: const TextStyle(color: Colors.white54, fontSize: 13.5),
+                        filled: true,
+                        fillColor: Colors.white12,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    icon: const Icon(Icons.send_rounded, color: Color(0xFF38BDF8)),
+                    onPressed: () async {
+                      final txt = _replyCtrl.text.trim();
+                      if (txt.isEmpty) return;
+                      await widget.onQuickReply!(txt);
+                      if (context.mounted) Navigator.pop(context);
+                    },
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -2933,6 +3216,378 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                   ],
                 )
               : const CircularProgressIndicator(color: Colors.white),
+        ),
+      ),
+    );
+  }
+}
+
+
+class DirectCallBus {
+  DirectCallBus._();
+  static final DirectCallBus instance = DirectCallBus._();
+  void Function(String peerId, String kind, Map<String, dynamic> data)? listener;
+  void dispatch(String peerId, String kind, Map<String, dynamic> data) {
+    listener?.call(peerId, kind, data);
+  }
+}
+
+class DirectCallScreen extends StatefulWidget {
+  final PeerContact peer;
+  final bool isIncoming;
+  final bool isVideo;
+  final String? remoteOfferSdp;
+  final bool isArabic;
+  final Future<void> Function(String kind, Map<String, dynamic> payload) onSendSignal;
+
+  const DirectCallScreen({
+    super.key,
+    required this.peer,
+    required this.isIncoming,
+    required this.isVideo,
+    this.remoteOfferSdp,
+    required this.isArabic,
+    required this.onSendSignal,
+  });
+
+  @override
+  State<DirectCallScreen> createState() => _DirectCallScreenState();
+}
+
+class _DirectCallScreenState extends State<DirectCallScreen> {
+  RTCPeerConnection? _pc;
+  MediaStream? _localStream;
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+
+  bool _connected = false;
+  bool _ringingIncoming = false;
+  bool _muted = false;
+  bool _speakerOn = true;
+  int _seconds = 0;
+  Timer? _callTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _ringingIncoming = widget.isIncoming;
+    _initRenderersAndSignals();
+  }
+
+  Future<void> _initRenderersAndSignals() async {
+    await _localRenderer.initialize();
+    await _remoteRenderer.initialize();
+    await Permission.microphone.request();
+    if (widget.isVideo) {
+      await Permission.camera.request();
+    }
+
+    DirectCallBus.instance.listener = (peerId, kind, data) async {
+      if (peerId != widget.peer.nodeId || !mounted) return;
+      if (kind == 'CALL_ANSWER') {
+        final sdp = (data['sdp'] ?? '').toString();
+        await _pc?.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+        _markConnected();
+      } else if (kind == 'CALL_ICE') {
+        final cand = data['candidate'] as Map<String, dynamic>?;
+        if (cand != null) {
+          await _pc?.addCandidate(RTCIceCandidate(
+            cand['candidate']?.toString(),
+            cand['sdpMid']?.toString(),
+            cand['sdpMLineIndex'] as int?,
+          ));
+        }
+      } else if (kind == 'CALL_END') {
+        _hangup(sendSignal: false);
+      }
+    };
+
+    if (!widget.isIncoming) {
+      await _setupPeerConnection(isCaller: true);
+    }
+  }
+
+  void _markConnected() {
+    if (_connected) return;
+    setState(() {
+      _connected = true;
+      _ringingIncoming = false;
+    });
+    _callTimer?.cancel();
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _seconds++);
+    });
+  }
+
+  Future<void> _setupPeerConnection({required bool isCaller}) async {
+    final config = {
+      'iceServers': [
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:cloudflare.com'},
+      ],
+    };
+    _pc = await createPeerConnection(config);
+
+    _localStream = await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': widget.isVideo ? {'facingMode': 'user'} : false,
+    });
+    _localRenderer.srcObject = _localStream;
+
+    for (final track in _localStream!.getTracks()) {
+      await _pc!.addTrack(track, _localStream!);
+    }
+
+    _pc!.onTrack = (RTCTrackEvent event) {
+      if (event.streams.isNotEmpty && mounted) {
+        setState(() {
+          _remoteRenderer.srcObject = event.streams[0];
+        });
+        _markConnected();
+      }
+    };
+
+    _pc!.onIceCandidate = (RTCIceCandidate candidate) {
+      if (candidate.candidate != null) {
+        widget.onSendSignal('CALL_ICE', {
+          'candidate': {
+            'candidate': candidate.candidate,
+            'sdpMid': candidate.sdpMid,
+            'sdpMLineIndex': candidate.sdpMLineIndex,
+          }
+        });
+      }
+    };
+
+    _pc!.onConnectionState = (RTCPeerConnectionState state) {
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _markConnected();
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
+          state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        _hangup(sendSignal: false);
+      }
+    };
+
+    await Helper.setSpeakerphoneOn(widget.isVideo ? true : _speakerOn);
+
+    if (isCaller) {
+      final offer = await _pc!.createOffer();
+      await _pc!.setLocalDescription(offer);
+      await widget.onSendSignal('CALL_OFFER', {
+        'video': widget.isVideo,
+        'sdp': offer.sdp,
+      });
+    } else if (widget.remoteOfferSdp != null) {
+      await _pc!.setRemoteDescription(
+          RTCSessionDescription(widget.remoteOfferSdp!, 'offer'));
+      final answer = await _pc!.createAnswer();
+      await _pc!.setLocalDescription(answer);
+      await widget.onSendSignal('CALL_ANSWER', {
+        'sdp': answer.sdp,
+      });
+      _markConnected();
+    }
+  }
+
+  Future<void> _acceptIncoming() async {
+    setState(() => _ringingIncoming = false);
+    await _setupPeerConnection(isCaller: false);
+  }
+
+  Future<void> _hangup({bool sendSignal = true}) async {
+    if (sendSignal) {
+      unawaited(widget.onSendSignal('CALL_END', {}));
+    }
+    DirectCallBus.instance.listener = null;
+    _callTimer?.cancel();
+    try {
+      for (final t in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
+        await t.stop();
+      }
+      await _localStream?.dispose();
+      await _pc?.close();
+    } catch (_) {}
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  void dispose() {
+    DirectCallBus.instance.listener = null;
+    _callTimer?.cancel();
+    _localRenderer.dispose();
+    _remoteRenderer.dispose();
+    super.dispose();
+  }
+
+  String _formatDuration(int sec) =>
+      '${(sec ~/ 60).toString().padLeft(2, '0')}:${(sec % 60).toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.isArabic;
+    final statusText = _ringingIncoming
+        ? (ar
+            ? (widget.isVideo ? 'مكالمة فيديو واردة...' : 'مكالمة صوتية واردة...')
+            : (widget.isVideo ? 'Incoming video call...' : 'Incoming voice call...'))
+        : (_connected
+            ? _formatDuration(_seconds)
+            : (ar ? 'جارٍ الاتصال المباشر المشفر...' : 'Connecting P2P encrypted...'));
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            if (widget.isVideo && _connected)
+              Positioned.fill(
+                child: RTCVideoView(
+                  _remoteRenderer,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
+              ),
+            if (widget.isVideo && !_ringingIncoming)
+              Positioned(
+                top: 20,
+                right: 20,
+                width: 110,
+                height: 155,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: RTCVideoView(
+                    _localRenderer,
+                    mirror: true,
+                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  ),
+                ),
+              ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 48),
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: const Color(0xFF2563EB),
+                        backgroundImage: (widget.peer.avatarPath.isNotEmpty &&
+                                File(widget.peer.avatarPath).existsSync())
+                            ? FileImage(File(widget.peer.avatarPath))
+                            : null,
+                        child: (widget.peer.avatarPath.isEmpty ||
+                                !File(widget.peer.avatarPath).existsSync())
+                            ? Text(
+                                widget.peer.name.isNotEmpty
+                                    ? widget.peer.name[0].toUpperCase()
+                                    : '?',
+                                style: const TextStyle(
+                                    fontSize: 34,
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.bold),
+                              )
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(widget.peer.name,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      Text(statusText,
+                          style: const TextStyle(
+                              color: Color(0xFF93C5FD), fontSize: 15)),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 40),
+                  child: _ringingIncoming
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            FloatingActionButton.large(
+                              heroTag: 'reject_call',
+                              backgroundColor: Colors.redAccent,
+                              onPressed: () => _hangup(sendSignal: true),
+                              child: const Icon(Icons.call_end_rounded,
+                                  color: Colors.white, size: 32),
+                            ),
+                            FloatingActionButton.large(
+                              heroTag: 'accept_call',
+                              backgroundColor: const Color(0xFF16A34A),
+                              onPressed: _acceptIncoming,
+                              child: Icon(
+                                widget.isVideo
+                                    ? Icons.videocam_rounded
+                                    : Icons.call_rounded,
+                                color: Colors.white,
+                                size: 32,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            IconButton.filled(
+                              style: IconButton.styleFrom(
+                                  backgroundColor: Colors.white12,
+                                  padding: const EdgeInsets.all(16)),
+                              icon: Icon(
+                                  _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                                  color: Colors.white),
+                              onPressed: () {
+                                setState(() => _muted = !_muted);
+                                for (final t in _localStream?.getAudioTracks() ??
+                                    <MediaStreamTrack>[]) {
+                                  t.enabled = !_muted;
+                                }
+                              },
+                            ),
+                            if (widget.isVideo)
+                              IconButton.filled(
+                                style: IconButton.styleFrom(
+                                    backgroundColor: Colors.white12,
+                                    padding: const EdgeInsets.all(16)),
+                                icon: const Icon(Icons.cameraswitch_rounded,
+                                    color: Colors.white),
+                                onPressed: () async {
+                                  final tracks = _localStream?.getVideoTracks() ??
+                                      <MediaStreamTrack>[];
+                                  if (tracks.isNotEmpty) {
+                                    await Helper.switchCamera(tracks.first);
+                                  }
+                                },
+                              )
+                            else
+                              IconButton.filled(
+                                style: IconButton.styleFrom(
+                                    backgroundColor: Colors.white12,
+                                    padding: const EdgeInsets.all(16)),
+                                icon: Icon(
+                                    _speakerOn
+                                        ? Icons.volume_up_rounded
+                                        : Icons.hearing_rounded,
+                                    color: Colors.white),
+                                onPressed: () async {
+                                  setState(() => _speakerOn = !_speakerOn);
+                                  await Helper.setSpeakerphoneOn(_speakerOn);
+                                },
+                              ),
+                            FloatingActionButton.large(
+                              heroTag: 'end_call',
+                              backgroundColor: Colors.redAccent,
+                              onPressed: () => _hangup(sendSignal: true),
+                              child: const Icon(Icons.call_end_rounded,
+                                  color: Colors.white, size: 32),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
