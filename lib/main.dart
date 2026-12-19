@@ -764,6 +764,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (msgsRaw != null && msgsRaw.isNotEmpty) {
       final list = (jsonDecode(msgsRaw) as List)
           .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+          .where((m) =>
+              !m.text.startsWith('candidate:') &&
+              !m.text.startsWith('{"candidate"') &&
+              !m.text.startsWith('v=0'))
           .toList();
       for (final m in list) {
         if (!_messages.any((x) => x.id == m.id)) {
@@ -979,7 +983,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(milliseconds: 450), (_) {
+    _flushTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
       _reloadFromPrefsIfNeeded();
       _flushPendingMessages();
     });
@@ -1103,8 +1107,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return;
       }
 
+      if (kind.startsWith('CALL_') || kind == 'REACT') return;
       final msgId = env['msgId'] ?? '$now';
-      final plainText = decMap['text'] ?? '';
+      final plainText = (decMap['text'] ?? '').toString();
+      if (plainText.startsWith('candidate:') ||
+          plainText.startsWith('{"candidate"') ||
+          plainText.startsWith('v=0')) return;
       final fileName = env['fileName'] as String?;
       final fileB64 = env['fileB64'] as String?;
 
@@ -2390,16 +2398,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
-            tooltip: ar ? 'مكالمة فيديو' : 'Video Call',
-            onPressed: widget.onVideoCall,
-          ),
-          IconButton(
-            icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
-            tooltip: ar ? 'مكالمة صوتية' : 'Voice Call',
-            onPressed: widget.onVoiceCall,
-          ),
           IconButton(
             icon: const Icon(Icons.perm_media_outlined),
             onPressed: () => Navigator.push(

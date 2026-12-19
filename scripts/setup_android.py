@@ -21,8 +21,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 18")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "0.9.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 19")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "0.9.2"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
@@ -178,7 +178,6 @@ class MainActivity: FlutterActivity() {
         } catch (_: Exception) {}
 
         P2PSyncJobService.schedule(this)
-        P2PSyncJobService.ensureEngine(this)
         initialLink = intent?.dataString
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         channel?.setMethodCallHandler { call, result ->
