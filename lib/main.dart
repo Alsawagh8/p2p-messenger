@@ -342,6 +342,7 @@ Future<void> p2pBackgroundServiceMain() async {
   final bridge = RustCryptoBridge();
   final docs = await getApplicationDocumentsDirectory();
   final inboxDir = Directory('${docs.path}/iroh_inbox');
+  if (FastCallBus.instance.isScreenOpen) return;
   await inboxDir.create(recursive: true);
 
   final notifs = FlutterLocalNotificationsPlugin();
@@ -431,7 +432,8 @@ Future<void> p2pBackgroundServiceMain() async {
             'messages_json', jsonEncode(msgs.map((e) => e.toJson()).toList()));
         return;
       }
-      if (kind == 'CALL_OFFER' || kind == 'CALL_END') {
+      if (kind.startsWith('CALL_')) {
+        if (kind != 'CALL_OFFER' && kind != 'CALL_END') return;
         if (kind == 'CALL_OFFER') { const MethodChannel('p2p_direct/native').invokeMethod('startRingtone').catchError((_) {}); }
         final existingListRaw = prefs.getString('pending_call_signals') ?? '[]';
         final list = (jsonDecode(existingListRaw) as List).toList();
