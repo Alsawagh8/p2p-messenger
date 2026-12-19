@@ -724,9 +724,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (mounted) setState(() {});
 
         if (_activeChatPeerId != fromId) {
-          final notifBody = fileName != null
-              ? (ar ? '📎 $fileName' : '📎 $fileName')
-              : plainText;
+          String notifBody = plainText;
+          if (fileName != null) {
+            final lower = fileName.toLowerCase();
+            if (lower.endsWith('.mp4') || lower.endsWith('.mov') || lower.endsWith('.mkv') || lower.endsWith('.webm')) {
+              notifBody = ar ? '🎬 مقطع فيديو' : '🎬 Video';
+            } else if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png') || lower.endsWith('.webp')) {
+              notifBody = ar ? '📷 صورة' : '📷 Photo';
+            } else if (lower.endsWith('.m4a') || lower.endsWith('.aac') || lower.endsWith('.mp3') || lower.endsWith('.ogg')) {
+              notifBody = ar ? '🎤 رسالة صوتية' : '🎤 Voice message';
+            } else {
+              notifBody = '📄 $fileName';
+            }
+          }
           await _showIncomingNotification(
               fromId, _contacts[fromId]?.name ?? fromName, notifBody);
         }
@@ -2542,6 +2552,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   late final VideoPlayerController _ctrl;
   bool _ready = false;
   bool _muted = false;
+  bool _fillScreen = false;
 
   @override
   void initState() {
@@ -2586,6 +2597,11 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
         ),
         actions: [
           IconButton(
+            icon: Icon(_fillScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
+            tooltip: ar ? 'ملء الشاشة' : 'Fill Screen',
+            onPressed: () => setState(() => _fillScreen = !_fillScreen),
+          ),
+          IconButton(
             icon: const Icon(Icons.download_rounded),
             tooltip: ar ? 'حفظ في المعرض' : 'Save to Gallery',
             onPressed: () => _saveMediaToPublicGallery(context, widget.videoPath, true, ar),
@@ -2599,10 +2615,14 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Expanded(
-                      child: Center(
-                        child: AspectRatio(
-                          aspectRatio: _ctrl.value.aspectRatio,
-                          child: VideoPlayer(_ctrl),
+                      child: SizedBox.expand(
+                        child: FittedBox(
+                          fit: _fillScreen ? BoxFit.cover : BoxFit.contain,
+                          child: SizedBox(
+                            width: _ctrl.value.size.width > 0 ? _ctrl.value.size.width : 1080,
+                            height: _ctrl.value.size.height > 0 ? _ctrl.value.size.height : 1920,
+                            child: VideoPlayer(_ctrl),
+                          ),
                         ),
                       ),
                     ),
