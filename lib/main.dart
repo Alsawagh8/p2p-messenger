@@ -2832,13 +2832,6 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: Icon(_fillScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded),
-            tooltip: ar ? 'ملء الشاشة' : 'Fill Screen',
-            onPressed: () => setState(() => _fillScreen = !_fillScreen),
-          ),
-          IconButton(
-            icon: const Icon(Icons.download_rounded),
             tooltip: ar ? 'حفظ في المعرض' : 'Save to Gallery',
             onPressed: () => _saveMediaToPublicGallery(context, widget.videoPath, true, ar),
           ),
