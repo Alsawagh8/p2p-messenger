@@ -21,6 +21,8 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>',
     '<uses-permission android:name="android.permission.CAMERA"/>',
     '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
 ])
@@ -38,16 +40,93 @@ intent_filter = """            <intent-filter>
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
-        </activity>"""
+        </activity>
+        <service
+            android:name=".P2PKeepAliveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />"""
 s = s.replace("</activity>", intent_filter, 1)
 open(p, "w", encoding="utf-8").write(s)
 
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
 
+
+svc_code = '''package io.github.alsawagh8.p2p_messenger
+
+import android.app.*
+import android.content.*
+import android.net.wifi.WifiManager
+import android.os.*
+
+class P2PKeepAliveService : Service() {
+    private var wifiLock: WifiManager.WifiLock? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(
+                "p2p_silent_channel",
+                "Background Sync",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+            getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+        }
+        val pi = PendingIntent.getActivity(
+            this, 0, packageManager.getLaunchIntentForPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val nb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, "p2p_silent_channel")
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notif = nb
+            .setContentTitle("P2P Direct")
+            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_SECRET)
+            .build()
+
+        startForeground(9001, notif)
+
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            @Suppress("DEPRECATION")
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "P2P::Wifi").apply { acquire() }
+            multicastLock = wm.createMulticastLock("P2P::Mcast").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {}
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+
+    override fun onDestroy() {
+        try { wifiLock?.release(); multicastLock?.release() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+'''
+open(f"{pkg_dir}/P2PKeepAliveService.kt", "w", encoding="utf-8").write(svc_code)
+
 kt_code = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.Intent
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -58,6 +137,10 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        try {
+            val svc = Intent(this, P2PKeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(svc) else startService(svc)
+        } catch (_: Exception) {}
         initialLink = intent?.dataString
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         channel?.setMethodCallHandler { call, result ->
