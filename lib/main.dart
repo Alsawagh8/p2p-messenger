@@ -443,6 +443,7 @@ Future<void> p2pBackgroundServiceMain() async {
         });
         await prefs.setString('pending_call_signals', jsonEncode(list));
         if (kind == 'CALL_OFFER') {
+      _notifications.cancel(998877);
           final isVid = decMap['video'] == true;
           await notifs.show(
             998877,
@@ -1604,8 +1605,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     if (peer.irohId.isNotEmpty) {
       final target = peer.irohId;
-      unawaited(Isolate.run(
-          () => RustCryptoBridge().sendIrohEnvelope(target, env)));
+      await Isolate.run(
+          () => RustCryptoBridge().sendIrohEnvelope(target, env));
     }
   }
 
