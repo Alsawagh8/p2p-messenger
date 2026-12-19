@@ -433,7 +433,7 @@ Future<void> p2pBackgroundServiceMain() async {
         return;
       }
       if (kind.startsWith('CALL_')) {
-        if (kind != 'CALL_OFFER' && kind != 'CALL_END') { await File('${inboxDir.path}/ui_call_${DateTime.now().microsecondsSinceEpoch}.json').writeAsString(raw); return; }
+        if (kind == 'CALL_OFFER') { const MethodChannel('p2p_direct/native').invokeMethod('startRingtone').catchError((_) {}); }
         if (kind == 'CALL_OFFER') { const MethodChannel('p2p_direct/native').invokeMethod('startRingtone').catchError((_) {}); }
         final existingListRaw = prefs.getString('pending_call_signals') ?? '[]';
         final list = (jsonDecode(existingListRaw) as List).toList();
@@ -789,6 +789,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           final sKind = (sig['kind'] ?? '').toString();
           final sFrom = (sig['fromId'] ?? '').toString();
           final sName = (sig['fromName'] ?? '').toString();
+          final sTs = (sig['ts'] as num?)?.toInt() ?? 0;
+          if (sTs > 0 && DateTime.now().millisecondsSinceEpoch - sTs > 15000) continue;
           final sData = (sig['data'] as Map<String, dynamic>?) ?? {};
           _handleCallSignal(sKind, sFrom, sName, sData);
         }
@@ -986,7 +988,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(milliseconds: 650), (_) {
+    _flushTimer = Timer.periodic(const Duration(milliseconds: 120), (_) async {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
       _reloadFromPrefsIfNeeded();
       _flushPendingMessages();
     });
