@@ -1614,7 +1614,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
-      final isVideo = data['video'] == true;
+      final isVideo = (data['video'] == true || data['video'].toString() == 'true');
       final sdp = (data['sdp'] ?? '').toString();
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(

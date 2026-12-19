@@ -63,6 +63,7 @@ class FastP2PCallScreen extends StatefulWidget {
 class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   RTCPeerConnection? _pc;
   MediaStream? _localStream;
+  MediaStream? _remoteStream;
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
 
@@ -103,6 +104,19 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     } catch (_) {}
   }
 
+  Future<void> _applyAudioOutputRoute() async {
+    try {
+      await Helper.setSpeakerphoneOn(_speakerOn);
+      for (final t in _localStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = !_muted;
+        await Helper.setMicrophoneMute(_muted, t);
+      }
+      for (final t in _remoteStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+        t.enabled = true;
+      }
+    } catch (_) {}
+  }
+
   Future<void> _flushCandidates() async {
     if (_pc == null || !_remoteDescSet) return;
     final list = List<RTCIceCandidate>.from(_pendingCandidates);
@@ -130,6 +144,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
           await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
           _remoteDescSet = true;
           await _flushCandidates();
+          await _applyAudioOutputRoute();
           _markConnected();
         }
       } else if (kind == 'CALL_ICE') {
@@ -163,6 +178,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       _connected = true;
       _ringingIncoming = false;
     });
+    unawaited(_applyAudioOutputRoute());
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _seconds++);
@@ -178,8 +194,10 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       'iceServers': [
         {'urls': 'stun:google.com'},
         {'urls': 'stun:google.com'},
+        {'urls': 'stun:google.com'},
         {'urls': 'stun:cloudflare.com'},
       ],
+      'iceCandidatePoolSize': 4,
       'sdpSemantics': 'unified-plan',
     });
 
@@ -189,9 +207,17 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
         'noiseSuppression': true,
         'autoGainControl': true,
       },
-      'video': widget.isVideo ? {'facingMode': 'user'} : false,
+      'video': widget.isVideo
+          ? {
+              'facingMode': 'user',
+              'width': {'ideal': 640},
+              'height': {'ideal': 480},
+              'frameRate': {'ideal': 24},
+            }
+          : false,
     });
     _localRenderer.srcObject = _localStream;
+    if (mounted) setState(() {});
 
     for (final t in _localStream!.getTracks()) {
       t.enabled = true;
@@ -199,43 +225,39 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     }
 
     _pc!.onTrack = (RTCTrackEvent ev) {
-      if (ev.streams.isNotEmpty && mounted) {
-        final stream = ev.streams[0];
-        for (final at in stream.getAudioTracks()) {
-          at.enabled = true;
+      if (mounted) {
+        if (ev.streams.isNotEmpty) {
+          _remoteStream = ev.streams[0];
+          _remoteRenderer.srcObject = _remoteStream;
         }
-        setState(() {
-          _remoteRenderer.srcObject = stream;
-        });
+        ev.track.enabled = true;
+        setState(() {});
         _markConnected();
+        unawaited(_applyAudioOutputRoute());
       }
     };
 
     _pc!.onIceCandidate = (RTCIceCandidate cand) {
       if (cand.candidate != null) {
-        widget.onSendSignal('CALL_ICE', {
+        unawaited(widget.onSendSignal('CALL_ICE', {
           'candidate': {
             'candidate': cand.candidate,
             'sdpMid': cand.sdpMid,
             'sdpMLineIndex': cand.sdpMLineIndex,
           }
-        });
+        }));
       }
     };
 
     _pc!.onConnectionState = (RTCPeerConnectionState st) {
       if (st == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _markConnected();
-      } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
-          st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+      } else if (st == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         _hangup(sendSignal: false);
       }
     };
 
-    for (final t in _localStream!.getAudioTracks()) {
-      await Helper.setMicrophoneMute(false, t);
-    }
-    await Helper.setSpeakerphoneOn(_speakerOn);
+    await _applyAudioOutputRoute();
 
     if (isCaller) {
       final offer = await _pc!.createOffer({
@@ -258,8 +280,10 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       });
       await _pc!.setLocalDescription(answer);
       await widget.onSendSignal('CALL_ANSWER', {
+        'video': widget.isVideo,
         'sdp': answer.sdp,
       });
+      await _applyAudioOutputRoute();
       _markConnected();
     }
   }
@@ -318,7 +342,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
           children: [
             if (!widget.isVideo)
               SizedBox(width: 1, height: 1, child: RTCVideoView(_remoteRenderer)),
-            if (widget.isVideo && _connected)
+            if (widget.isVideo)
               Positioned.fill(
                 child: RTCVideoView(
                   _remoteRenderer,
@@ -329,8 +353,8 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
               Positioned(
                 top: 20,
                 right: 20,
-                width: 110,
-                height: 155,
+                width: 112,
+                height: 158,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(16),
                   child: RTCVideoView(
@@ -347,26 +371,27 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                   padding: const EdgeInsets.only(top: 52),
                   child: Column(
                     children: [
-                      CircleAvatar(
-                        radius: 46,
-                        backgroundColor: const Color(0xFF2563EB),
-                        backgroundImage: (widget.peerAvatarPath.isNotEmpty &&
-                                File(widget.peerAvatarPath).existsSync())
-                            ? FileImage(File(widget.peerAvatarPath))
-                            : null,
-                        child: (widget.peerAvatarPath.isEmpty ||
-                                !File(widget.peerAvatarPath).existsSync())
-                            ? Text(
-                                widget.peerName.isNotEmpty
-                                    ? widget.peerName[0].toUpperCase()
-                                    : '?',
-                                style: const TextStyle(
-                                    fontSize: 34,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold),
-                              )
-                            : null,
-                      ),
+                      if (!widget.isVideo || !_connected)
+                        CircleAvatar(
+                          radius: 46,
+                          backgroundColor: const Color(0xFF2563EB),
+                          backgroundImage: (widget.peerAvatarPath.isNotEmpty &&
+                                  File(widget.peerAvatarPath).existsSync())
+                              ? FileImage(File(widget.peerAvatarPath))
+                              : null,
+                          child: (widget.peerAvatarPath.isEmpty ||
+                                  !File(widget.peerAvatarPath).existsSync())
+                              ? Text(
+                                  widget.peerName.isNotEmpty
+                                      ? widget.peerName[0].toUpperCase()
+                                      : '?',
+                                  style: const TextStyle(
+                                      fontSize: 34,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold),
+                                )
+                              : null,
+                        ),
                       const SizedBox(height: 16),
                       Text(widget.peerName,
                           style: const TextStyle(
@@ -419,11 +444,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                                   color: Colors.white),
                               onPressed: () async {
                                 setState(() => _muted = !_muted);
-                                for (final t in _localStream?.getAudioTracks() ??
-                                    <MediaStreamTrack>[]) {
-                                  t.enabled = !_muted;
-                                  await Helper.setMicrophoneMute(_muted, t);
-                                }
+                                await _applyAudioOutputRoute();
                               },
                             ),
                             if (widget.isVideo)
@@ -453,7 +474,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                                     color: Colors.white),
                                 onPressed: () async {
                                   setState(() => _speakerOn = !_speakerOn);
-                                  await Helper.setSpeakerphoneOn(_speakerOn);
+                                  await _applyAudioOutputRoute();
                                 },
                               ),
                             FloatingActionButton.large(
