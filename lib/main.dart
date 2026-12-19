@@ -1623,7 +1623,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isEmpty || FastCallBus.instance.lastOfferId == sdp.hashCode.toString()) return;
       FastCallBus.instance.lastOfferId = sdp.hashCode.toString();
       final isVideo = (data['video'] == true || data['video'].toString() == 'true');
-      final sdp = (data['sdp'] ?? '').toString();
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => FastP2PCallScreen(
