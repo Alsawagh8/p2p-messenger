@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,38 +18,16 @@ class FastCallBus {
   bool isScreenOpen = false;
   String lastOfferId = '';
   void Function(String peerId, String kind, Map<String, dynamic> data)? _listener;
-
-  set listener(void Function(String peerId, String kind, Map<String, dynamic> data)? fn) {
-    _listener = fn;
-  }
-
-  void dispatch(String peerId, String kind, Map<String, dynamic> data) {
-    _listener?.call(peerId, kind, data);
-  }
+  set listener(void Function(String peerId, String kind, Map<String, dynamic> data)? fn) => _listener = fn;
+  void dispatch(String peerId, String kind, Map<String, dynamic> data) => _listener?.call(peerId, kind, data);
 }
 
 class FastP2PCallScreen extends StatefulWidget {
-  final String peerNodeId;
-  final String peerName;
-  final String peerAvatarPath;
-  final bool isIncoming;
-  final bool isVideo;
+  final String peerNodeId, peerName, peerAvatarPath;
+  final bool isIncoming, isVideo, isArabic;
   final String? remoteOfferSdp;
-  final bool isArabic;
   final Future<void> Function(String kind, Map<String, dynamic> payload) onSendSignal;
-
-  const FastP2PCallScreen({
-    super.key,
-    required this.peerNodeId,
-    required this.peerName,
-    required this.peerAvatarPath,
-    required this.isIncoming,
-    required this.isVideo,
-    this.remoteOfferSdp,
-    required this.isArabic,
-    required this.onSendSignal,
-  });
-
+  const FastP2PCallScreen({super.key, required this.peerNodeId, required this.peerName, required this.peerAvatarPath, required this.isIncoming, required this.isVideo, this.remoteOfferSdp, required this.isArabic, required this.onSendSignal});
   @override
   State<FastP2PCallScreen> createState() => _FastP2PCallScreenState();
 }
@@ -55,16 +35,13 @@ class FastP2PCallScreen extends StatefulWidget {
 class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   final AudioRecorder _recorder = AudioRecorder();
   final AudioPlayer _player = AudioPlayer();
-  bool _connected = false;
-  bool _ringingIncoming = false;
-  bool _muted = false;
-  bool _speakerOn = false;
-  int _seconds = 0;
-  int _chunkSeq = 0;
-  Timer? _callTimer;
-  Timer? _ringbackTimer;
-  Timer? _voiceLoopTimer;
-  bool _recordingNow = false;
+  CameraController? _camCtrl;
+  List<CameraDescription> _cameras = [];
+  int _camIdx = 0;
+  Uint8List? _remoteFrameBytes;
+  bool _connected = false, _ringingIncoming = false, _muted = false, _speakerOn = false, _recordingNow = false, _capturingFrame = false;
+  int _seconds = 0, _chunkSeq = 0;
+  Timer? _callTimer, _ringbackTimer, _voiceLoopTimer, _videoLoopTimer;
   String _tempDir = '';
 
   @override
@@ -73,6 +50,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     FastCallBus.instance.isScreenOpen = true;
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
+    AudioPlayer.global.setAudioContext(AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: _speakerOn, contentType: AndroidContentType.speech, usageType: AndroidUsageType.voiceCommunication, audioFocus: AndroidAudioFocus.none)));
     if (widget.isIncoming) {
       _nativeCallChannel.invokeMethod('startRingtone').catchError((_) {});
     } else {
@@ -85,15 +63,33 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     _ringbackTimer?.cancel();
     _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
     _ringbackTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (!_connected && mounted) {
-        _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
-      }
+      if (!_connected && mounted) _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
     });
+  }
+
+  Future<void> _initCamera() async {
+    if (!widget.isVideo) return;
+    try {
+      _cameras = await availableCameras();
+      if (_cameras.isEmpty) return;
+      _camIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+      if (_camIdx < 0) _camIdx = 0;
+      await _bindCamera(_cameras[_camIdx]);
+    } catch (_) {}
+  }
+
+  Future<void> _bindCamera(CameraDescription desc) async {
+    final prev = _camCtrl;
+    _camCtrl = CameraController(desc, ResolutionPreset.low, enableAudio: false, imageFormatGroup: ImageFormatGroup.jpeg);
+    await _camCtrl!.initialize();
+    await prev?.dispose();
+    if (mounted) setState(() {});
   }
 
   Future<void> _initCall() async {
     await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
     _tempDir = (await getTemporaryDirectory()).path;
+    await _initCamera();
     FastCallBus.instance.listener = (peerId, kind, data) async {
       if (peerId != widget.peerNodeId || !mounted) return;
       if (kind == 'CALL_ANSWER') {
@@ -104,10 +100,13 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       } else if (kind == 'CALL_AUDIO') {
         final b64 = (data['b64'] ?? '').toString();
         if (b64.isNotEmpty) {
-          final f = File('$_tempDir/in_call_${DateTime.now().microsecondsSinceEpoch}.m4a');
+          final f = File('$_tempDir/in_call_${DateTime.now().microsecondsSinceEpoch}.wav');
           await f.writeAsBytes(base64Decode(b64));
           await _player.play(DeviceFileSource(f.path));
         }
+      } else if (kind == 'CALL_VIDEO') {
+        final b64 = (data['b64'] ?? '').toString();
+        if (b64.isNotEmpty && mounted) setState(() => _remoteFrameBytes = base64Decode(b64));
       }
     };
     if (!widget.isIncoming) {
@@ -117,37 +116,40 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   void _markConnected() {
     if (_connected) return;
-    setState(() {
-      _connected = true;
-      _ringingIncoming = false;
-    });
+    setState(() { _connected = true; _ringingIncoming = false; });
     _callTimer?.cancel();
-    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _seconds++);
-    });
-    _startLiveVoiceStream();
-  }
-
-  void _startLiveVoiceStream() {
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) { if (mounted) setState(() => _seconds++); });
     _voiceLoopTimer?.cancel();
     _voiceLoopTimer = Timer.periodic(const Duration(milliseconds: 550), (_) async {
       if (!_connected || _muted || _recordingNow || !mounted) return;
       _recordingNow = true;
       try {
-        final path = '$_tempDir/out_chunk_${_chunkSeq++}.m4a';
-        await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 32000, sampleRate: 16000), path: path);
+        final path = '$_tempDir/out_chunk_${_chunkSeq++}.wav';
+        await _recorder.start(const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1), path: path);
         await Future.delayed(const Duration(milliseconds: 450));
         final saved = await _recorder.stop();
         if (saved != null && File(saved).existsSync() && _connected && !_muted) {
           final bytes = await File(saved).readAsBytes();
-          if (bytes.length > 200) {
-            await widget.onSendSignal('CALL_AUDIO', {'b64': base64Encode(bytes)});
-          }
+          if (bytes.length > 200) await widget.onSendSignal('CALL_AUDIO', {'b64': base64Encode(bytes)});
           try { await File(saved).delete(); } catch (_) {}
         }
       } catch (_) {}
       _recordingNow = false;
     });
+    if (widget.isVideo) {
+      _videoLoopTimer?.cancel();
+      _videoLoopTimer = Timer.periodic(const Duration(milliseconds: 650), (_) async {
+        if (!_connected || _capturingFrame || _camCtrl == null || !_camCtrl!.value.isInitialized || !mounted) return;
+        _capturingFrame = true;
+        try {
+          final xFile = await _camCtrl!.takePicture();
+          final bytes = await File(xFile.path).readAsBytes();
+          await widget.onSendSignal('CALL_VIDEO', {'b64': base64Encode(bytes)});
+          try { await File(xFile.path).delete(); } catch (_) {}
+        } catch (_) {}
+        _capturingFrame = false;
+      });
+    }
   }
 
   Future<void> _acceptCall() async {
@@ -158,9 +160,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   void _hangup({bool sendSignal = true}) {
     _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {});
-    _ringbackTimer?.cancel();
-    _callTimer?.cancel();
-    _voiceLoopTimer?.cancel();
+    _ringbackTimer?.cancel(); _callTimer?.cancel(); _voiceLoopTimer?.cancel(); _videoLoopTimer?.cancel();
     if (sendSignal) widget.onSendSignal('CALL_END', {});
     if (mounted) Navigator.of(context).pop();
   }
@@ -169,14 +169,10 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   @override
   void dispose() {
-    FastCallBus.instance.isScreenOpen = false;
-    FastCallBus.instance.listener = null;
+    FastCallBus.instance.isScreenOpen = false; FastCallBus.instance.listener = null;
     _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {});
-    _ringbackTimer?.cancel();
-    _callTimer?.cancel();
-    _voiceLoopTimer?.cancel();
-    _recorder.dispose();
-    _player.dispose();
+    _ringbackTimer?.cancel(); _callTimer?.cancel(); _voiceLoopTimer?.cancel(); _videoLoopTimer?.cancel();
+    _camCtrl?.dispose(); _recorder.dispose(); _player.dispose();
     super.dispose();
   }
 
@@ -185,62 +181,48 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     final ar = widget.isArabic;
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
-      body: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 48),
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 52,
-                    backgroundColor: const Color(0xFF1E293B),
-                    backgroundImage: widget.peerAvatarPath.isNotEmpty && File(widget.peerAvatarPath).existsSync() ? FileImage(File(widget.peerAvatarPath)) : null,
-                    child: (widget.peerAvatarPath.isEmpty || !File(widget.peerAvatarPath).existsSync()) ? Text(widget.peerName.isNotEmpty ? widget.peerName[0].toUpperCase() : '?', style: const TextStyle(fontSize: 38, color: Colors.white)) : null,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (widget.isVideo && _remoteFrameBytes != null) Image.memory(_remoteFrameBytes!, fit: BoxFit.cover, gaplessPlayback: true),
+          Container(color: (widget.isVideo && _remoteFrameBytes != null) ? Colors.black26 : Colors.transparent),
+          if (widget.isVideo && _camCtrl != null && _camCtrl!.value.isInitialized)
+            Positioned(top: 52, right: 16, width: 112, height: 158, child: ClipRRect(borderRadius: BorderRadius.circular(16), child: CameraPreview(_camCtrl!))),
+          SafeArea(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 48),
+                  child: Column(
+                    children: [
+                      if (!widget.isVideo || _remoteFrameBytes == null)
+                        CircleAvatar(radius: 52, backgroundColor: const Color(0xFF1E293B), backgroundImage: widget.peerAvatarPath.isNotEmpty && File(widget.peerAvatarPath).existsSync() ? FileImage(File(widget.peerAvatarPath)) : null, child: (widget.peerAvatarPath.isEmpty || !File(widget.peerAvatarPath).existsSync()) ? Text(widget.peerName.isNotEmpty ? widget.peerName[0].toUpperCase() : '?', style: const TextStyle(fontSize: 38, color: Colors.white)) : null),
+                      const SizedBox(height: 18),
+                      Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 8),
+                      Text(_connected ? _fmtDuration(_seconds) : (_ringingIncoming ? (ar ? (widget.isVideo ? 'مكالمة فيديو واردة...' : 'مكالمة صوتية واردة...') : 'Incoming call...') : (ar ? 'جاري الاتصال المشفر عبر Iroh...' : 'Calling via Iroh...')), style: TextStyle(color: _connected ? const Color(0xFF4ADE80) : Colors.white70, fontSize: 16)),
+                    ],
                   ),
-                  const SizedBox(height: 18),
-                  Text(widget.peerName, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
-                  Text(
-                    _connected ? _fmtDuration(_seconds) : (_ringingIncoming ? (ar ? (widget.isVideo ? 'مكالمة فيديو واردة...' : 'مكالمة صوتية واردة...') : 'Incoming call...') : (ar ? 'جاري الاتصال المشفر عبر Iroh...' : 'Calling via Iroh...')),
-                    style: TextStyle(color: _connected ? const Color(0xFF4ADE80) : Colors.white70, fontSize: 16),
-                  ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 42),
+                  child: _ringingIncoming
+                      ? Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                          FloatingActionButton.large(heroTag: 'rej', backgroundColor: Colors.redAccent, onPressed: () => _hangup(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
+                          FloatingActionButton.large(heroTag: 'acc', backgroundColor: const Color(0xFF22C55E), onPressed: _acceptCall, child: const Icon(Icons.call_rounded, color: Colors.white, size: 34)),
+                        ])
+                      : Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                          IconButton.filled(style: IconButton.styleFrom(backgroundColor: _muted ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_muted ? Icons.mic_off_rounded : Icons.mic_rounded, color: _muted ? Colors.black : Colors.white), onPressed: () => setState(() => _muted = !_muted)),
+                          if (widget.isVideo && _cameras.length > 1) IconButton.filled(style: IconButton.styleFrom(backgroundColor: Colors.white12, padding: const EdgeInsets.all(16)), icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white), onPressed: () async { _camIdx = (_camIdx + 1) % _cameras.length; await _bindCamera(_cameras[_camIdx]); }),
+                          IconButton.filled(style: IconButton.styleFrom(backgroundColor: _speakerOn ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded, color: _speakerOn ? Colors.black : Colors.white), onPressed: () async { setState(() => _speakerOn = !_speakerOn); await AudioPlayer.global.setAudioContext(AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: _speakerOn, contentType: AndroidContentType.speech, usageType: AndroidUsageType.voiceCommunication, audioFocus: AndroidAudioFocus.none))); }),
+                          FloatingActionButton.large(heroTag: 'end', backgroundColor: Colors.redAccent, onPressed: () => _hangup(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
+                        ]),
+                ),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 42),
-              child: _ringingIncoming
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        FloatingActionButton.large(heroTag: 'rej', backgroundColor: Colors.redAccent, onPressed: () => _hangup(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
-                        FloatingActionButton.large(heroTag: 'acc', backgroundColor: const Color(0xFF22C55E), onPressed: _acceptCall, child: const Icon(Icons.call_rounded, color: Colors.white, size: 34)),
-                      ],
-                    )
-                  : Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconButton.filled(
-                          style: IconButton.styleFrom(backgroundColor: _muted ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)),
-                          icon: Icon(_muted ? Icons.mic_off_rounded : Icons.mic_rounded, color: _muted ? Colors.black : Colors.white),
-                          onPressed: () => setState(() => _muted = !_muted),
-                        ),
-                        IconButton.filled(
-                          style: IconButton.styleFrom(backgroundColor: _speakerOn ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)),
-                          icon: Icon(_speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded, color: _speakerOn ? Colors.black : Colors.white),
-                          onPressed: () async {
-                            setState(() => _speakerOn = !_speakerOn);
-                            await _player.setAudioContext(AudioContext(android: AudioContextAndroid(usageType: _speakerOn ? AndroidUsageType.media : AndroidUsageType.voiceCommunication, audioMode: _speakerOn ? AndroidAudioMode.normal : AndroidAudioMode.inCommunication)));
-                          },
-                        ),
-                        FloatingActionButton.large(heroTag: 'end', backgroundColor: Colors.redAccent, onPressed: () => _hangup(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
-                      ],
-                    ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
