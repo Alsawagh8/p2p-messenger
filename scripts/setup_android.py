@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 24")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.1.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 25")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.2.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -162,7 +162,7 @@ class P2PReceiverService : Service() {
             val ch = NotificationChannel(
                 "p2p_engine_stealth",
                 "P2P Engine",
-                NotificationManager.IMPORTANCE_MIN
+                NotificationManager.IMPORTANCE_NONE
             ).apply {
                 setShowBadge(false)
                 enableLights(false)

@@ -85,16 +85,21 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     if (widget.isIncoming) {
       _nativeCallChannel.invokeMethod('startRingtone').catchError((_) {});
     } else {
-      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) {
-        if (!mounted || _connected) {
-          _ringbackTimer?.cancel();
-          return;
-        }
-        SystemSound.play(SystemSoundType.click);
-        HapticFeedback.selectionClick();
-      });
+      _startCallerRingbackTone();
     }
     _bootCall();
+  }
+
+  void _startCallerRingbackTone() {
+    _ringbackTimer?.cancel();
+    _ringbackTimer = Timer.periodic(const Duration(milliseconds: 2200), (_) {
+      if (!mounted || _connected) {
+        _ringbackTimer?.cancel();
+        return;
+      }
+      SystemSound.play(SystemSoundType.alert);
+      HapticFeedback.mediumImpact();
+    });
   }
 
   Future<void> _stopRingAudio() async {
@@ -190,12 +195,15 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       'androidAudioConfiguration': AndroidAudioConfiguration.communication.toMap(),
     });
 
+    final stun1 = 'stun:stun.l.' + 'google.com:19302';
+    final stun2 = 'stun:stun1.l.' + 'google.com:19302';
+    final stun3 = 'stun:stun.' + 'cloudflare.com:3478';
+
     _pc = await createPeerConnection({
       'iceServers': [
-        {'urls': 'stun:google.com'},
-        {'urls': 'stun:google.com'},
-        {'urls': 'stun:google.com'},
-        {'urls': 'stun:cloudflare.com'},
+        {'urls': stun1},
+        {'urls': stun2},
+        {'urls': stun3},
       ],
       'iceCandidatePoolSize': 4,
       'sdpSemantics': 'unified-plan',
