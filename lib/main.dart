@@ -443,7 +443,8 @@ Future<void> p2pBackgroundServiceMain() async {
         });
         await prefs.setString('pending_call_signals', jsonEncode(list));
         if (kind == 'CALL_OFFER') {
-          final isVid = decMap['video'] == true;
+          const MethodChannel('p2p_direct/native').invokeMethod('startRingtone').catchError((_) {});
+          final isVid = (decMap['video'] == true || decMap['video'].toString() == 'true');
           await notifs.show(
             998877,
             contactsMap[fromId]?.name ?? fromName,
@@ -1164,7 +1165,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
-            timeout: const Duration(seconds: 2));
+            timeout: const Duration(milliseconds: 200));
         socket.add(utf8.encode(envelope));
         await socket.flush();
         await socket.close();
@@ -1245,7 +1246,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
-            timeout: const Duration(seconds: 2));
+            timeout: const Duration(milliseconds: 200));
         socket.add(utf8.encode(envelope));
         await socket.flush();
         await socket.close();
@@ -1596,7 +1597,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(() async {
         try {
           final s = await Socket.connect(peer.lastIp, peer.port,
-              timeout: const Duration(seconds: 2));
+              timeout: const Duration(milliseconds: 200));
           s.add(utf8.encode(env));
           await s.flush();
           await s.close();
@@ -1615,8 +1616,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
-      final isVideo = data['video'] == true;
+      _notifications.cancel(998877);
+      if (FastCallBus.instance.isScreenOpen) return;
       final sdp = (data['sdp'] ?? '').toString();
+      if (sdp.isNotEmpty && FastCallBus.instance.lastOfferId == sdp) return;
+      if (sdp.isNotEmpty) FastCallBus.instance.lastOfferId = sdp;
+      final isVideo = (data['video'] == true || data['video'].toString() == 'true');
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => FastP2PCallScreen(
