@@ -1604,8 +1604,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     if (peer.irohId.isNotEmpty) {
       final target = peer.irohId;
-      await Isolate.run(
-          () => RustCryptoBridge().sendIrohEnvelope(target, env));
+      for (int attempt = 0; attempt < 3; attempt++) {
+        final res = await Isolate.run(
+            () => RustCryptoBridge().sendIrohEnvelope(target, env));
+        if (res['ok'] == true) break;
+        await Future.delayed(const Duration(milliseconds: 500));
+      }
     }
   }
 

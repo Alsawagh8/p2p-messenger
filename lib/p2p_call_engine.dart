@@ -202,9 +202,6 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       'iceServers': [
         {'urls': 'stun:google.com'},
         {'urls': 'stun:google.com'},
-        {'urls': 'turn:openrelay.metered.ca:80', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
-        {'urls': 'turn:openrelay.metered.ca:443', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
-        {'urls': 'turn:openrelay.metered.ca:443?transport=tcp', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
         {'urls': stun1},
         {'urls': stun2},
         {'urls': stun3},
