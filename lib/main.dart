@@ -879,27 +879,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final irohId = _crypto.getIrohId(sec);
     _nameCtrl.text = name;
     _statusCtrl.text = status;
-    if (nid.isNotEmpty) {
-      InstantCallSignaler.instance.start(nid, (pkt) {
-        final k = (pkt['kind'] ?? '').toString();
-        final fId = (pkt['fromNodeId'] ?? '').toString();
-        final fName = (pkt['fromName'] ?? '').toString();
-        final rawPkt = (pkt['packet'] ?? '').toString();
-        final peer = _contacts[fId];
-        if (peer != null && rawPkt.isNotEmpty) {
-          try {
-            final plain = _crypto.decryptText(_mySecretKey, peer.publicKeyB64, rawPkt);
-            final decMap = jsonDecode(plain) as Map<String, dynamic>;
-            if (k == 'HELLO') {
-              peer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
-              if (mounted) setState(() {});
-            } else {
-              _handleCallSignal(k, fId, fName, decMap);
-            }
-          } catch (_) {}
-        }
-      });
-    }
     setState(() {
       _myNodeId = nid;
       _myPublicKey = pub;
@@ -1004,7 +983,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) {
+    _flushTimer = Timer.periodic(const Duration(milliseconds: 650), (_) {
       _reloadFromPrefsIfNeeded();
       _flushPendingMessages();
     });
@@ -1339,11 +1318,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   String _buildCompactQrPayload() {
     final raw = jsonEncode({
       'i': _myNodeId,
-      'n': _myName,
       'k': _myPublicKey,
-      'a': _localIp,
       'r': _myIrohId,
-      'p': messagePort,
+      'n': _myName,
     });
     return 'p2pdirect://connect?d=${base64UrlEncode(utf8.encode(raw))}';
   }
@@ -1506,29 +1483,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _pickMyAvatar() async {
-    await Permission.photos.request();
     final res = await FilePicker.platform.pickFiles(type: FileType.image);
     if (res == null || res.files.single.path == null) return;
-    final rawBytes = await File(res.files.single.path!).readAsBytes();
-    final compactBytes = await _compressAvatarBytes(rawBytes);
-
-    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
-      await FileImage(File(_myAvatarPath)).evict();
-      try { await File(_myAvatarPath).delete(); } catch (_) {}
-    }
-    final dir = await getApplicationDocumentsDirectory();
-    final dest = File('${dir.path}/my_avatar_${DateTime.now().millisecondsSinceEpoch}.png');
-    await dest.writeAsBytes(compactBytes);
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('avatar_path', dest.path);
-    setState(() => _myAvatarPath = dest.path);
-    await _syncProfileToAllPeers();
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ar ? '✅ تم تحديث صورتك الشخصية ومزامنتها فوراً!' : '✅ Profile photo updated & synced!'),
-      ));
-    }
+    final src = File(res.files.single.path!);
+    final dir = await getTemporaryDirectory();
+    final dst = File('${dir.path}/staged_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    await src.copy(dst.path);
+    setState(() => _myAvatarPath = dst.path);
   }
 
   @override
@@ -1619,7 +1580,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       PeerContact peer, String signalKind, Map<String, dynamic> payload) async {
     final cipherJson =
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, jsonEncode(payload));
-    final envMap = {
+    final env = jsonEncode({
       'kind': signalKind,
       'msgId': 'call_${DateTime.now().microsecondsSinceEpoch}',
       'fromNodeId': _myNodeId,
@@ -1627,9 +1588,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'fromPublicKey': _myPublicKey,
       'fromIrohId': _myIrohId,
       'packet': cipherJson,
-    };
-    unawaited(InstantCallSignaler.instance.sendFastSignal(peer.nodeId, envMap));
-    unawaited(_sendAnonymousWakePing(peer.nodeId));
+    });
+    if (peer.lastIp.isNotEmpty) {
+      unawaited(() async {
+        try {
+          final s = await Socket.connect(peer.lastIp, peer.port,
+              timeout: const Duration(seconds: 2));
+          s.add(utf8.encode(env));
+          await s.flush();
+          await s.close();
+        } catch (_) {}
+      }());
+    }
+    if (peer.irohId.isNotEmpty) {
+      final target = peer.irohId;
+      unawaited(Isolate.run(
+          () => RustCryptoBridge().sendIrohEnvelope(target, env)));
+    }
   }
 
   void _handleCallSignal(

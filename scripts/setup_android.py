@@ -1,6 +1,5 @@
 import os, zlib, struct, math
 
-
 root_gp = "android/build.gradle.kts"
 rgs = open(root_gp, "r", encoding="utf-8").read()
 if "compileSdkVersion(36)" not in rgs:
@@ -21,11 +20,20 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 21")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.0.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 23")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.1.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
-    gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+    gs = gs.replace(
+        "compileOptions {",
+        "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
+        1,
+    )
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+if "proguardFiles" not in gs:
+    gs = gs.replace(
+        'signingConfig = signingConfigs.getByName("release")',
+        'signingConfig = signingConfigs.getByName("release")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+    )
 open(gp, "w", encoding="utf-8").write(gs)
 
 p = "android/app/src/main/AndroidManifest.xml"
@@ -38,6 +46,10 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
     '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
     '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
+    '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
+    '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>',
@@ -52,8 +64,14 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
 ])
-s = s.replace("<application", perms + '\n    <application android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"', 1)
-intent_filter = """            <intent-filter>
+s = s.replace(
+    "<application",
+    perms + '\n    <application android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"',
+    1,
+)
+s = s.replace("<activity ", '<activity android:showWhenLocked="true" android:turnScreenOn="true" ', 1)
+
+services_xml = """            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -61,9 +79,10 @@ intent_filter = """            <intent-filter>
             </intent-filter>
         </activity>
         <service
-            android:name=".P2PSyncJobService"
-            android:permission="android.permission.BIND_JOB_SERVICE"
-            android:exported="true" />
+            android:name=".P2PReceiverService"
+            android:foregroundServiceType="remoteMessaging"
+            android:enabled="true"
+            android:exported="false" />
         <receiver
             android:name=".AppReadyReceiver"
             android:enabled="true"
@@ -73,199 +92,195 @@ intent_filter = """            <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>"""
-s = s.replace("</activity>", intent_filter, 1)
+s = s.replace("</activity>", services_xml, 1)
 open(p, "w", encoding="utf-8").write(s)
 
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
 
-job_code = """package io.github.alsawagh8.p2p_messenger
+service_kt = """package io.github.alsawagh8.p2p_messenger
 
-import android.app.job.*
+import android.app.*
 import android.content.*
+import android.net.wifi.WifiManager
 import android.os.*
+import androidx.core.app.NotificationCompat
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
 
-class P2PSyncJobService : JobService() {
+class P2PReceiverService : Service() {
     companion object {
-        private var sharedEngine: FlutterEngine? = null
-        private var wakeThreadRunning = false
+        private var bgEngine: FlutterEngine? = null
+        private var wakeLock: PowerManager.WakeLock? = null
+        private var wifiLock: WifiManager.WifiLock? = null
 
-        fun deriveWakeTopic(nodeId: String): String {
-            val bytes = "p2p_direct_wake_v1:$nodeId".toByteArray(Charsets.UTF_8)
-            var h1: Long = 0x811c9dc5L
-            var h2: Long = 0x1b873593L
-            for (b in bytes) {
-                val ub = b.toInt() and 0xff
-                h1 = ((h1 xor ub.toLong()) * 0x01000193L) and 0xffffffffL
-                h2 = ((h2 xor ((ub + 17).toLong())) * 0x85ebca6bL) and 0xffffffffL
-            }
-            return "p2pd_" + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')
-        }
-
-        fun schedule(context: Context) {
+        fun start(context: Context) {
             try {
-                val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-                val info = JobInfo.Builder(7001, ComponentName(context, P2PSyncJobService::class.java))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPersisted(true)
-                    .setPeriodic(15 * 60 * 1000L)
-                    .build()
-                js.schedule(info)
+                val intent = Intent(context, P2PReceiverService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
             } catch (_: Exception) {}
         }
+    }
 
-        fun ensureEngine(context: Context) {
-            val appCtx = context.applicationContext
-            startNativeWakeWatcher(appCtx)
-            if (sharedEngine != null) return
-            Handler(Looper.getMainLooper()).post {
-                if (sharedEngine != null) return@post
-                try {
-                    val loader = FlutterInjector.instance().flutterLoader()
-                    if (!loader.initialized()) {
-                        loader.startInitialization(appCtx)
-                    }
-                    loader.ensureInitializationComplete(appCtx, null)
-                    sharedEngine = FlutterEngine(appCtx).apply {
-                        dartExecutor.executeDartEntrypoint(
-                            DartExecutor.DartEntrypoint(
-                                loader.findAppBundlePath(),
-                                "p2pBackgroundServiceMain"
-                            )
-                        )
-                    }
-                } catch (_: Exception) {}
-            }
-        }
+    override fun onCreate() {
+        super.onCreate()
+        createStealthChannel()
+        val notif = NotificationCompat.Builder(this, "p2p_engine_stealth")
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("")
+            .setContentText("")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setSilent(true)
+            .setOngoing(true)
+            .build()
+        startForeground(7701, notif)
 
-        fun startNativeWakeWatcher(appCtx: Context) {
-            if (wakeThreadRunning) return
-            wakeThreadRunning = true
-            Thread {
-                while (true) {
-                    try {
-                        val prefs = appCtx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                        val nodeId = prefs.getString("flutter.my_node_id", "") ?: ""
-                        if (nodeId.isEmpty()) {
-                            Thread.sleep(3000)
-                            continue
-                        }
-                        val topic = deriveWakeTopic(nodeId)
-                        val url = java.net.URL("https://ntfy.sh")
-                        val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 10000
-                            readTimeout = 75000
-                            requestMethod = "GET"
-                        }
-                        val reader = java.io.BufferedReader(java.io.InputStreamReader(conn.inputStream))
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            if (org.json.JSONObject(line!!).optString("event") == "message") {
-                                ensureEngine(appCtx)
-                            }
-                        }
-                        reader.close()
-                        conn.disconnect()
-                    } catch (_: Exception) {
-                        try { Thread.sleep(4000) } catch (_: Exception) {}
-                    }
-                }
-            }.apply {
-                isDaemon = true
-                start()
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "P2PDirect::EngineWake").apply {
+                acquire()
             }
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "P2PDirect::WifiWake").apply {
+                acquire()
+            }
+        } catch (_: Exception) {}
+
+        startBgFlutterIfNeeded()
+    }
+
+    private fun createStealthChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            try { nm.deleteNotificationChannel("p2p_silent_channel") } catch (_: Exception) {}
+            val ch = NotificationChannel(
+                "p2p_engine_stealth",
+                "P2P Engine",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+            nm.createNotificationChannel(ch)
         }
     }
 
-    override fun onStartJob(params: JobParameters?): Boolean {
-        ensureEngine(this)
-        Handler(Looper.getMainLooper()).postDelayed({
-            jobFinished(params, false)
-        }, 25000)
-        return true
+    private fun startBgFlutterIfNeeded() {
+        if (bgEngine != null) return
+        try {
+            val appCtx = applicationContext
+            val loader = FlutterInjector.instance().flutterLoader()
+            if (!loader.initialized()) loader.startInitialization(appCtx)
+            loader.ensureInitializationComplete(appCtx, null)
+            bgEngine = FlutterEngine(appCtx).apply {
+                dartExecutor.executeDartEntrypoint(
+                    DartExecutor.DartEntrypoint(
+                        loader.findAppBundlePath(),
+                        "p2pBackgroundServiceMain"
+                    )
+                )
+            }
+        } catch (_: Exception) {}
     }
 
-    override fun onStopJob(params: JobParameters?): Boolean = true
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startBgFlutterIfNeeded()
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        try { wakeLock?.release() } catch (_: Exception) {}
+        try { wifiLock?.release() } catch (_: Exception) {}
+        super.onDestroy()
+    }
 }
 """
-open(f"{pkg_dir}/P2PSyncJobService.kt", "w", encoding="utf-8").write(job_code)
+open(f"{pkg_dir}/P2PReceiverService.kt", "w", encoding="utf-8").write(service_kt)
 
-recv_code = """package io.github.alsawagh8.p2p_messenger
+recv_kt = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.*
 
 class AppReadyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        P2PSyncJobService.schedule(context)
-        P2PSyncJobService.ensureEngine(context)
+        P2PReceiverService.start(context)
     }
 }
 """
-open(f"{pkg_dir}/AppReadyReceiver.kt", "w", encoding="utf-8").write(recv_code)
+open(f"{pkg_dir}/AppReadyReceiver.kt", "w", encoding="utf-8").write(recv_kt)
 
-kt_code = """package io.github.alsawagh8.p2p_messenger
+main_kt = """package io.github.alsawagh8.p2p_messenger
 
-import android.app.NotificationManager
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.media.Ringtone
+import android.media.RingtoneManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
     private var initialLink: String? = null
-    private var channel: MethodChannel? = null
+    private var linkChannel: MethodChannel? = null
+    private var ringtone: Ringtone? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        try {
-            stopService(Intent().setComponent(ComponentName(packageName, "$packageName.P2PKeepAliveService")))
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(9001)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.deleteNotificationChannel("p2p_silent_channel")
-            }
-        } catch (_: Exception) {}
+        P2PReceiverService.start(this)
 
-        P2PSyncJobService.schedule(this)
-        P2PSyncJobService.startNativeWakeWatcher(applicationContext)
         initialLink = intent?.dataString
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
-        channel?.setMethodCallHandler { call, result ->
+        linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
+        linkChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialLink" -> { result.success(initialLink); initialLink = null }
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/native")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startRingtone" -> {
+                        try {
+                            ringtone?.stop()
+                            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                            ringtone = RingtoneManager.getRingtone(applicationContext, uri)
+                            ringtone?.play()
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "stopRingtone" -> {
+                        try { ringtone?.stop() } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.dataString?.let { channel?.invokeMethod("onLink", it) }
+        intent.dataString?.let { linkChannel?.invokeMethod("onLink", it) }
     }
 }
 """
-open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(kt_code)
+open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(main_kt)
 
-pg_path = "android/app/proguard-rules.pro"
-pg_rules = """-keep class com.google.mlkit.** { *; }
+open("android/app/proguard-rules.pro", "w", encoding="utf-8").write("""-keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.** { *; }
 -dontwarn com.google.mlkit.**
-"""
-open(pg_path, "w", encoding="utf-8").write(pg_rules)
-gs2 = open(gp, "r", encoding="utf-8").read()
-if "proguardFiles" not in gs2:
-    gs2 = gs2.replace(
-        'signingConfig = signingConfigs.getByName("release")',
-        'signingConfig = signingConfigs.getByName("release")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
-    )
-    open(gp, "w", encoding="utf-8").write(gs2)
+""")
 
 def _save_png(path, w, h, pixels):
     raw = bytearray()

@@ -1,86 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-String deriveCallTopic(String nodeId) {
-  final bytes = utf8.encode('p2p_direct_call_v2:$nodeId');
-  int h1 = 0x811c9dc5;
-  int h2 = 0x1b873593;
-  for (final b in bytes) {
-    h1 ^= b;
-    h1 = (h1 * 0x01000193) & 0xffffffff;
-    h2 ^= (b + 17);
-    h2 = (h2 * 0x85ebca6b) & 0xffffffff;
-  }
-  return 'p2pc_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
-}
-
-class InstantCallSignaler {
-  InstantCallSignaler._();
-  static final InstantCallSignaler instance = InstantCallSignaler._();
-
-  bool _running = false;
-  String _myNodeId = '';
-  void Function(Map<String, dynamic> packet)? onSignalPacket;
-
-  void start(String myNodeId, void Function(Map<String, dynamic> packet) onPacket) {
-    _myNodeId = myNodeId;
-    onSignalPacket = onPacket;
-    if (_running || myNodeId.isEmpty) return;
-    _running = true;
-    unawaited(_listenLoop());
-  }
-
-  Future<void> _listenLoop() async {
-    final topic = deriveCallTopic(_myNodeId);
-    while (_running) {
-      HttpClient? client;
-      try {
-        client = HttpClient()..idleTimeout = const Duration(minutes: 5);
-        final req = await client.getUrl(Uri.https('ntfy.sh', '$topic/json'));
-        final resp = await req.close();
-        await for (final line
-            in resp.transform(utf8.decoder).transform(const LineSplitter())) {
-          if (line.trim().isEmpty) continue;
-          try {
-            final obj = jsonDecode(line) as Map<String, dynamic>;
-            if (obj['event'] == 'message') {
-              final rawMsg = (obj['message'] ?? '').toString();
-              if (rawMsg.startsWith('{')) {
-                final pkt = jsonDecode(rawMsg) as Map<String, dynamic>;
-                onSignalPacket?.call(pkt);
-              }
-            }
-          } catch (_) {}
-        }
-      } catch (_) {
-        await Future.delayed(const Duration(seconds: 3));
-      } finally {
-        try {
-          client?.close(force: true);
-        } catch (_) {}
-      }
-    }
-  }
-
-  Future<void> sendFastSignal(String targetNodeId, Map<String, dynamic> envelope) async {
-    try {
-      final topic = deriveCallTopic(targetNodeId);
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
-      final req = await client.postUrl(Uri.https('ntfy.sh', topic));
-      req.headers.set('Title', 'c');
-      req.headers.set('Priority', 'urgent');
-      req.write(jsonEncode(envelope));
-      final resp = await req.close();
-      await resp.drain();
-      client.close();
-    } catch (_) {}
-  }
-}
+const MethodChannel _nativeCallChannel = MethodChannel('p2p_direct/native');
 
 class FastCallBus {
   FastCallBus._();
@@ -103,7 +28,7 @@ class FastCallBus {
   void dispatch(String peerId, String kind, Map<String, dynamic> data) {
     if (_listener != null) {
       _listener!(peerId, kind, data);
-    } else if (kind == 'CALL_ICE' || kind == 'CALL_ANSWER') {
+    } else if (kind == 'CALL_ICE' || kind == 'CALL_ANSWER' || kind == 'CALL_END') {
       _queue.add({'peerId': peerId, 'kind': kind, 'data': data});
     }
   }
@@ -149,27 +74,33 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   bool _speakerOn = true;
   int _seconds = 0;
   Timer? _callTimer;
-  Timer? _ringTimer;
+  Timer? _ringbackTimer;
 
   @override
   void initState() {
     super.initState();
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
-    _startRingFeedback();
+    if (widget.isIncoming) {
+      _nativeCallChannel.invokeMethod('startRingtone').catchError((_) {});
+    } else {
+      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) {
+        if (!mounted || _connected) {
+          _ringbackTimer?.cancel();
+          return;
+        }
+        SystemSound.play(SystemSoundType.click);
+        HapticFeedback.selectionClick();
+      });
+    }
     _bootCall();
   }
 
-  void _startRingFeedback() {
-    _ringTimer?.cancel();
-    _ringTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) {
-      if (!mounted || _connected) {
-        _ringTimer?.cancel();
-        return;
-      }
-      SystemSound.play(SystemSoundType.alert);
-      HapticFeedback.heavyImpact();
-    });
+  Future<void> _stopRingAudio() async {
+    _ringbackTimer?.cancel();
+    try {
+      await _nativeCallChannel.invokeMethod('stopRingtone');
+    } catch (_) {}
   }
 
   Future<void> _flushCandidates() async {
@@ -227,7 +158,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   void _markConnected() {
     if (_connected) return;
-    _ringTimer?.cancel();
+    unawaited(_stopRingAudio());
     setState(() {
       _connected = true;
       _ringingIncoming = false;
@@ -334,7 +265,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   }
 
   Future<void> _acceptCall() async {
-    _ringTimer?.cancel();
+    await _stopRingAudio();
     setState(() => _ringingIncoming = false);
     await _startWebRtc(isCaller: false);
   }
@@ -344,7 +275,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
       unawaited(widget.onSendSignal('CALL_END', {}));
     }
     FastCallBus.instance.listener = null;
-    _ringTimer?.cancel();
+    await _stopRingAudio();
     _callTimer?.cancel();
     try {
       for (final t in _localStream?.getTracks() ?? <MediaStreamTrack>[]) {
@@ -359,7 +290,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   @override
   void dispose() {
     FastCallBus.instance.listener = null;
-    _ringTimer?.cancel();
+    _stopRingAudio();
     _callTimer?.cancel();
     _localRenderer.dispose();
     _remoteRenderer.dispose();
