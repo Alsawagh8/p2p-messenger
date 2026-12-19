@@ -262,6 +262,202 @@ class ChatMessage {
       );
 }
 
+@pragma('vm:entry-point')
+Future<void> p2pBackgroundServiceMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  final sec = prefs.getString('sec_key') ?? '';
+  final nid = prefs.getString('node_id') ?? '';
+  if (sec.isEmpty || nid.isEmpty) return;
+
+  final bridge = RustCryptoBridge();
+  final docs = await getApplicationDocumentsDirectory();
+  final inboxDir = Directory('${docs.path}/iroh_inbox');
+  await inboxDir.create(recursive: true);
+
+  final notifs = FlutterLocalNotificationsPlugin();
+  const initSettings = InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'));
+  await notifs.initialize(initSettings);
+
+  final isAr = Platform.localeName.startsWith('ar');
+
+  // Start Rust Iroh 1.7.0 global internet node inside background isolate
+  try {
+    final path = inboxDir.path;
+    await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
+  } catch (_) {}
+
+  Future<void> handleBgEnvelope(String raw, String senderIp) async {
+    try {
+      final env = jsonDecode(raw) as Map<String, dynamic>;
+      final kind = (env['kind'] ?? 'MSG').toString();
+      final fromId = (env['fromNodeId'] ?? '').toString();
+      final fromName = (env['fromName'] ?? fromId).toString();
+      final fromPub = (env['fromPublicKey'] ?? '').toString();
+      final fromIroh = (env['fromIrohId'] ?? '').toString();
+      final packetJson = (env['packet'] ?? '').toString();
+      if (fromId.isEmpty || fromPub.isEmpty) return;
+
+      final decMap = jsonDecode(bridge.decryptText(sec, fromPub, packetJson))
+          as Map<String, dynamic>;
+      if (decMap.containsKey('error')) return;
+
+      await prefs.reload();
+      final contactsRaw = prefs.getString('contacts_json') ?? '[]';
+      final contactsMap = <String, PeerContact>{};
+      for (final item in (jsonDecode(contactsRaw) as List)) {
+        final c = PeerContact.fromJson(item as Map<String, dynamic>);
+        contactsMap[c.nodeId] = c;
+      }
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      if (!contactsMap.containsKey(fromId)) {
+        contactsMap[fromId] = PeerContact(
+          nodeId: fromId,
+          name: fromName,
+          publicKeyB64: fromPub,
+          irohId: fromIroh,
+          lastIp: senderIp,
+          port: 45889,
+          lastSeenMs: now,
+        );
+      } else {
+        if (senderIp.isNotEmpty) contactsMap[fromId]!.lastIp = senderIp;
+        if (fromIroh.isNotEmpty) contactsMap[fromId]!.irohId = fromIroh;
+        contactsMap[fromId]!.lastSeenMs = now;
+        if (fromName.isNotEmpty) contactsMap[fromId]!.name = fromName;
+      }
+
+      final fromStatus = (env['fromStatus'] ?? '').toString();
+      final fromAvatarB64 = env['fromAvatarB64'] as String?;
+      if (fromStatus.isNotEmpty) contactsMap[fromId]!.status = fromStatus;
+      if (fromAvatarB64 != null && fromAvatarB64.isNotEmpty) {
+        final oldPath = contactsMap[fromId]!.avatarPath;
+        if (oldPath.isNotEmpty && File(oldPath).existsSync()) {
+          try { await File(oldPath).delete(); } catch (_) {}
+        }
+        final avFile = File('${docs.path}/avatar_${fromId}_$now.jpg');
+        await avFile.writeAsBytes(base64Decode(fromAvatarB64));
+        contactsMap[fromId]!.avatarPath = avFile.path;
+      }
+
+      await prefs.setString('contacts_json',
+          jsonEncode(contactsMap.values.map((e) => e.toJson()).toList()));
+
+      if (kind == 'HELLO' || kind == 'PROFILE') return;
+
+      final msgId = (env['msgId'] ?? '$now').toString();
+      final plainText = (decMap['text'] ?? '').toString();
+      final fileName = env['fileName'] as String?;
+      final fileB64 = env['fileB64'] as String?;
+
+      String? savedFilePath;
+      if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
+        final f = File('${docs.path}/recv_${now}_$fileName');
+        await f.writeAsBytes(base64Decode(fileB64));
+        savedFilePath = f.path;
+      }
+
+      final msgsRaw = prefs.getString('messages_json') ?? '[]';
+      final msgs = (jsonDecode(msgsRaw) as List)
+          .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>))
+          .toList();
+
+      if (!msgs.any((m) => m.id == msgId)) {
+        msgs.add(ChatMessage(
+          id: msgId,
+          peerNodeId: fromId,
+          isMe: false,
+          text: plainText,
+          fileName: fileName,
+          filePath: savedFilePath,
+          timestampMs: now,
+          delivered: true,
+        ));
+        await prefs.setString(
+            'messages_json', jsonEncode(msgs.map((e) => e.toJson()).toList()));
+
+        final activePeer = prefs.getString('active_chat_peer') ?? '';
+        if (activePeer != fromId) {
+          String notifBody = plainText;
+          if (fileName != null) {
+            final lower = fileName.toLowerCase();
+            if (lower.endsWith('.mp4') ||
+                lower.endsWith('.mov') ||
+                lower.endsWith('.mkv') ||
+                lower.endsWith('.webm')) {
+              notifBody = isAr ? '🎬 مقطع فيديو' : '🎬 Video';
+            } else if (lower.endsWith('.jpg') ||
+                lower.endsWith('.jpeg') ||
+                lower.endsWith('.png') ||
+                lower.endsWith('.webp')) {
+              notifBody = isAr ? '📷 صورة' : '📷 Photo';
+            } else if (lower.endsWith('.m4a') ||
+                lower.endsWith('.aac') ||
+                lower.endsWith('.mp3') ||
+                lower.endsWith('.ogg')) {
+              notifBody = isAr ? '🎤 رسالة صوتية' : '🎤 Voice message';
+            } else {
+              notifBody = '📄 $fileName';
+            }
+          }
+          await notifs.show(
+            fromId.hashCode & 0x7fffffff,
+            contactsMap[fromId]?.name ?? fromName,
+            notifBody,
+            const NotificationDetails(
+              android: AndroidNotificationDetails(
+                'p2p_messages_v2',
+                'Direct P2P Messages',
+                channelDescription: 'Incoming P2P chat messages',
+                importance: Importance.max,
+                priority: Priority.max,
+                playSound: true,
+                enableVibration: true,
+                category: AndroidNotificationCategory.message,
+                visibility: NotificationVisibility.public,
+              ),
+            ),
+          );
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Bind TCP listener inside background service 24/7
+  try {
+    final server =
+        await ServerSocket.bind(InternetAddress.anyIPv4, 45889, shared: true);
+    server.listen((client) {
+      final chunks = <int>[];
+      client.listen(
+        (data) => chunks.addAll(data),
+        onDone: () async {
+          await handleBgEnvelope(utf8.decode(chunks, allowMalformed: true),
+              client.remoteAddress.address);
+          client.destroy();
+        },
+        onError: (_) => client.destroy(),
+      );
+    });
+  } catch (_) {}
+
+  // Poll Iroh inbox continuously 24/7 in background
+  Timer.periodic(const Duration(milliseconds: 800), (_) async {
+    if (!inboxDir.existsSync()) return;
+    for (final f in inboxDir.listSync().whereType<File>()) {
+      try {
+        final raw = await f.readAsString();
+        await f.delete();
+        await handleBgEnvelope(raw, '');
+      } catch (_) {
+        try { await f.delete(); } catch (_) {}
+      }
+    }
+  });
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const P2PMessengerApp());
@@ -386,6 +582,43 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _reloadFromPrefsIfNeeded() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
+    bool changed = false;
+    final contactsRaw = prefs.getString('contacts_json');
+    if (contactsRaw != null && contactsRaw.isNotEmpty) {
+      for (final item in (jsonDecode(contactsRaw) as List)) {
+        final c = PeerContact.fromJson(item as Map<String, dynamic>);
+        final existing = _contacts[c.nodeId];
+        if (existing == null) {
+          _contacts[c.nodeId] = c;
+          changed = true;
+        } else {
+          if (c.lastSeenMs > existing.lastSeenMs) {
+            existing.lastSeenMs = c.lastSeenMs;
+            changed = true;
+          }
+          if (c.lastIp.isNotEmpty && c.lastIp != existing.lastIp) {
+            existing.lastIp = c.lastIp;
+            changed = true;
+          }
+          if (c.irohId.isNotEmpty && c.irohId != existing.irohId) {
+            existing.irohId = c.irohId;
+            changed = true;
+          }
+          if (c.avatarPath.isNotEmpty && c.avatarPath != existing.avatarPath) {
+            existing.avatarPath = c.avatarPath;
+            changed = true;
+          }
+          if (c.name.isNotEmpty && c.name != existing.name) {
+            existing.name = c.name;
+            changed = true;
+          }
+          if (c.status.isNotEmpty && c.status != existing.status) {
+            existing.status = c.status;
+            changed = true;
+          }
+        }
+      }
+    }
     final msgsRaw = prefs.getString('messages_json');
     if (msgsRaw != null && msgsRaw.isNotEmpty) {
       final list = (jsonDecode(msgsRaw) as List)
@@ -394,10 +627,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       for (final m in list) {
         if (!_messages.any((x) => x.id == m.id)) {
           _messages.add(m);
+          changed = true;
         }
       }
-      if (mounted) setState(() {});
     }
+    if (changed && mounted) setState(() {});
   }
 
   Future<void> _initDeepLinks() async {
@@ -589,7 +823,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    _flushTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+      _reloadFromPrefsIfNeeded();
       _flushPendingMessages();
     });
   }
@@ -1273,6 +1508,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             ),
             onTap: () {
               _activeChatPeerId = peer.nodeId;
+              SharedPreferences.getInstance().then((p) => p.setString('active_chat_peer', peer.nodeId));
               _notifications.cancel(_peerNotifId(peer.nodeId));
               Navigator.push(
                 context,
@@ -1288,6 +1524,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 ),
               ).then((_) {
                 _activeChatPeerId = null;
+                SharedPreferences.getInstance().then((p) => p.remove('active_chat_peer'));
                 if (mounted) setState(() {});
               });
             },

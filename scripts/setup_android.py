@@ -66,10 +66,14 @@ import android.app.*
 import android.content.*
 import android.net.wifi.WifiManager
 import android.os.*
+import io.flutter.FlutterInjector
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.dart.DartExecutor
 
 class P2PKeepAliveService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var bgEngine: FlutterEngine? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,7 +81,7 @@ class P2PKeepAliveService : Service() {
             val ch = NotificationChannel(
                 "p2p_silent_channel",
                 "Background Connection",
-                NotificationManager.IMPORTANCE_NONE
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
                 setShowBadge(false)
                 enableLights(false)
@@ -105,16 +109,6 @@ class P2PKeepAliveService : Service() {
             .build()
 
         startForeground(9001, notif)
-        Handler(Looper.getMainLooper()).postDelayed({
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    stopForeground(true)
-                }
-            } catch (_: Exception) {}
-        }, 350)
 
         try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -125,12 +119,32 @@ class P2PKeepAliveService : Service() {
                 acquire()
             }
         } catch (_: Exception) {}
+
+        try {
+            val loader = FlutterInjector.instance().flutterLoader()
+            if (!loader.initialized()) {
+                loader.startInitialization(applicationContext)
+            }
+            loader.ensureInitializationComplete(applicationContext, null)
+            bgEngine = FlutterEngine(applicationContext).apply {
+                dartExecutor.executeDartEntrypoint(
+                    DartExecutor.DartEntrypoint(
+                        loader.findAppBundlePath(),
+                        "p2pBackgroundServiceMain"
+                    )
+                )
+            }
+        } catch (_: Exception) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
     override fun onDestroy() {
-        try { wifiLock?.release(); multicastLock?.release() } catch (_: Exception) {}
+        try {
+            bgEngine?.destroy()
+            wifiLock?.release()
+            multicastLock?.release()
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 
