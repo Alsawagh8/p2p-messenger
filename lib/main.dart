@@ -890,7 +890,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           try {
             final plain = _crypto.decryptText(_mySecretKey, peer.publicKeyB64, rawPkt);
             final decMap = jsonDecode(plain) as Map<String, dynamic>;
-            _handleCallSignal(k, fId, fName, decMap);
+            if (k == 'HELLO') {
+              peer.lastSeenMs = DateTime.now().millisecondsSinceEpoch;
+              if (mounted) setState(() {});
+            } else {
+              _handleCallSignal(k, fId, fName, decMap);
+            }
           } catch (_) {}
         }
       });
@@ -1739,6 +1744,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return InkWell(
           onTap: () {
             _activeChatPeerId = peer.nodeId;
+            unawaited(_sendCallSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
             SharedPreferences.getInstance()
                 .then((p) => p.setString('active_chat_peer', peer.nodeId));
             _notifications.cancel(_peerNotifId(peer.nodeId));
