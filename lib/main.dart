@@ -292,7 +292,7 @@ Future<void> _sendAnonymousWakePing(String targetNodeId) async {
   try {
     final topic = _deriveWakeTopic(targetNodeId);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
-    final req = await client.postUrl(Uri.parse('https://ntfy.sh'));
+    final req = await client.postUrl(Uri.https('ntfy.sh', topic));
     req.headers.set('Title', 'w');
     req.headers.set('Priority', 'high');
     req.write('wake');
@@ -310,7 +310,7 @@ void _startBackgroundWakeListener(
       HttpClient? client;
       try {
         client = HttpClient()..idleTimeout = const Duration(minutes: 5);
-        final req = await client.getUrl(Uri.parse('https://ntfy.sh'));
+        final req = await client.getUrl(Uri.https('ntfy.sh', '$topic/json'));
         final resp = await req.close();
         await for (final line in resp.transform(utf8.decoder).transform(const LineSplitter())) {
           if (line.trim().isEmpty) continue;
