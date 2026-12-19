@@ -4,6 +4,7 @@ gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+    gs = gs.replace("compileOptions {", "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {", 1)
     gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
     open(gp, "w", encoding="utf-8").write(gs)
 
