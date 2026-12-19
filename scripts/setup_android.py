@@ -163,7 +163,7 @@ class P2PSyncJobService : JobService() {
                         val reader = java.io.BufferedReader(java.io.InputStreamReader(conn.inputStream))
                         var line: String?
                         while (reader.readLine().also { line = it } != null) {
-                            if (line!!.contains("\"event\":\"message\"")) {
+                            if (org.json.JSONObject(line!!).optString("event") == "message") {
                                 ensureEngine(appCtx)
                             }
                         }
