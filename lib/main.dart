@@ -2434,7 +2434,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
           const SizedBox(width: 8),
           IconButton(
-            icon: const Icon(Icons.call_rounded, color: Color(0xFF16A34A)),
+            icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
             tooltip: ar ? 'مكالمة صوتية' : 'Voice Call',
             onPressed: widget.onVoiceCall,
           ),

@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 28")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.3.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 29")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "1.3.2"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -119,9 +119,9 @@ class P2PReceiverService : Service() {
             try {
                 val intent = Intent(context, P2PReceiverService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
+                    context.startService(intent)
                 } else {
-                    context.startForegroundService(intent)
+                    context.startService(intent)
                 }
             } catch (_: Exception) {}
         }
@@ -139,7 +139,7 @@ class P2PReceiverService : Service() {
             .setSilent(true)
             .setOngoing(true)
             .build()
-        startForeground(7701, notif)
+        try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(7701) } catch (_: Exception) {}
 
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -256,6 +256,14 @@ class MainActivity: FlutterActivity() {
                             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                             ringtone = RingtoneManager.getRingtone(applicationContext, uri)
                             ringtone?.play()
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "playDialTone" -> {
+                        try {
+                            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 55)
+                            tg.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE, 900)
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ try { tg.release() } catch (_: Exception) {} }, 1100)
                         } catch (_: Exception) {}
                         result.success(true)
                     }

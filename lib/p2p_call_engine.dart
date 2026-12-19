@@ -97,8 +97,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
         _ringbackTimer?.cancel();
         return;
       }
-      _nativeCallChannel.invokeMethod('startRingtone').catchError((_) {});
-      Future.delayed(const Duration(milliseconds: 450), () => _nativeCallChannel.invokeMethod('stopRingtone').catchError((_) {}));
+      _nativeCallChannel.invokeMethod('playDialTone').catchError((_) {});
     });
   }
 
@@ -280,7 +279,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
 
   Future<void> _acceptCall() async {
     await _stopRingAudio();
-    setState(() => _ringingIncoming = false);
+    _markConnected();
     await _startWebRtc(isCaller: false);
   }
 
