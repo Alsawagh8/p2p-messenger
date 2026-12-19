@@ -443,7 +443,6 @@ Future<void> p2pBackgroundServiceMain() async {
         });
         await prefs.setString('pending_call_signals', jsonEncode(list));
         if (kind == 'CALL_OFFER') {
-      _notifications.cancel(998877);
           final isVid = decMap['video'] == true;
           await notifs.show(
             998877,
@@ -1615,6 +1614,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
+      _notifications.cancel(998877);
       final isVideo = (data['video'] == true || data['video'].toString() == 'true');
       final sdp = (data['sdp'] ?? '').toString();
       Navigator.of(context, rootNavigator: true).push(
