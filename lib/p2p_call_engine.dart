@@ -35,6 +35,8 @@ class FastP2PCallScreen extends StatefulWidget {
 class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
   final AudioRecorder _recorder = AudioRecorder();
   final AudioPlayer _player = AudioPlayer();
+  final AudioPlayer _player2 = AudioPlayer();
+  bool _usePlayer2 = false;
   CameraController? _camCtrl;
   List<CameraDescription> _cameras = [];
   int _camIdx = 0;
@@ -93,7 +95,12 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
         if (b64.isNotEmpty && !_disposed) {
           final f = File('$_tempDir/in_call_${DateTime.now().microsecondsSinceEpoch}.wav');
           await f.writeAsBytes(base64Decode(b64));
-          if (!_disposed) await _player.play(DeviceFileSource(f.path));
+          if (!_disposed) {
+            final activeP = _usePlayer2 ? _player2 : _player;
+            _usePlayer2 = !_usePlayer2;
+            await activeP.setVolume(1.0);
+            await activeP.play(DeviceFileSource(f.path));
+          }
         }
       } else if (kind == 'CALL_VIDEO') {
         final b64 = (data['b64'] ?? '').toString();
@@ -177,7 +184,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     Future.delayed(const Duration(milliseconds: 700), () {
       try { _camCtrl?.dispose(); } catch (_) {}
       try { _recorder.dispose(); } catch (_) {}
-      try { _player.dispose(); } catch (_) {}
+      try { _player.dispose(); _player2.dispose(); } catch (_) {}
     });
     super.dispose();
   }
