@@ -3,13 +3,13 @@ import os, zlib, struct, math
 
 root_gp = "android/build.gradle.kts"
 rgs = open(root_gp, "r", encoding="utf-8").read()
-if "compileSdkVersion(35)" not in rgs:
+if "compileSdkVersion(36)" not in rgs:
     sub_block = """subprojects {
     if (project.name != "app") {
         afterEvaluate {
             if (project.hasProperty("android")) {
                 extensions.configure<com.android.build.gradle.BaseExtension>("android") {
-                    compileSdkVersion(35)
+                    compileSdkVersion(36)
                 }
             }
         }
