@@ -44,7 +44,9 @@ jobs:
           workspaces: rust_core
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Generate Android Project & Permissions
         run: |
