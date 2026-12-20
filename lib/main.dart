@@ -773,9 +773,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               !m.text.startsWith('v=0'))
           .toList();
       for (final m in list) {
-        if (!_messages.any((x) => x.id == m.id)) {
+        final idx = _messages.indexWhere((x) => x.id == m.id);
+        if (idx < 0) {
           _messages.add(m);
           changed = true;
+        } else {
+          if (m.reaction != _messages[idx].reaction && m.reaction != null) {
+            _messages[idx].reaction = m.reaction;
+            changed = true;
+          }
+          if (m.delivered && !_messages[idx].delivered) {
+            _messages[idx].delivered = true;
+            changed = true;
+          }
         }
       }
     }

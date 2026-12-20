@@ -55,7 +55,7 @@ jobs:
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts || true
           sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "28.2.13676358"/' android/app/build.gradle.kts || true
-          sed -i 's/android:label="p2p_messenger"/android:label="P2P Direct"/g' android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="p2p_messenger"/android:label="Direct"/g' android/app/src/main/AndroidManifest.xml
           python3 scripts/setup_android.py
 
       - name: Configure Official Release Signing
@@ -100,10 +100,10 @@ jobs:
           flutter analyze --no-fatal-infos
           flutter build apk --release
           APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/P2P-Direct-v${APP_VER}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: P2P-Direct-APK
-          path: build/app/outputs/flutter-apk/P2P-Direct-v*.apk
+          name: Direct-APK
+          path: build/app/outputs/flutter-apk/Direct-v*.apk
