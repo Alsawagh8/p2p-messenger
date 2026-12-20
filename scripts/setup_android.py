@@ -305,15 +305,9 @@ class MainActivity: FlutterActivity() {
     private fun applyAudioRoute(speaker: Boolean) {
         try {
             val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-            am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                val targetType = if (speaker) android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-                val dev = am.availableCommunicationDevices.firstOrNull { it.type == targetType }
-                if (dev != null) am.setCommunicationDevice(dev)
-            } else {
-                @Suppress("DEPRECATION")
-                am.isSpeakerphoneOn = speaker
-            }
+            am.mode = android.media.AudioManager.MODE_NORMAL
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = speaker
         } catch (_: Exception) {}
     }
 
@@ -321,12 +315,12 @@ class MainActivity: FlutterActivity() {
         stopNativeAudio()
         try {
             applyAudioRoute(speaker)
-            val rate = 8000
-            val minRec = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
-            val minPlay = android.media.AudioTrack.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
+            val rate = 16000
+            val minRec = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(6400)
+            val minPlay = android.media.AudioTrack.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(6400)
             audioRecord = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, minRec * 2)
             audioTrack = android.media.AudioTrack(
-                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+                android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
                 android.media.AudioFormat.Builder().setSampleRate(rate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build(),
                 minPlay * 2, android.media.AudioTrack.MODE_STREAM, android.media.AudioManager.AUDIO_SESSION_ID_GENERATE
             )
@@ -336,7 +330,7 @@ class MainActivity: FlutterActivity() {
             voiceRunning = true
             val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "p2p_direct/native")
             Thread {
-                val buf = ByteArray(3200)
+                val buf = ByteArray(6400)
                 while (voiceRunning) {
                     var offset = 0
                     while (offset < buf.size && voiceRunning) {
@@ -433,7 +427,6 @@ for old_v26 in ["android/app/src/main/res/mipmap-anydpi-v26", "android/app/src/m
     if os.path.exists(old_v26):
         shutil.rmtree(old_v26, ignore_errors=True)
 
-orig_512 = _render_app_icon(512)
-for folder in ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]:
+for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
     os.makedirs(f"android/app/src/main/res/{folder}", exist_ok=True)
-    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", 512, 512, orig_512)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", sz, sz, _render_app_icon(sz))

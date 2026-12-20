@@ -139,8 +139,20 @@ pub extern "C" fn p2p_start_iroh_node(
                     let dir = inbox_arc.clone();
                     tokio::spawn(async move {
                         if let Ok(conn) = incoming.await {
-                            if conn.alpn() == b"p2p-media/1" { while let Ok(mut recv) = conn.accept_uni().await { if let Ok(bytes) = recv.read_to_end(1024 * 1024).await { if let Ok(txt) = String::from_utf8(bytes) { if let Ok(mut q) = media_q().lock() { if q.len() > 50 { q.pop_front(); } q.push_back(txt); } } } } return; }
-                        if let Ok(mut recv) = conn.accept_uni().await {
+                        if conn.alpn() == b"p2p-media/1" {
+                            while let Ok(mut recv) = conn.accept_uni().await {
+                                if let Ok(bytes) = recv.read_to_end(1024 * 1024).await {
+                                    if let Ok(txt) = String::from_utf8(bytes) {
+                                        if let Ok(mut q) = media_q().lock() {
+                                            if q.len() > 50 { q.pop_front(); }
+                                            q.push_back(txt);
+                                        }
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                            if let Ok(mut recv) = conn.accept_uni().await {
                                 // Allow up to 64 MB per P2P transfer
                                 if let Ok(bytes) = recv.read_to_end(512 * 1024 * 1024).await {
                                     if !bytes.is_empty() {
