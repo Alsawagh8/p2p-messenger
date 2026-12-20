@@ -496,7 +496,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       try {
         final items = jsonDecode(callListRaw) as List;
         for (final item in items) {
-          final sig = item as Map<String, dynamic>;
 
         }
       } catch (_) {}
