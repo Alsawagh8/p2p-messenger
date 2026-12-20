@@ -1492,8 +1492,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   isArabic: ar,
                   messages: _messages,
                   onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
-                  onVoiceCall: () => _startWebRtcCall(peer, isVideo: false),
-                  onVideoCall: () => _startWebRtcCall(peer, isVideo: true),
+                  onVoiceCall: () => _startWebRtcCall(peer, false),
+                  onVideoCall: () => _startWebRtcCall(peer, true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
                       _sendMessageToPeer(targetPeer, '',
                           fileName: fName, filePath: fPath),
