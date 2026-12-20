@@ -138,6 +138,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.listener = (peerId, kind, data) async {
       if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
       if (kind == 'CALL_ANSWER') {
+        if (_connected) return;
         final sdp = (data['sdp'] ?? '').toString();
         if (sdp.isNotEmpty) {
           await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
@@ -179,16 +180,20 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   Future<void> _attachLocalMedia({required bool enableVideo}) async {
+    final micStatus = await Permission.microphone.request();
+    if (!micStatus.isGranted) return;
+    if (enableVideo) {
+      await Permission.camera.request();
+    }
     _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
+      'audio': true,
       'video': enableVideo
           ? {'facingMode': 'user', 'width': 640, 'height': 480}
           : false,
     });
+    for (final t in _localStream!.getAudioTracks()) {
+      t.enabled = true;
+    }
     _localRenderer.srcObject = _localStream;
     for (final track in _localStream!.getTracks()) {
       await _pc!.addTrack(track, _localStream!);
@@ -210,10 +215,18 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       _pendingCandidates.clear();
       final answer = await _pc!.createAnswer();
       await _pc!.setLocalDescription(answer);
-      await widget.onSendSignal('CALL_ANSWER', {
+      final ansPayload = {
         'video': widget.isVideo,
         'sdp': answer.sdp ?? '',
-      });
+      };
+      await widget.onSendSignal('CALL_ANSWER', ansPayload);
+      for (int i = 1; i <= 3; i++) {
+        Future.delayed(Duration(milliseconds: 700 * i), () {
+          if (!_disposed && _connected) {
+            unawaited(widget.onSendSignal('CALL_ANSWER', ansPayload));
+          }
+        });
+      }
     }
     _markConnected();
   }

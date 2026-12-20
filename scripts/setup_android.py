@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 59")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.1.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 60")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.2.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -48,7 +48,7 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
     '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
     '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
@@ -77,7 +77,7 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
-        <service android:name=".KeepAliveService" android:foregroundServiceType="dataSync" android:exported="false" />
+        <service android:name=".KeepAliveService" android:foregroundServiceType="remoteMessaging" android:exported="false" />
 """
 s = s.replace("</activity>", services_xml, 1)
 open(p, "w", encoding="utf-8").write(s)
