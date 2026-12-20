@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 45")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.0.5"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 55")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.8.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -139,7 +139,7 @@ class P2PReceiverService : Service() {
             .setSilent(true)
             .setOngoing(true)
             .build()
-        startForeground(7701, notif)
+        // Single-owner mode: no persistent foreground notification
 
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -152,7 +152,7 @@ class P2PReceiverService : Service() {
             }
         } catch (_: Exception) {}
 
-        startBgFlutterIfNeeded()
+        // Single-owner mode: UI isolate owns Rust Iroh exclusively
     }
 
     private fun createStealthChannel() {
@@ -193,7 +193,7 @@ class P2PReceiverService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startBgFlutterIfNeeded()
+        // Single-owner mode: UI isolate owns Rust Iroh exclusively
         return START_STICKY
     }
 

@@ -1558,7 +1558,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      onPointerDown: null,
       child: Scaffold(
         appBar: AppBar(
           title: Row(
