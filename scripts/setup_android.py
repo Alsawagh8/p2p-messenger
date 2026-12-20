@@ -63,9 +63,10 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
 ])
+s = s.replace('android:name="${applicationName}"', 'android:name=".DirectApp"', 1)
 s = s.replace(
     "<application",
-    perms + '\n    <application android:name=".DirectApp" android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"',
+    perms + '\n    <application android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"',
     1,
 )
 s = s.replace("<activity ", '<activity android:showWhenLocked="true" android:turnScreenOn="true" ', 1)
