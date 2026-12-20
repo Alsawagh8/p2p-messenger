@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 56")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.8.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 57")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "2.9.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -237,7 +237,7 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        P2PReceiverService.start(this)
+        try { stopService(Intent(this, P2PReceiverService::class.java)) } catch (_: Exception) {}
 
         initialLink = intent?.dataString
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
@@ -328,7 +328,7 @@ class MainActivity: FlutterActivity() {
             audioTrack?.play()
             audioRecord?.startRecording()
             voiceRunning = true
-            val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "p2p_direct/native")
+            val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "p2p_direct/call_audio")
             Thread {
                 val buf = ByteArray(6400)
                 while (voiceRunning) {

@@ -2807,8 +2807,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   ),
                   // 3. Text input or Recording banner
                   Expanded(
-                    child: _isRecording
-                        ? Container(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Offstage(
+                          offstage: !_isRecording,
+                          child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                             decoration: BoxDecoration(
                               color: Colors.red.shade50,
@@ -2833,7 +2837,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               ],
                             ),
                           )
-                        : TextField(
+                        ),
+                        Opacity(
+                          opacity: _isRecording ? 0.0 : 1.0,
+                          child: TextField(
                             controller: _msgCtrl,
                             onTap: _jumpToLatest,
                             style: const TextStyle(color: Color(0xFF0F172A)),
@@ -2849,6 +2856,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   horizontal: 14, vertical: 10),
                             ),
                           ),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(width: 4),
                   // 4. Microphone button right next to Send button on the left side!

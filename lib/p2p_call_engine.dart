@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-const MethodChannel _nativeCallChannel = MethodChannel('p2p_direct/native');
+const MethodChannel _nativeCallChannel = MethodChannel('p2p_direct/call_audio');
 
 class FastCallBus {
   FastCallBus._();
