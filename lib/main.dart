@@ -417,6 +417,7 @@ Future<void> p2pBackgroundServiceMain() async {
 
       if (kind == 'HELLO' || kind == 'PROFILE') return;
       if (kind == 'REACT') {
+        await _reloadFromPrefsIfNeeded();
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         final emoji = (decMap['emoji'] ?? '').toString();
         final msgsRaw = prefs.getString('messages_json') ?? '[]';
@@ -1493,8 +1494,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final res = await FilePicker.platform.pickFiles(type: FileType.image);
     if (res == null || res.files.single.path == null) return;
     final src = File(res.files.single.path!);
-    final dir = await getTemporaryDirectory();
-    final dst = File('${dir.path}/staged_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg');
+    final dir = await getApplicationDocumentsDirectory();
+    final dst = File('${dir.path}/my_permanent_avatar.jpg');
+    if (dst.existsSync()) { await FileImage(dst).evict(); }
     final rawBytes = await src.readAsBytes();
     final compBytes = await _compressAvatarBytes(rawBytes);
     await dst.writeAsBytes(compBytes);
@@ -2795,19 +2797,19 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   ),
                   const SizedBox(width: 4),
                   // 4. Microphone button right next to Send button on the left side!
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: _isRecording
-                        ? Colors.red
-                        : const Color(0xFFDBEAFE),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: Icon(
-                        _isRecording ? Icons.stop_rounded : Icons.mic_rounded,
+                  GestureDetector(
+                    onLongPressStart: (_) { if (!_isRecording) _toggleVoiceRecord(); },
+                    onLongPressEnd: (_) { if (_isRecording) _toggleVoiceRecord(); },
+                    child: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: _isRecording
+                          ? Colors.red
+                          : const Color(0xFFDBEAFE),
+                      child: Icon(
+                        _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
                         color: _isRecording ? Colors.white : const Color(0xFF2563EB),
                         size: 22,
                       ),
-                      onPressed: _toggleVoiceRecord,
                     ),
                   ),
                   const SizedBox(width: 6),

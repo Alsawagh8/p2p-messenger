@@ -260,13 +260,89 @@ class MainActivity: FlutterActivity() {
                         } catch (_: Exception) {}
                         result.success(true)
                     }
+                    "playDialTone" -> {
+                        try {
+                            if (toneGen == null) toneGen = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 100)
+                            toneGen?.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE, 1100)
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
                     "stopRingtone" -> {
                         try { ringtone?.stop() } catch (_: Exception) {}
+                        try { toneGen?.stopTone() } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "startVoiceStream" -> {
+                        val speaker = call.argument<Boolean>("speaker") ?: true
+                        startNativeAudio(flutterEngine, speaker)
+                        result.success(true)
+                    }
+                    "setSpeaker" -> {
+                        val speaker = call.argument<Boolean>("speaker") ?: true
+                        try {
+                            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                            am.isSpeakerphoneOn = speaker
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    "pushVoiceChunk" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        if (bytes != null) {
+                            try { audioTrack?.write(bytes, 0, bytes.size) } catch (_: Exception) {}
+                        }
+                        result.success(true)
+                    }
+                    "stopVoiceStream" -> {
+                        stopNativeAudio()
                         result.success(true)
                     }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private var audioRecord: android.media.AudioRecord? = null
+    private var audioTrack: android.media.AudioTrack? = null
+    @Volatile private var voiceRunning = false
+
+    private fun startNativeAudio(engine: FlutterEngine, speaker: Boolean) {
+        stopNativeAudio()
+        try {
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+            am.isSpeakerphoneOn = speaker
+            val rate = 16000
+            val minRec = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
+            val minPlay = android.media.AudioTrack.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
+            audioRecord = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, minRec * 2)
+            audioTrack = android.media.AudioTrack(android.media.AudioManager.STREAM_VOICE_CALL, rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, minPlay * 2, android.media.AudioTrack.MODE_STREAM)
+            audioTrack?.play()
+            audioRecord?.startRecording()
+            voiceRunning = true
+            val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "p2p_direct/native")
+            Thread {
+                val buf = ByteArray(3200)
+                while (voiceRunning) {
+                    val n = audioRecord?.read(buf, 0, buf.size) ?: -1
+                    if (n > 0) {
+                        val copy = buf.copyOf(n)
+                        runOnUiThread { if (voiceRunning) ch.invokeMethod("onMicChunk", copy) }
+                    }
+                }
+            }.start()
+        } catch (_: Exception) {}
+    }
+
+    private fun stopNativeAudio() {
+        voiceRunning = false
+        try { audioRecord?.stop(); audioRecord?.release() } catch (_: Exception) {}
+        try { audioTrack?.stop(); audioTrack?.release() } catch (_: Exception) {}
+        audioRecord = null
+        audioTrack = null
+        try {
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.mode = android.media.AudioManager.MODE_NORMAL
+        } catch (_: Exception) {}
     }
 
     override fun onNewIntent(intent: Intent) {
