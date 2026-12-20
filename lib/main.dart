@@ -417,7 +417,6 @@ Future<void> p2pBackgroundServiceMain() async {
 
       if (kind == 'HELLO' || kind == 'PROFILE') return;
       if (kind == 'REACT') {
-        await _reloadFromPrefsIfNeeded();
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         final emoji = (decMap['emoji'] ?? '').toString();
         final msgsRaw = prefs.getString('messages_json') ?? '[]';
@@ -616,7 +615,7 @@ class P2PMessengerApp extends StatelessWidget {
     final isAr = Platform.localeName.startsWith('ar');
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'P2P Direct',
+      title: 'Direct',
       locale: isAr ? const Locale('ar') : const Locale('en'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
@@ -1100,6 +1099,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return;
       }
       if (kind == 'REACT') {
+        await _reloadFromPrefsIfNeeded();
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         final emoji = (decMap['emoji'] ?? '').toString();
         for (final m in _messages) {
