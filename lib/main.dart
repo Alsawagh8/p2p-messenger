@@ -490,16 +490,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
       }
     }
-    final callListRaw = prefs.getString('pending_call_signals');
-    if (callListRaw != null && callListRaw.isNotEmpty && callListRaw != '[]') {
-      await prefs.remove('pending_call_signals');
-      try {
-        final items = jsonDecode(callListRaw) as List;
-        for (final item in items) {
-
-        }
-      } catch (_) {}
-    }
     if (changed && mounted) setState(() {});
   }
 
