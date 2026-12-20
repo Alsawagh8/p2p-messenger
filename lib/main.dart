@@ -22,6 +22,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
 typedef _GenIdDart = ffi.Pointer<Utf8> Function();
@@ -1403,6 +1404,30 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      unawaited(() async {
+        try {
+          await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
+          await _notifications.show(
+            8800 + (peer.nodeId.hashCode.abs() % 500),
+            peer.name,
+            isVideo
+                ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
+                : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'p2p_incoming_calls_v2',
+                ar ? 'المكالمات الواردة' : 'Incoming Calls',
+                importance: Importance.max,
+                priority: Priority.max,
+                category: AndroidNotificationCategory.call,
+                fullScreenIntent: true,
+                visibility: NotificationVisibility.public,
+                autoCancel: true,
+              ),
+            ),
+          );
+        } catch (_) {}
+      }());
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => WebRtcCallScreen(
@@ -2171,8 +2196,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () async {
                   Navigator.pop(ctx);
+                  await WakelockPlus.enable();
                   final photo = await _picker.pickImage(
-                      source: ImageSource.camera, imageQuality: 82);
+                      source: ImageSource.camera, imageQuality: 85);
+                  await WakelockPlus.disable();
                   if (photo != null) {
                     await widget.onSend(_msgCtrl.text.trim(),
                         fileName: photo.name, filePath: photo.path);
@@ -2191,9 +2218,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () async {
                   Navigator.pop(ctx);
+                  await WakelockPlus.enable();
                   final vid = await _picker.pickVideo(
                       source: ImageSource.camera,
                       maxDuration: const Duration(seconds: 45));
+                  await WakelockPlus.disable();
                   if (vid != null) {
                     await widget.onSend(_msgCtrl.text.trim(),
                         fileName: vid.name, filePath: vid.path);
@@ -3273,6 +3302,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   @override
   void initState() {
     super.initState();
+    unawaited(WakelockPlus.enable());
     _ctrl = VideoPlayerController.file(File(widget.videoPath))
       ..initialize().then((_) {
         if (mounted) {
@@ -3287,6 +3317,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 
   @override
   void dispose() {
+    unawaited(WakelockPlus.disable());
     _ctrl.dispose();
     super.dispose();
   }

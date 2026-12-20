@@ -1,7 +1,7 @@
 name: p2p_messenger
 description: Serverless Peer-to-Peer End-to-End Encrypted Messenger (Flutter + Rust)
 publish_to: 'none'
-version: 3.4.0+62
+version: 3.5.0+63
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -25,6 +25,7 @@ dependencies:
   video_player: ^2.9.2
   image_picker: ^1.1.2
   gal: ^2.3.0
+  wakelock_plus: ^1.2.8
   camera: ^0.11.0+2
   pro_image_editor: ^11.0.0
 

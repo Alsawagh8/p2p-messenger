@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 class WebRtcCallBus {
   WebRtcCallBus._();
@@ -69,6 +70,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void initState() {
     super.initState();
     WebRtcCallBus.instance.isScreenOpen = true;
+    unawaited(WakelockPlus.enable());
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
     _startTones();
@@ -268,7 +270,15 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _localStream = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       'video': enableVideo
-          ? {'facingMode': 'user', 'width': 640, 'height': 480}
+          ? {
+              'facingMode': 'user',
+              'mandatory': {
+                'minWidth': '1280',
+                'minHeight': '720',
+                'minFrameRate': '24',
+                'maxFrameRate': '30',
+              },
+            }
           : false,
     });
     for (final t in _localStream!.getAudioTracks()) {
@@ -276,7 +286,18 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     }
     _localRenderer.srcObject = _localStream;
     for (final track in _localStream!.getTracks()) {
-      await _pc!.addTrack(track, _localStream!);
+      final sender = await _pc!.addTrack(track, _localStream!);
+      if (track.kind == 'video') {
+        try {
+          final params = sender.parameters;
+          if (params.encodings != null && params.encodings!.isNotEmpty) {
+            params.encodings![0].maxBitrate = 1500000;
+            params.encodings![0].minBitrate = 500000;
+            params.encodings![0].maxFramerate = 30;
+            await sender.setParameters(params);
+          }
+        } catch (_) {}
+      }
     }
     await Helper.setSpeakerphoneOn(_speakerOn);
     if (mounted) setState(() {});
@@ -345,6 +366,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _ringTimer?.cancel();
     _callTimer?.cancel();
     _tonePlayer.dispose();
+    unawaited(WakelockPlus.disable());
     _localStream?.getTracks().forEach((t) => t.stop());
     _localStream?.dispose();
     _pc?.close();

@@ -12,7 +12,7 @@ jobs:
     steps:
       - name: Free Runner Disk Space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          AVAIL=$(df -BG / | awk 'NR==2 {print $4}' | tr -d 'G'); if [ "$AVAIL" -lt 18 ]; then sudo rm -rf /usr/share/dotnet /opt/ghc || true; fi
           df -h
 
       - name: Checkout Repository
@@ -98,7 +98,7 @@ jobs:
       - name: Build Release APK
         run: |
           flutter analyze --no-fatal-infos
-          flutter build apk --release
+          flutter build apk --release --no-pub
           APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
 

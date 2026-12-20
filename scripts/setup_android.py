@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 62")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.4.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 63")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.5.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -54,6 +54,8 @@ perms = "\n    ".join([
     '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>',
     '<uses-feature android:name="android.hardware.microphone" android:required="false"/>',
     '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
+    '<uses-permission android:name="android.permission.TURN_SCREEN_ON"/>',
+    '<uses-permission android:name="android.permission.DISABLE_KEYGUARD"/>',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>',
@@ -207,6 +209,35 @@ class MainActivity: FlutterActivity() {
         linkChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialLink" -> { result.success(initialLink); initialLink = null }
+                "wakeScreenForCall" -> {
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                            setShowWhenLocked(true)
+                            setTurnScreenOn(true)
+                            val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                            km.requestDismissKeyguard(this, null)
+                        }
+                        window.addFlags(
+                            android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                            android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                            android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                            android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                        )
+                        val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+                        val wl = pm.newWakeLock(
+                            android.os.PowerManager.FULL_WAKE_LOCK or
+                            android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                            android.os.PowerManager.ON_AFTER_RELEASE,
+                            "Direct::IncomingCallWake"
+                        )
+                        wl.acquire(15000L)
+                        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        }
+                        if (launchIntent != null) startActivity(launchIntent)
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
                 "scanMedia" -> {
                     val path = call.argument<String>("path")
                     if (!path.isNullOrEmpty()) {
