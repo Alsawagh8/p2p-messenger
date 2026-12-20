@@ -303,35 +303,6 @@ Future<void> _sendAnonymousWakePing(String targetNodeId) async {
   } catch (_) {}
 }
 
-void _startBackgroundWakeListener(
-    String myNodeId, Future<void> Function() onWakeTriggered) {
-  final topic = _deriveWakeTopic(myNodeId);
-  Future<void> connectLoop() async {
-    while (true) {
-      HttpClient? client;
-      try {
-        client = HttpClient()..idleTimeout = const Duration(minutes: 5);
-        final req = await client.getUrl(Uri.https('ntfy.sh', '$topic/json'));
-        final resp = await req.close();
-        await for (final line in resp.transform(utf8.decoder).transform(const LineSplitter())) {
-          if (line.trim().isEmpty) continue;
-          try {
-            final obj = jsonDecode(line) as Map<String, dynamic>;
-            if (obj['event'] == 'message') {
-              await onWakeTriggered();
-            }
-          } catch (_) {}
-        }
-      } catch (_) {
-        await Future.delayed(const Duration(seconds: 4));
-      } finally {
-        try { client?.close(force: true); } catch (_) {}
-      }
-    }
-  }
-  unawaited(connectLoop());
-}
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const P2PMessengerApp());
@@ -526,12 +497,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final items = jsonDecode(callListRaw) as List;
         for (final item in items) {
           final sig = item as Map<String, dynamic>;
-          final sKind = (sig['kind'] ?? '').toString();
-          final sFrom = (sig['fromId'] ?? '').toString();
-          final sName = (sig['fromName'] ?? '').toString();
-          final sTs = (sig['ts'] as num?)?.toInt() ?? 0;
-          if (sTs > 0 && DateTime.now().millisecondsSinceEpoch - sTs > 15000) continue;
-          final sData = (sig['data'] as Map<String, dynamic>?) ?? {};
+
         }
       } catch (_) {}
     }
