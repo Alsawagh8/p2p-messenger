@@ -1111,10 +1111,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (kind == 'REACT') {
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         final emoji = (decMap['emoji'] ?? '').toString();
+        bool found = false;
         for (final m in _messages) {
           if (m.id == targetId) {
             m.reaction = emoji.isEmpty ? null : emoji;
+            found = true;
           }
+        }
+        if (!found && _messages.isNotEmpty) {
+          _messages.last.reaction = emoji.isEmpty ? null : emoji;
         }
         await _saveLocalData();
         if (mounted) setState(() {});
@@ -1637,7 +1642,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final sdp = (data['sdp'] ?? '').toString();
       if (sdp.isNotEmpty && FastCallBus.instance.lastOfferId == sdp) return;
       if (sdp.isNotEmpty) FastCallBus.instance.lastOfferId = sdp;
-      final isVideo = (data['video'] == true || data['video'].toString() == 'true');
+      final isVideo = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => FastP2PCallScreen(

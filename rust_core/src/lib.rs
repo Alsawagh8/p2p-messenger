@@ -180,13 +180,41 @@ pub extern "C" fn p2p_send_iroh_envelope(
         Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
     };
 
+    static ACTIVE_CONNS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, iroh::endpoint::Connection>>> = std::sync::OnceLock::new();
+    let conns_map = ACTIVE_CONNS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    let key = peer_str.trim().to_string();
+
     runtime().spawn(async move {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(600), async move {
-            if let Ok(conn) = ep.connect(peer_id, P2P_ALPN).await {
-                if let Ok(mut send) = conn.open_uni().await {
-                    let _ = send.write_all(payload.as_bytes()).await;
-                    let _ = send.finish();
-                    let _ = send.stopped().await;
+            let mut cached = conns_map.lock().ok().and_then(|m| m.get(&key).cloned());
+            if let Some(ref c) = cached {
+                if c.close_reason().is_some() {
+                    cached = None;
+                }
+            }
+            let conn = match cached {
+                Some(c) => Ok(c),
+                None => match ep.connect(peer_id, P2P_ALPN).await {
+                    Ok(new_c) => {
+                        if let Ok(mut m) = conns_map.lock() {
+                            m.insert(key.clone(), new_c.clone());
+                        }
+                        Ok(new_c)
+                    }
+                    Err(e) => Err(e),
+                },
+            };
+            if let Ok(c) = conn {
+                match c.open_uni().await {
+                    Ok(mut send) => {
+                        let _ = send.write_all(payload.as_bytes()).await;
+                        let _ = send.finish();
+                    }
+                    Err(_) => {
+                        if let Ok(mut m) = conns_map.lock() {
+                            m.remove(&key);
+                        }
+                    }
                 }
             }
         })
