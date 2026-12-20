@@ -321,9 +321,9 @@ class MainActivity: FlutterActivity() {
         stopNativeAudio()
         try {
             applyAudioRoute(speaker)
-            val rate = 16000
-            val minRec = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(11200)
-            val minPlay = android.media.AudioTrack.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(11200)
+            val rate = 8000
+            val minRec = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
+            val minPlay = android.media.AudioTrack.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_OUT_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(3200)
             audioRecord = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, minRec * 2)
             audioTrack = android.media.AudioTrack(
                 android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build(),
@@ -336,7 +336,7 @@ class MainActivity: FlutterActivity() {
             voiceRunning = true
             val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "p2p_direct/native")
             Thread {
-                val buf = ByteArray(11200)
+                val buf = ByteArray(3200)
                 while (voiceRunning) {
                     var offset = 0
                     while (offset < buf.size && voiceRunning) {
@@ -433,50 +433,7 @@ for old_v26 in ["android/app/src/main/res/mipmap-anydpi-v26", "android/app/src/m
     if os.path.exists(old_v26):
         shutil.rmtree(old_v26, ignore_errors=True)
 
-def _build_hd_direct_icon(size=512):
-    import math
-    px = bytearray(size * size * 4)
-    c = (size - 1) / 2.0
-    r_outer = size * 0.46
-    for y in range(size):
-        dy = y - c
-        for x in range(size):
-            dx = x - c
-            dist = math.hypot(dx, dy)
-            idx = (y * size + x) * 4
-            # Super-rounded squircle mask
-            nx, ny = abs(dx) / r_outer, abs(dy) / r_outer
-            sq = (nx**4 + ny**4) ** 0.25 if (nx > 0 or ny > 0) else 0.0
-            if sq > 1.02:
-                px[idx:idx+4] = b"\x00\x00\x00\x00"
-                continue
-            alpha = 255 if sq <= 0.99 else int(max(0, min(255, (1.02 - sq) / 0.03 * 255)))
-            t = (x + y) / (2.0 * size)
-            # Rich royal sapphire -> electric cyan-blue gradient
-            r = int(15 + 22 * t)
-            g = int(68 + 95 * t)
-            b = int(198 + 52 * t)
-            # Subtle inner highlight ring
-            if 0.90 < sq <= 0.98:
-                r = min(255, r + 28)
-                g = min(255, g + 35)
-                b = min(255, b + 20)
-            # Crisp white interconnected Direct nodes & signal bolt symbol
-            ux, uy = dx / size, dy / size
-            # Two linked P2P circles + glowing bridge bar
-            d_left = math.hypot(ux + 0.14, uy)
-            d_right = math.hypot(ux - 0.14, uy)
-            in_ring_l = 0.075 <= d_left <= 0.125
-            in_ring_r = 0.075 <= d_right <= 0.125
-            in_core_l = d_left <= 0.042
-            in_core_r = d_right <= 0.042
-            in_bridge = (-0.14 <= ux <= 0.14) and (-0.024 <= uy <= 0.024)
-            if in_ring_l or in_ring_r or in_core_l or in_core_r or in_bridge:
-                r, g, b = 255, 255, 255
-            px[idx] = r; px[idx+1] = g; px[idx+2] = b; px[idx+3] = alpha
-    return bytes(px)
-
-hd_512 = _build_hd_direct_icon(512)
+orig_512 = _render_app_icon(512)
 for folder in ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]:
     os.makedirs(f"android/app/src/main/res/{folder}", exist_ok=True)
-    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", 512, 512, hd_512)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", 512, 512, orig_512)

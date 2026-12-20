@@ -1109,7 +1109,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return;
       }
       if (kind == 'REACT') {
-        await _reloadFromPrefsIfNeeded();
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         final emoji = (decMap['emoji'] ?? '').toString();
         for (final m in _messages) {
@@ -1622,9 +1621,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }());
     }
     if (peer.irohId.isNotEmpty) {
-      final target = peer.irohId;
-      unawaited(Isolate.run(
-          () => RustCryptoBridge().sendIrohEnvelope(target, env)));
+      try {
+        _crypto.sendIrohEnvelope(peer.irohId, env);
+      } catch (_) {}
     }
   }
 
