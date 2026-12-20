@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 61")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.3.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 62")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.4.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -49,6 +49,10 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
     '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>',
+    '<uses-feature android:name="android.hardware.camera" android:required="false"/>',
+    '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>',
+    '<uses-feature android:name="android.hardware.microphone" android:required="false"/>',
     '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
@@ -78,7 +82,7 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
-        <service android:name=".KeepAliveService" android:foregroundServiceType="remoteMessaging" android:exported="false" />
+        <service android:name=".KeepAliveService" android:foregroundServiceType="remoteMessaging|microphone" android:exported="false" />
 """
 s = s.replace("</activity>", services_xml, 1)
 open(p, "w", encoding="utf-8").write(s)

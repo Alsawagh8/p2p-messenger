@@ -8,6 +8,7 @@ import 'dart:ui' as ui;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:ffi/ffi.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:gal/gal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -772,9 +773,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final packetJson = env['packet'] ?? '';
       if (fromId.isEmpty || fromPub.isEmpty) return;
 
-      final decMap = jsonDecode(_crypto.decryptText(_mySecretKey, fromPub, packetJson))
+      final rawDec = jsonDecode(_crypto.decryptText(_mySecretKey, fromPub, packetJson))
           as Map<String, dynamic>;
-      if (decMap.containsKey('error')) return;
+      if (rawDec.containsKey('error')) return;
+      final decMap = Map<String, dynamic>.from(rawDec);
+      final innerText = decMap['text'];
+      if (innerText is String && innerText.startsWith('{') && innerText.endsWith('}')) {
+        try {
+          final parsedInner = jsonDecode(innerText);
+          if (parsedInner is Map<String, dynamic>) {
+            decMap.addAll(parsedInner);
+          }
+        } catch (_) {}
+      }
 
       final now = DateTime.now().millisecondsSinceEpoch;
       if (!_contacts.containsKey(fromId)) {
@@ -2837,20 +2848,15 @@ class PeerMediaScreen extends StatelessWidget {
 Future<void> _saveMediaToPublicGallery(
     BuildContext context, String sourcePath, bool isVideo, bool ar) async {
   try {
-    final folder = isVideo
-        ? '/storage/emulated/0/Movies/P2P Direct'
-        : '/storage/emulated/0/Pictures/P2P Direct';
-    final dir = Directory(folder);
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    final ext = sourcePath.split('.').last;
-    final dest = File('$folder/P2P_${DateTime.now().millisecondsSinceEpoch}.$ext');
-    await File(sourcePath).copy(dest.path);
-    try {
-      await const MethodChannel('p2p_direct/deeplink').invokeMethod('scanMedia', {'path': dest.path});
-    } catch (_) {}
+    await Gal.requestAccess(toAlbum: true);
+    if (isVideo) {
+      await Gal.putVideo(sourcePath, album: 'Direct');
+    } else {
+      await Gal.putImage(sourcePath, album: 'Direct');
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ar ? '✅ تم الحفظ في معرض الهاتف بنجاح!' : '✅ Saved to phone gallery!'),
+        content: Text(ar ? '✅ تم الحفظ في الاستوديو (ألبوم Direct) بنجاح!' : '✅ Saved to Gallery (Direct album)!'),
       ));
     }
   } catch (_) {
