@@ -123,7 +123,7 @@ pub extern "C" fn p2p_start_iroh_node(
     let bind_res = rt.block_on(async {
         Endpoint::builder(presets::N0)
             .secret_key(sk)
-            .alpns(vec![P2P_ALPN.to_vec(), b"p2p-media/1".to_vec()])
+            .alpns(vec![P2P_ALPN.to_vec()])
             .bind()
             .await
     });
@@ -139,19 +139,6 @@ pub extern "C" fn p2p_start_iroh_node(
                     let dir = inbox_arc.clone();
                     tokio::spawn(async move {
                         if let Ok(conn) = incoming.await {
-                        if conn.alpn() == b"p2p-media/1" {
-                            while let Ok(mut recv) = conn.accept_uni().await {
-                                if let Ok(bytes) = recv.read_to_end(1024 * 1024).await {
-                                    if let Ok(txt) = String::from_utf8(bytes) {
-                                        if let Ok(mut q) = media_q().lock() {
-                                            if q.len() > 50 { q.pop_front(); }
-                                            q.push_back(txt);
-                                        }
-                                    }
-                                }
-                            }
-                            return;
-                        }
                             if let Ok(mut recv) = conn.accept_uni().await {
                                 // Allow up to 64 MB per P2P transfer
                                 if let Ok(bytes) = recv.read_to_end(512 * 1024 * 1024).await {
@@ -335,45 +322,3 @@ pub extern "C" fn p2p_free_string(ptr: *mut c_char) {
 }
 
 
-static MEDIA_QUEUE: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<String>>> = std::sync::OnceLock::new();
-fn media_q() -> &'static std::sync::Mutex<std::collections::VecDeque<String>> {
-    MEDIA_QUEUE.get_or_init(|| std::sync::Mutex::new(std::collections::VecDeque::with_capacity(64)))
-}
-
-#[no_mangle]
-pub extern "C" fn p2p_push_media_packet(peer_iroh_id: *const c_char, packet_json: *const c_char) -> *mut c_char {
-    let peer_str = from_c_str(peer_iroh_id);
-    let payload = from_c_str(packet_json);
-    let ep = match IROH_ENDPOINT.get() { Some(e) => e.clone(), None => return to_c_string("{}".to_string()) };
-    let peer_id = match EndpointId::from_str(peer_str.trim()) { Ok(id) => id, Err(_) => return to_c_string("{}".to_string()) };
-    static MEDIA_CONNS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, iroh::endpoint::Connection>>> = std::sync::OnceLock::new();
-    let cmap = MEDIA_CONNS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    let key = peer_str.trim().to_string();
-    runtime().spawn(async move {
-        let mut cached = cmap.lock().ok().and_then(|m| m.get(&key).cloned());
-        if let Some(ref c) = cached { if c.close_reason().is_some() { cached = None; } }
-        let conn = match cached {
-            Some(c) => Ok(c),
-            None => match ep.connect(peer_id, b"p2p-media/1").await {
-                Ok(nc) => { if let Ok(mut m) = cmap.lock() { m.insert(key.clone(), nc.clone()); } Ok(nc) }
-                Err(e) => Err(e),
-            },
-        };
-        if let Ok(c) = conn {
-            if let Ok(mut s) = c.open_uni().await {
-                let _ = s.write_all(payload.as_bytes()).await;
-                let _ = s.finish();
-            } else if let Ok(mut m) = cmap.lock() { m.remove(&key); }
-        }
-    });
-    to_c_string(r#"{"ok":true}"#.to_string())
-}
-
-#[no_mangle]
-pub extern "C" fn p2p_poll_media_packets() -> *mut c_char {
-    let mut out = Vec::new();
-    if let Ok(mut q) = media_q().lock() {
-        while let Some(item) = q.pop_front() { out.push(item); }
-    }
-    to_c_string(serde_json::to_string(&out).unwrap_or_else(|_| "[]".to_string()))
-}

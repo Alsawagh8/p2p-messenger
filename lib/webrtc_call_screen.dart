@@ -1,0 +1,444 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+class WebRtcCallBus {
+  WebRtcCallBus._();
+  static final WebRtcCallBus instance = WebRtcCallBus._();
+  bool isScreenOpen = false;
+  String lastOfferId = '';
+  Future<void> Function(String peerId, String kind, Map<String, dynamic> data)? listener;
+
+  void dispatch(String peerId, String kind, Map<String, dynamic> data) {
+    listener?.call(peerId, kind, data);
+  }
+}
+
+class WebRtcCallScreen extends StatefulWidget {
+  final String peerNodeId;
+  final String peerName;
+  final String peerAvatarPath;
+  final bool isIncoming;
+  final bool isVideo;
+  final String? remoteOfferSdp;
+  final bool isArabic;
+  final Future<void> Function(String kind, Map<String, dynamic> payload) onSendSignal;
+
+  const WebRtcCallScreen({
+    super.key,
+    required this.peerNodeId,
+    required this.peerName,
+    required this.peerAvatarPath,
+    required this.isIncoming,
+    required this.isVideo,
+    this.remoteOfferSdp,
+    required this.isArabic,
+    required this.onSendSignal,
+  });
+
+  @override
+  State<WebRtcCallScreen> createState() => _WebRtcCallScreenState();
+}
+
+class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
+  RTCPeerConnection? _pc;
+  MediaStream? _localStream;
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  final List<RTCIceCandidate> _pendingCandidates = [];
+
+  bool _connected = false;
+  bool _ringingIncoming = false;
+  bool _muted = false;
+  bool _speakerOn = false;
+  bool _hasRemoteVideo = false;
+  bool _disposed = false;
+  int _seconds = 0;
+  Timer? _callTimer;
+  Timer? _ringTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WebRtcCallBus.instance.isScreenOpen = true;
+    _ringingIncoming = widget.isIncoming;
+    _speakerOn = widget.isVideo;
+
+    if (widget.isIncoming) {
+      _ringTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) {
+        if (_ringingIncoming && !_disposed) {
+          SystemSound.play(SystemSoundType.alert);
+          HapticFeedback.mediumImpact();
+        }
+      });
+    } else {
+      SystemSound.play(SystemSoundType.click);
+      _ringTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+        if (!_connected && !_disposed) {
+          SystemSound.play(SystemSoundType.click);
+        }
+      });
+    }
+
+    _initWebRtc();
+  }
+  Future<void> _initWebRtc() async {
+    await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
+    await _localRenderer.initialize();
+    await _remoteRenderer.initialize();
+
+    final config = <String, dynamic>{
+      'iceServers': [
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:cloudflare.com'},
+      ],
+      'sdpSemantics': 'unified-plan',
+    };
+
+    _pc = await createPeerConnection(config);
+
+    _pc!.onIceCandidate = (RTCIceCandidate c) {
+      if (c.candidate != null && !_disposed) {
+        unawaited(widget.onSendSignal('CALL_ICE', {
+          'candidate': c.candidate,
+          'sdpMid': c.sdpMid,
+          'sdpMLineIndex': c.sdpMLineIndex,
+        }));
+      }
+    };
+
+    _pc!.onTrack = (RTCTrackEvent event) {
+      if (_disposed) return;
+      if (event.streams.isNotEmpty) {
+        _remoteRenderer.srcObject = event.streams[0];
+        if (event.track.kind == 'video' && mounted) {
+          setState(() => _hasRemoteVideo = true);
+        }
+      }
+    };
+
+    _pc!.onConnectionState = (RTCPeerConnectionState state) {
+      if (_disposed || !mounted) return;
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _markConnected();
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+          state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+        _hangup(notifyPeer: false);
+      }
+    };
+
+    WebRtcCallBus.instance.listener = (peerId, kind, data) async {
+      if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
+      if (kind == 'CALL_ANSWER') {
+        final sdp = (data['sdp'] ?? '').toString();
+        if (sdp.isNotEmpty) {
+          await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+          for (final cand in _pendingCandidates) {
+            await _pc!.addCandidate(cand);
+          }
+          _pendingCandidates.clear();
+          _markConnected();
+        }
+      } else if (kind == 'CALL_ICE') {
+        final candStr = (data['candidate'] ?? '').toString();
+        if (candStr.isNotEmpty) {
+          final cand = RTCIceCandidate(
+            candStr,
+            data['sdpMid']?.toString(),
+            int.tryParse('${data['sdpMLineIndex'] ?? 0}') ?? 0,
+          );
+          final remoteDesc = await _pc!.getRemoteDescription();
+          if (remoteDesc != null) {
+            await _pc!.addCandidate(cand);
+          } else {
+            _pendingCandidates.add(cand);
+          }
+        }
+      } else if (kind == 'CALL_END') {
+        _hangup(notifyPeer: false);
+      }
+    };
+
+    if (!widget.isIncoming) {
+      await _attachLocalMedia(enableVideo: widget.isVideo);
+      final offer = await _pc!.createOffer();
+      await _pc!.setLocalDescription(offer);
+      await widget.onSendSignal('CALL_OFFER', {
+        'video': widget.isVideo,
+        'sdp': offer.sdp ?? '',
+      });
+    }
+  }
+
+  Future<void> _attachLocalMedia({required bool enableVideo}) async {
+    _localStream = await navigator.mediaDevices.getUserMedia({
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+      },
+      'video': enableVideo
+          ? {'facingMode': 'user', 'width': 640, 'height': 480}
+          : false,
+    });
+    _localRenderer.srcObject = _localStream;
+    for (final track in _localStream!.getTracks()) {
+      await _pc!.addTrack(track, _localStream!);
+    }
+    await Helper.setSpeakerphoneOn(_speakerOn);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _answerIncomingCall() async {
+    if (_pc == null || _disposed) return;
+    _ringTimer?.cancel();
+    await _attachLocalMedia(enableVideo: widget.isVideo);
+    final offerSdp = widget.remoteOfferSdp ?? '';
+    if (offerSdp.isNotEmpty) {
+      await _pc!.setRemoteDescription(RTCSessionDescription(offerSdp, 'offer'));
+      for (final cand in _pendingCandidates) {
+        await _pc!.addCandidate(cand);
+      }
+      _pendingCandidates.clear();
+      final answer = await _pc!.createAnswer();
+      await _pc!.setLocalDescription(answer);
+      await widget.onSendSignal('CALL_ANSWER', {
+        'video': widget.isVideo,
+        'sdp': answer.sdp ?? '',
+      });
+    }
+    _markConnected();
+  }
+
+  void _markConnected() {
+    if (_connected || _disposed) return;
+    _ringTimer?.cancel();
+    Helper.setSpeakerphoneOn(_speakerOn);
+    if (mounted) {
+      setState(() {
+        _connected = true;
+        _ringingIncoming = false;
+      });
+    }
+    _callTimer?.cancel();
+    _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_disposed && mounted) setState(() => _seconds++);
+    });
+  }
+
+  void _hangup({bool notifyPeer = true}) {
+    if (_disposed) return;
+    _disposed = true;
+    _ringTimer?.cancel();
+    _callTimer?.cancel();
+    if (notifyPeer) {
+      unawaited(widget.onSendSignal('CALL_END', {}));
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    WebRtcCallBus.instance.isScreenOpen = false;
+    WebRtcCallBus.instance.listener = null;
+    _ringTimer?.cancel();
+    _callTimer?.cancel();
+    _localStream?.getTracks().forEach((t) => t.stop());
+    _localStream?.dispose();
+    _pc?.close();
+    _localRenderer.dispose();
+    _remoteRenderer.dispose();
+    super.dispose();
+  }
+  String _fmtDuration(int sec) {
+    final m = (sec ~/ 60).toString().padLeft(2, '0');
+    final s = (sec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.isArabic;
+    final statusText = _connected
+        ? _fmtDuration(_seconds)
+        : (_ringingIncoming
+            ? (widget.isVideo
+                ? (ar ? 'مكالمة فيديو واردة...' : 'Incoming video call...')
+                : (ar ? 'مكالمة صوتية واردة...' : 'Incoming voice call...'))
+            : (ar ? 'جاري الاتصال...' : 'Calling...'));
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            if (widget.isVideo && _hasRemoteVideo)
+              Positioned.fill(
+                child: RTCVideoView(
+                  _remoteRenderer,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
+              ),
+            if (widget.isVideo && _localStream != null)
+              Positioned(
+                top: 20,
+                right: 20,
+                width: 112,
+                height: 156,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: RTCVideoView(
+                    _localRenderer,
+                    mirror: true,
+                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  ),
+                ),
+              ),
+            Column(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 56),
+                  child: Column(
+                    children: [
+                      if (!widget.isVideo || !_hasRemoteVideo)
+                        CircleAvatar(
+                          radius: 52,
+                          backgroundColor: const Color(0xFF1E293B),
+                          backgroundImage: widget.peerAvatarPath.isNotEmpty &&
+                                  File(widget.peerAvatarPath).existsSync()
+                              ? FileImage(File(widget.peerAvatarPath))
+                              : null,
+                          child: widget.peerAvatarPath.isEmpty ||
+                                  !File(widget.peerAvatarPath).existsSync()
+                              ? Text(
+                                  widget.peerName.isNotEmpty
+                                      ? widget.peerName[0].toUpperCase()
+                                      : '?',
+                                  style: const TextStyle(
+                                      fontSize: 38, color: Colors.white),
+                                )
+                              : null,
+                        ),
+                      const SizedBox(height: 16),
+                      Text(
+                        widget.peerName,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        statusText,
+                        style: TextStyle(
+                          color: _connected
+                              ? const Color(0xFF4ADE80)
+                              : Colors.white70,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 42),
+                  child: _ringingIncoming
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            FloatingActionButton.large(
+                              heroTag: 'reject_webrtc',
+                              backgroundColor: Colors.red,
+                              onPressed: () => _hangup(notifyPeer: true),
+                              child: const Icon(Icons.call_end_rounded,
+                                  color: Colors.white, size: 32),
+                            ),
+                            FloatingActionButton.large(
+                              heroTag: 'accept_webrtc',
+                              backgroundColor: const Color(0xFF22C55E),
+                              onPressed: _answerIncomingCall,
+                              child: Icon(
+                                widget.isVideo
+                                    ? Icons.videocam_rounded
+                                    : Icons.call_rounded,
+                                color: Colors.white,
+                                size: 32,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            IconButton.filled(
+                              style: IconButton.styleFrom(
+                                  backgroundColor:
+                                      _muted ? Colors.white : Colors.white24),
+                              icon: Icon(
+                                _muted
+                                    ? Icons.mic_off_rounded
+                                    : Icons.mic_rounded,
+                                color: _muted ? Colors.black : Colors.white,
+                              ),
+                              onPressed: () {
+                                setState(() => _muted = !_muted);
+                                _localStream?.getAudioTracks().forEach((t) {
+                                  t.enabled = !_muted;
+                                });
+                              },
+                            ),
+                            if (widget.isVideo)
+                              IconButton.filled(
+                                style: IconButton.styleFrom(
+                                    backgroundColor: Colors.white24),
+                                icon: const Icon(Icons.cameraswitch_rounded,
+                                    color: Colors.white),
+                                onPressed: () async {
+                                  final vTracks =
+                                      _localStream?.getVideoTracks() ?? [];
+                                  if (vTracks.isNotEmpty) {
+                                    await Helper.switchCamera(vTracks.first);
+                                  }
+                                },
+                              ),
+                            IconButton.filled(
+                              style: IconButton.styleFrom(
+                                  backgroundColor: _speakerOn
+                                      ? Colors.white
+                                      : Colors.white24),
+                              icon: Icon(
+                                _speakerOn
+                                    ? Icons.volume_up_rounded
+                                    : Icons.hearing_rounded,
+                                color: _speakerOn ? Colors.black : Colors.white,
+                              ),
+                              onPressed: () async {
+                                setState(() => _speakerOn = !_speakerOn);
+                                await Helper.setSpeakerphoneOn(_speakerOn);
+                              },
+                            ),
+                            FloatingActionButton(
+                              heroTag: 'end_webrtc',
+                              backgroundColor: Colors.red,
+                              onPressed: () => _hangup(notifyPeer: true),
+                              child: const Icon(Icons.call_end_rounded,
+                                  color: Colors.white),
+                            ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
