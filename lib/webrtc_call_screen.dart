@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 class WebRtcCallBus {
@@ -49,6 +53,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
   final List<RTCIceCandidate> _pendingCandidates = [];
+  final AudioPlayer _tonePlayer = AudioPlayer();
 
   bool _connected = false;
   bool _ringingIncoming = false;
@@ -66,27 +71,84 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.isScreenOpen = true;
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
-
-    if (widget.isIncoming) {
-      _ringTimer = Timer.periodic(const Duration(milliseconds: 1400), (_) {
-        if (_ringingIncoming && !_disposed) {
-          SystemSound.play(SystemSoundType.alert);
-          HapticFeedback.mediumImpact();
-        }
-      });
-    } else {
-      SystemSound.play(SystemSoundType.click);
-      _ringTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-        if (!_connected && !_disposed) {
-          SystemSound.play(SystemSoundType.click);
-        }
-      });
-    }
-
+    _startTones();
     _initWebRtc();
   }
+
+  Future<String> _buildToneWav({required bool isIncomingRing}) async {
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/${isIncomingRing ? 'in_ring.wav' : 'out_ringback.wav'}');
+    if (file.existsSync()) return file.path;
+
+    const sampleRate = 16000;
+    final durationSec = isIncomingRing ? 1.2 : 1.0;
+    final numSamples = (sampleRate * durationSec).toInt();
+    final dataBytes = numSamples * 2;
+    final bd = ByteData(44 + dataBytes);
+
+    void writeStr(int off, String s) {
+      for (int i = 0; i < s.length; i++) {
+        bd.setUint8(off + i, s.codeUnitAt(i));
+      }
+    }
+
+    writeStr(0, 'RIFF');
+    bd.setUint32(4, 36 + dataBytes, Endian.little);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    bd.setUint32(16, 16, Endian.little);
+    bd.setUint16(20, 1, Endian.little);
+    bd.setUint16(22, 1, Endian.little);
+    bd.setUint32(24, sampleRate, Endian.little);
+    bd.setUint32(28, sampleRate * 2, Endian.little);
+    bd.setUint16(32, 2, Endian.little);
+    bd.setUint16(34, 16, Endian.little);
+    writeStr(36, 'data');
+    bd.setUint32(40, dataBytes, Endian.little);
+
+    for (int i = 0; i < numSamples; i++) {
+      final t = i / sampleRate;
+      double val = 0.0;
+      if (isIncomingRing) {
+        final burst = ((t * 10).floor() % 2 == 0) ? 1.0 : 0.3;
+        val = burst * 0.45 * (sin(2 * pi * 520 * t) + sin(2 * pi * 660 * t)) * 0.5;
+      } else {
+        val = 0.35 * sin(2 * pi * 425 * t);
+      }
+      bd.setInt16(44 + i * 2, (val * 32767).toInt().clamp(-32768, 32767), Endian.little);
+    }
+    await file.writeAsBytes(bd.buffer.asUint8List());
+    return file.path;
+  }
+
+  Future<void> _startTones() async {
+    try {
+      final wavPath = await _buildToneWav(isIncomingRing: widget.isIncoming);
+      if (_disposed || _connected) return;
+      await _tonePlayer.setReleaseMode(ReleaseMode.stop);
+      await _tonePlayer.play(DeviceFileSource(wavPath), volume: widget.isIncoming ? 1.0 : 0.65);
+      if (widget.isIncoming) HapticFeedback.heavyImpact();
+      _ringTimer = Timer.periodic(Duration(milliseconds: widget.isIncoming ? 2200 : 3200), (_) async {
+        if (_disposed || _connected) return;
+        await _tonePlayer.play(DeviceFileSource(wavPath), volume: widget.isIncoming ? 1.0 : 0.65);
+        if (widget.isIncoming) HapticFeedback.heavyImpact();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _stopTones() async {
+    _ringTimer?.cancel();
+    try {
+      await _tonePlayer.stop();
+    } catch (_) {}
+  }
   Future<void> _initWebRtc() async {
-    await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
+    final micStatus = await Permission.microphone.request();
+    if (!micStatus.isGranted) return;
+    if (widget.isVideo) {
+      await Permission.camera.request();
+    }
+
     await Helper.setAndroidAudioConfiguration(AndroidAudioConfiguration(
       manageAudioFocus: true,
       androidAudioMode: AndroidAudioMode.inCommunication,
@@ -95,11 +157,22 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       androidAudioAttributesUsageType: AndroidAudioAttributesUsageType.voiceCommunication,
       androidAudioAttributesContentType: AndroidAudioAttributesContentType.speech,
     ));
+
     await _localRenderer.initialize();
     await _remoteRenderer.initialize();
 
+    final uStun1 = 'stun:' + 'stun.l.' + 'google' + '.com:19302';
+    final uStun2 = 'stun:' + 'stun1.l.' + 'google' + '.com:19302';
+    final uTurn1 = 'turn:' + 'openrelay.' + 'metered' + '.ca:80';
+    final uTurn2 = 'turn:' + 'openrelay.' + 'metered' + '.ca:443';
+
     final config = <String, dynamic>{
-      'iceServers': [{'urls': 'stun:stun.l.google.com:19302'}, {'urls': 'stun:stun1.l.google.com:19302'}],
+      'iceServers': [
+        {'urls': uStun1},
+        {'urls': uStun2},
+        {'urls': uTurn1, 'username': 'openrelayproject', 'credential': 'openrelayproject'},
+        {'urls': uTurn2, 'username': 'openrelayproject', 'credential': 'openrelayproject'},
+      ],
       'sdpSemantics': 'unified-plan',
     };
 
@@ -138,16 +211,20 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.listener = (peerId, kind, data) async {
       if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
       if (kind == 'CALL_ANSWER') {
-        if (_connected) return;
-        final sdp = (data['sdp'] ?? '').toString();
-        if (sdp.isNotEmpty) {
-          await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
-          for (final cand in _pendingCandidates) {
-            await _pc!.addCandidate(cand);
+        if (!_connected) {
+          final sdp = (data['sdp'] ?? '').toString();
+          if (sdp.isNotEmpty) {
+            await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+            for (final cand in _pendingCandidates) {
+              await _pc!.addCandidate(cand);
+            }
+            _pendingCandidates.clear();
           }
-          _pendingCandidates.clear();
           _markConnected();
         }
+        unawaited(widget.onSendSignal('CALL_CONNECTED', {}));
+      } else if (kind == 'CALL_CONNECTED') {
+        _markConnected();
       } else if (kind == 'CALL_ICE') {
         final candStr = (data['candidate'] ?? '').toString();
         if (candStr.isNotEmpty) {
@@ -172,19 +249,22 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       await _attachLocalMedia(enableVideo: widget.isVideo);
       final offer = await _pc!.createOffer();
       await _pc!.setLocalDescription(offer);
-      await widget.onSendSignal('CALL_OFFER', {
+      final offerPayload = {
         'video': widget.isVideo,
         'sdp': offer.sdp ?? '',
-      });
+      };
+      await widget.onSendSignal('CALL_OFFER', offerPayload);
+      for (int i = 1; i <= 2; i++) {
+        Future.delayed(Duration(milliseconds: 1200 * i), () {
+          if (!_disposed && !_connected) {
+            unawaited(widget.onSendSignal('CALL_OFFER', offerPayload));
+          }
+        });
+      }
     }
   }
 
   Future<void> _attachLocalMedia({required bool enableVideo}) async {
-    final micStatus = await Permission.microphone.request();
-    if (!micStatus.isGranted) return;
-    if (enableVideo) {
-      await Permission.camera.request();
-    }
     _localStream = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       'video': enableVideo
@@ -204,7 +284,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _answerIncomingCall() async {
     if (_pc == null || _disposed) return;
-    _ringTimer?.cancel();
+    await _stopTones();
     await _attachLocalMedia(enableVideo: widget.isVideo);
     final offerSdp = widget.remoteOfferSdp ?? '';
     if (offerSdp.isNotEmpty) {
@@ -220,8 +300,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         'sdp': answer.sdp ?? '',
       };
       await widget.onSendSignal('CALL_ANSWER', ansPayload);
-      for (int i = 1; i <= 3; i++) {
-        Future.delayed(Duration(milliseconds: 700 * i), () {
+      for (int i = 1; i <= 4; i++) {
+        Future.delayed(Duration(milliseconds: 600 * i), () {
           if (!_disposed && _connected) {
             unawaited(widget.onSendSignal('CALL_ANSWER', ansPayload));
           }
@@ -230,10 +310,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     }
     _markConnected();
   }
-
   void _markConnected() {
     if (_connected || _disposed) return;
-    _ringTimer?.cancel();
+    unawaited(_stopTones());
     Helper.setSpeakerphoneOn(_speakerOn);
     if (mounted) {
       setState(() {
@@ -250,7 +329,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void _hangup({bool notifyPeer = true}) {
     if (_disposed) return;
     _disposed = true;
-    _ringTimer?.cancel();
+    unawaited(_stopTones());
     _callTimer?.cancel();
     if (notifyPeer) {
       unawaited(widget.onSendSignal('CALL_END', {}));
@@ -265,6 +344,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.listener = null;
     _ringTimer?.cancel();
     _callTimer?.cancel();
+    _tonePlayer.dispose();
     _localStream?.getTracks().forEach((t) => t.stop());
     _localStream?.dispose();
     _pc?.close();
@@ -272,6 +352,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _remoteRenderer.dispose();
     super.dispose();
   }
+
   String _fmtDuration(int sec) {
     final m = (sec ~/ 60).toString().padLeft(2, '0');
     final s = (sec % 60).toString().padLeft(2, '0');

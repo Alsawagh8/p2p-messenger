@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 60")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.2.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 61")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.3.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -65,7 +65,7 @@ perms = "\n    ".join([
 ])
 s = s.replace(
     "<application",
-    perms + '\n    <application android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"',
+    perms + '\n    <application android:name=".DirectApp" android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"',
     1,
 )
 s = s.replace("<activity ", '<activity android:showWhenLocked="true" android:turnScreenOn="true" ', 1)
@@ -84,6 +84,19 @@ open(p, "w", encoding="utf-8").write(s)
 
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
+
+direct_app_kt = """package io.github.alsawagh8.p2p_messenger
+
+import android.app.Application
+
+class DirectApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        KeepAliveService.start(this)
+    }
+}
+"""
+open(f"{pkg_dir}/DirectApp.kt", "w", encoding="utf-8").write(direct_app_kt)
 
 keep_alive_kt = """package io.github.alsawagh8.p2p_messenger
 
@@ -133,6 +146,17 @@ class KeepAliveService : Service() {
             }
         } catch (_: Exception) {}
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val restartIntent = Intent(applicationContext, KeepAliveService::class.java)
+        val pi = PendingIntent.getService(
+            applicationContext, 7703, restartIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 1000, pi)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

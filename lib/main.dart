@@ -1232,7 +1232,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<Uint8List> _compressAvatarBytes(Uint8List rawBytes) async {
     try {
-      final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 256);
+      final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 128);
       final frame = await codec.getNextFrame();
       final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.png);
       if (byteData != null) return byteData.buffer.asUint8List();
@@ -2220,10 +2220,25 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   peer: widget.peer, isArabic: ar, messages: widget.messages),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Text(widget.peer.name, style: const TextStyle(fontSize: 16)),
+              CircleAvatar(
+                radius: 18,
+                backgroundColor: const Color(0xFFDBEAFE),
+                backgroundImage: widget.peer.avatarPath.isNotEmpty && File(widget.peer.avatarPath).existsSync()
+                    ? FileImage(File(widget.peer.avatarPath))
+                    : null,
+                child: widget.peer.avatarPath.isEmpty || !File(widget.peer.avatarPath).existsSync()
+                    ? Text(widget.peer.name.isNotEmpty ? widget.peer.name[0].toUpperCase() : '?',
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)))
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.peer.name, style: const TextStyle(fontSize: 16), overflow: TextOverflow.ellipsis),
               Text(
                 widget.peer.isOnline
                     ? (ar ? 'متصل الآن • اضغط للوسائط' : 'Online • Tap for Media')
@@ -2233,6 +2248,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     color: widget.peer.isOnline
                         ? const Color(0xFF2563EB)
                         : const Color(0xFFD97706)),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
