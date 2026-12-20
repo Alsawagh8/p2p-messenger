@@ -71,7 +71,9 @@ class RustCryptoBridge {
   }
 
   List<String> pollMediaPackets() {
-    final res = _pollMediaPackets();
+    final empty = ''.toNativeUtf8();
+    final res = _pollMediaPackets(empty);
+    calloc.free(empty);
     final txt = res.toDartString();
     _free(res);
     try { return (jsonDecode(txt) as List).map((e) => e.toString()).toList(); } catch (_) { return []; }
