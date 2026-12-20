@@ -1409,6 +1409,414 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
   }
 
+  Widget _buildChatsTab() {
+    final list = _contacts.values.toList();
+    if (list.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFDBEAFE),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.qr_code_scanner_rounded,
+                    size: 54, color: Color(0xFF1E40AF)),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                ar ? 'لا توجد محادثات بعد' : 'No chats yet',
+                style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                ar
+                    ? 'امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً'
+                    : 'Scan your friend\'s QR code with the camera to start chatting',
+                textAlign: TextAlign.center,
+                style: const TextStyle(height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.only(top: 6, bottom: 96),
+      itemCount: list.length,
+      separatorBuilder: (_, __) => const Divider(
+        height: 1,
+        thickness: 0.6,
+        indent: 84,
+        endIndent: 16,
+        color: Color(0xFFD6D0C4),
+      ),
+      itemBuilder: (ctx, i) {
+        final peer = list[i];
+        final peerMsgs = _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
+        final lastMsg = peerMsgs.isNotEmpty ? peerMsgs.last : null;
+        final hasPeerAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
+        final preview = lastMsg != null
+            ? (lastMsg.isAudio
+                ? (ar ? '🎤 رسالة صوتية' : '🎤 Voice message')
+                : lastMsg.isVideo
+                    ? (ar ? '🎬 مقطع فيديو' : '🎬 Video')
+                    : lastMsg.fileName != null
+                        ? (ar ? '📷 صورة' : '📷 Photo')
+                        : lastMsg.text)
+            : (peer.status.isNotEmpty
+                ? peer.status
+                : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat'));
+        final timeStr = lastMsg != null
+            ? '${DateTime.fromMillisecondsSinceEpoch(lastMsg.timestampMs).hour.toString().padLeft(2, '0')}:${DateTime.fromMillisecondsSinceEpoch(lastMsg.timestampMs).minute.toString().padLeft(2, '0')}'
+            : '';
+
+        return InkWell(
+          onTap: () {
+            _activeChatPeerId = peer.nodeId;
+            unawaited(_sendCallSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
+            SharedPreferences.getInstance()
+                .then((p) => p.setString('active_chat_peer', peer.nodeId));
+            _notifications.cancel(_peerNotifId(peer.nodeId));
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => DirectChatScreen(
+                  peer: peer,
+                  allPeers: _contacts.values.toList(),
+                  isArabic: ar,
+                  messages: _messages,
+                  onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
+                  onVoiceCall: () => _startOutgoingCall(peer, isVideo: false),
+                  onVideoCall: () => _startOutgoingCall(peer, isVideo: true),
+                  onForwardToPeer: (targetPeer, fPath, fName) =>
+                      _sendMessageToPeer(targetPeer, '',
+                          fileName: fName, filePath: fPath),
+                  onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
+                      peer, txt,
+                      fileName: fileName, filePath: filePath),
+                ),
+              ),
+            ).then((_) {
+              _activeChatPeerId = null;
+              SharedPreferences.getInstance()
+                  .then((p) => p.remove('active_chat_peer'));
+              if (mounted) setState(() {});
+            });
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 27,
+                  backgroundColor: const Color(0xFFDBEAFE),
+                  backgroundImage:
+                      hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
+                  child: hasPeerAv
+                      ? null
+                      : Text(
+                          peer.name.isNotEmpty ? peer.name[0] : 'P',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 19,
+                              color: Color(0xFF1E40AF)),
+                        ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              peer.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16.5,
+                                  color: Color(0xFF1E1B16)),
+                            ),
+                          ),
+                          if (timeStr.isNotEmpty)
+                            Text(
+                              timeStr,
+                              style: const TextStyle(
+                                  fontSize: 12, color: Color(0xFF78716C)),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          if (lastMsg != null && lastMsg.isMe) ...[
+                            Icon(
+                              lastMsg.delivered
+                                  ? Icons.done_all_rounded
+                                  : Icons.access_time_rounded,
+                              size: 16,
+                              color: lastMsg.delivered
+                                  ? const Color(0xFF2563EB)
+                                  : const Color(0xFF78716C),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Expanded(
+                            child: Text(
+                              preview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Color(0xFF57534E), fontSize: 14),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildIdentityTab() {
+    final qrData = _myNodeId.isEmpty ? 'P2P' : _buildCompactQrPayload();
+    final hasAvatar = _myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync();
+    final quickStatuses = ar
+        ? ['متاح للمحادثة', 'مشغول حالياً', 'في العمل', 'في المنزل']
+        : ['Available', 'Busy', 'At work', 'At home'];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                GestureDetector(
+                  onTap: _pickMyAvatar,
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: const Color(0xFFDBEAFE),
+                        backgroundImage: hasAvatar ? FileImage(File(_myAvatarPath)) : null,
+                        child: hasAvatar
+                            ? null
+                            : Text(
+                                _myName.isNotEmpty ? _myName[0] : 'A',
+                                style: const TextStyle(
+                                    fontSize: 32,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1E40AF)),
+                              ),
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2563EB),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 2),
+                          ),
+                          child: const Icon(Icons.camera_alt_rounded,
+                              size: 16, color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  ar ? 'اضغط على الصورة لتغيير صورتك الشخصية' : 'Tap photo to change avatar',
+                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: InputDecoration(
+                    labelText: ar ? 'الاسم الظاهر' : 'Display Name',
+                    prefixIcon: const Icon(Icons.person_outline_rounded),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _statusCtrl,
+                  decoration: InputDecoration(
+                    labelText: ar ? 'رسالة الحالة' : 'Status Message',
+                    prefixIcon: const Icon(Icons.info_outline_rounded),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: quickStatuses
+                      .map((st) => ActionChip(
+                            label: Text(st, style: const TextStyle(fontSize: 12)),
+                            backgroundColor: const Color(0xFFF1F5F9),
+                            onPressed: () => setState(() => _statusCtrl.text = st),
+                          ))
+                      .toList(),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        padding: const EdgeInsets.symmetric(vertical: 12)),
+                    onPressed: () async {
+                      final newName = _nameCtrl.text.trim();
+                      final newStatus = _statusCtrl.text.trim();
+                      if (newName.isEmpty) return;
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.setString('display_name', newName);
+                      await prefs.setString('display_status', newStatus);
+                      setState(() {
+                        _myName = newName;
+                        _myStatus = newStatus;
+                      });
+                      await _broadcastEncryptedPresence();
+                      await _syncProfileToAllPeers();
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text(ar
+                              ? '✅ تم حفظ الملف الشخصي ومزامنته فوراً!'
+                              : '✅ Profile saved & synced!')));
+                    },
+                    icon: const Icon(Icons.check_rounded),
+                    label: Text(ar ? 'حفظ الملف الشخصي' : 'Save Profile'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                Text(
+                  ar ? 'باركود الدعوة الخاص بك' : 'Your Invite QR Code',
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                        color: const Color(0xFF2563EB).withValues(alpha: 0.25), width: 2),
+                  ),
+                  child: QrImageView(
+                    data: qrData,
+                    version: QrVersions.auto,
+                    size: 200,
+                    backgroundColor: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SelectableText(
+                  'ID: $_myNodeId',
+                  style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 15,
+                      color: Color(0xFF2563EB),
+                      fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: qrData));
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(ar ? '✅ تم نسخ رابط الدعوة المباشر' : '✅ Invite link copied')));
+                  },
+                  icon: const Icon(Icons.copy_rounded, size: 18),
+                  label: Text(ar ? 'نسخ رابط الدعوة' : 'Copy Invite Link'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent),
+            title: Text(ar ? 'حذف جميع الرسائل من الهاتف نهائياً' : 'Wipe All Local Messages'),
+            onTap: () async {
+              setState(() => _messages.clear());
+              await _saveLocalData();
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class QrScannerScreen extends StatefulWidget {
+  final bool isArabic;
+  const QrScannerScreen({super.key, required this.isArabic});
+
+  @override
+  State<QrScannerScreen> createState() => _QrScannerScreenState();
+}
+
+class _QrScannerScreenState extends State<QrScannerScreen> {
+  final MobileScannerController _camCtrl = MobileScannerController(
+    detectionSpeed: DetectionSpeed.noDuplicates,
+    facing: CameraFacing.back,
+    autoStart: true,
+  );
+  bool _done = false;
+
+  @override
+  void dispose() {
+    _camCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickQrFromGallery() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (res == null || res.files.single.path == null) return;
+    final capture = await _camCtrl.analyzeImage(res.files.single.path!);
+    if (capture == null || _done) return;
+    for (final barcode in capture.barcodes) {
+      final val = barcode.rawValue ?? '';
+      if (val.startsWith('p2pdirect://') || val.startsWith('P2P://')) {
+        _done = true;
+        if (mounted) Navigator.pop(context, val);
+        return;
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
