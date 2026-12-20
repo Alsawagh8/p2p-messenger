@@ -141,7 +141,7 @@ pub extern "C" fn p2p_start_iroh_node(
                         if let Ok(conn) = incoming.await {
                             if let Ok(mut recv) = conn.accept_uni().await {
                                 // Allow up to 64 MB per P2P transfer
-                                if let Ok(bytes) = recv.read_to_end(256 * 1024 * 1024).await {
+                                if let Ok(bytes) = recv.read_to_end(512 * 1024 * 1024).await {
                                     if !bytes.is_empty() {
                                         let ts = std::time::SystemTime::now()
                                             .duration_since(std::time::UNIX_EPOCH)
@@ -181,7 +181,7 @@ pub extern "C" fn p2p_send_iroh_envelope(
     };
 
     runtime().spawn(async move {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(15), async move {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(600), async move {
             if let Ok(conn) = ep.connect(peer_id, P2P_ALPN).await {
                 if let Ok(mut send) = conn.open_uni().await {
                     let _ = send.write_all(payload.as_bytes()).await;

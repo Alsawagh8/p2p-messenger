@@ -52,7 +52,9 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
     FastCallBus.instance.isScreenOpen = true;
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
-    AudioPlayer.global.setAudioContext(AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: _speakerOn, contentType: AndroidContentType.speech, usageType: AndroidUsageType.voiceCommunication, audioFocus: AndroidAudioFocus.none)));
+    final callCtx = AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: true, contentType: AndroidContentType.music, usageType: AndroidUsageType.media, audioMode: AndroidAudioMode.normal, audioFocus: AndroidAudioFocus.none));
+    _player.setAudioContext(callCtx);
+    _player2.setAudioContext(callCtx);
     if (widget.isIncoming) {
       _nativeCallChannel.invokeMethod('startRingtone').catchError((_) {});
     } else {
@@ -228,7 +230,7 @@ class _FastP2PCallScreenState extends State<FastP2PCallScreen> {
                       : Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                           IconButton.filled(style: IconButton.styleFrom(backgroundColor: _muted ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_muted ? Icons.mic_off_rounded : Icons.mic_rounded, color: _muted ? Colors.black : Colors.white), onPressed: () => setState(() => _muted = !_muted)),
                           if (widget.isVideo && _cameras.length > 1) IconButton.filled(style: IconButton.styleFrom(backgroundColor: Colors.white12, padding: const EdgeInsets.all(16)), icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white), onPressed: () async { _camIdx = (_camIdx + 1) % _cameras.length; await _bindCamera(_cameras[_camIdx]); }),
-                          IconButton.filled(style: IconButton.styleFrom(backgroundColor: _speakerOn ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded, color: _speakerOn ? Colors.black : Colors.white), onPressed: () async { setState(() => _speakerOn = !_speakerOn); await AudioPlayer.global.setAudioContext(AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: _speakerOn, contentType: AndroidContentType.speech, usageType: AndroidUsageType.voiceCommunication, audioFocus: AndroidAudioFocus.none))); }),
+                          IconButton.filled(style: IconButton.styleFrom(backgroundColor: _speakerOn ? Colors.white : Colors.white12, padding: const EdgeInsets.all(16)), icon: Icon(_speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded, color: _speakerOn ? Colors.black : Colors.white), onPressed: () async { setState(() => _speakerOn = !_speakerOn); final ctx = AudioContext(android: AudioContextAndroid(isSpeakerphoneOn: _speakerOn, contentType: AndroidContentType.music, usageType: _speakerOn ? AndroidUsageType.media : AndroidUsageType.voiceCommunication, audioMode: AndroidAudioMode.normal, audioFocus: AndroidAudioFocus.none)); await _player.setAudioContext(ctx); await _player2.setAudioContext(ctx); }),
                           FloatingActionButton.large(heroTag: 'end', backgroundColor: Colors.redAccent, onPressed: () => _endCallCleanly(), child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 34)),
                         ]),
                 ),
