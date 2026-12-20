@@ -62,6 +62,21 @@ class RustCryptoBridge {
     _free = lib.lookupFunction<_FreeNative, _FreeDart>('p2p_free_string');
   }
 
+  void pushMediaPacket(String peerIrohId, String packetJson) {
+    final p1 = peerIrohId.toNativeUtf8();
+    final p2 = packetJson.toNativeUtf8();
+    final res = _pushMediaPacket(p1, p2);
+    calloc.free(p1); calloc.free(p2);
+    _free(res);
+  }
+
+  List<String> pollMediaPackets() {
+    final res = _pollMediaPackets();
+    final txt = res.toDartString();
+    _free(res);
+    try { return (jsonDecode(txt) as List).map((e) => e.toString()).toList(); } catch (_) { return []; }
+  }
+
   factory RustCryptoBridge() => _instance ??= RustCryptoBridge._();
 
   Map<String, dynamic> generateIdentity() {
