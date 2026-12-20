@@ -1479,7 +1479,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return InkWell(
           onTap: () {
             _activeChatPeerId = peer.nodeId;
-            unawaited(_sendCallSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
+            unawaited(_sendControlSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
             SharedPreferences.getInstance()
                 .then((p) => p.setString('active_chat_peer', peer.nodeId));
             _notifications.cancel(_peerNotifId(peer.nodeId));
@@ -1492,8 +1492,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   isArabic: ar,
                   messages: _messages,
                   onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
-                  onVoiceCall: () => _startOutgoingCall(peer, isVideo: false),
-                  onVideoCall: () => _startOutgoingCall(peer, isVideo: true),
+                  onVoiceCall: () => _startWebRtcCall(peer, isVideo: false),
+                  onVideoCall: () => _startWebRtcCall(peer, isVideo: true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
                       _sendMessageToPeer(targetPeer, '',
                           fileName: fName, filePath: fPath),
