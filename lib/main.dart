@@ -45,6 +45,8 @@ class RustCryptoBridge {
   late final _OneStrDart _getIrohId;
   late final _TwoStrDart _startIrohNode;
   late final _TwoStrDart _sendIrohEnvelope;
+  late final _TwoStrDart _pushMediaPacket;
+  late final _OneStrDart _pollMediaPackets;
   late final _FreeDart _free;
 
   RustCryptoBridge._() {
@@ -55,6 +57,8 @@ class RustCryptoBridge {
     _getIrohId = lib.lookupFunction<_OneStrNative, _OneStrDart>('p2p_get_iroh_id');
     _startIrohNode = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_start_iroh_node');
     _sendIrohEnvelope = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_send_iroh_envelope');
+    _pushMediaPacket = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_push_media_packet');
+    _pollMediaPackets = lib.lookupFunction<_OneStrNative, _OneStrDart>('p2p_poll_media_packets');
     _free = lib.lookupFunction<_FreeNative, _FreeDart>('p2p_free_string');
   }
 
@@ -998,6 +1002,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
+    Timer.periodic(const Duration(milliseconds: 45), (_) {
+      if (!FastCallBus.instance.isScreenOpen || _mySecretKey.isEmpty) return;
+      for (final raw in _crypto.pollMediaPackets()) {
+        try {
+          final env = jsonDecode(raw) as Map<String, dynamic>;
+          final kind = (env['kind'] ?? '').toString();
+          final fromId = (env['fromNodeId'] ?? '').toString();
+          final fromName = (env['fromName'] ?? '').toString();
+          final fromPub = (env['fromPublicKey'] ?? '').toString();
+          final pkt = (env['packet'] ?? '').toString();
+          if (fromId.isEmpty || fromPub.isEmpty) continue;
+          final dec = jsonDecode(_crypto.decryptText(_mySecretKey, fromPub, pkt)) as Map<String, dynamic>;
+          if (!dec.containsKey('error')) _handleCallSignal(kind, fromId, fromName, dec);
+        } catch (_) {}
+      }
+    });
     _flushTimer = Timer.periodic(const Duration(milliseconds: 120), (_) async {
       final p = await SharedPreferences.getInstance();
       await p.reload();
@@ -1627,7 +1647,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     if (peer.irohId.isNotEmpty) {
       try {
-        _crypto.sendIrohEnvelope(peer.irohId, env);
+        if (signalKind == 'CALL_AUDIO' || signalKind == 'CALL_VIDEO') {
+          _crypto.pushMediaPacket(peer.irohId, env);
+        } else {
+          _crypto.sendIrohEnvelope(peer.irohId, env);
+        }
       } catch (_) {}
     }
   }
