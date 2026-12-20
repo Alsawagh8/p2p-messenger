@@ -380,6 +380,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   String _myName = '';
   String _myStatus = '';
   String _myAvatarPath = '';
+  int _myProfileVer = 0;
+  final Map<String, int> _peerProfileVers = {};
+  final Map<String, int> _lastReactionTs = {};
+  final List<Map<String, dynamic>> _pendingReactions = [];
   String _localIp = '';
   String? _activeChatPeerId;
 
@@ -409,6 +413,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
       _flushPendingMessages();
+      _flushPendingReactions();
+      for (final peer in _contacts.values) {
+        unawaited(_sendHandshakeToPeer(peer));
+      }
     }
   }
 
@@ -586,10 +594,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _myName = name;
       _myStatus = status;
       _myAvatarPath = avatarPath;
+      _myProfileVer = prefs.getInt('my_profile_ver') ?? 0;
     });
+    final prRaw = prefs.getString('pending_reactions');
+    if (prRaw != null && prRaw.isNotEmpty) {
+      try {
+        for (final x in (jsonDecode(prRaw) as List)) {
+          _pendingReactions.add(Map<String, dynamic>.from(x as Map));
+        }
+      } catch (_) {}
+    }
 
     await _startPrivateNetworkEngines();
     await _startIrohInternetEngine();
+    for (final peer in _contacts.values) {
+      unawaited(_sendHandshakeToPeer(peer));
+    }
   }
 
   Future<String> _detectLocalIp() async {
@@ -687,6 +707,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await p.reload();
       _reloadFromPrefsIfNeeded();
       _flushPendingMessages();
+      _flushPendingReactions();
     });
   }
 
@@ -723,6 +744,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'nodeId': _myNodeId,
       'name': _myName,
       'status': _myStatus,
+      'profileVer': _myProfileVer,
       'port': messagePort,
     });
     for (final peer in _contacts.values) {
@@ -774,19 +796,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
       final fromStatus = (env['fromStatus'] ?? '').toString();
       final fromAvatarB64 = env['fromAvatarB64'] as String?;
+      final incomingVer = (env['profileVer'] as num?)?.toInt() ?? 0;
+      final localVer = _peerProfileVers[fromId] ?? 0;
+
       if (fromStatus.isNotEmpty) _contacts[fromId]!.status = fromStatus;
-      if (fromAvatarB64 != null && fromAvatarB64.isNotEmpty) {
+      if (fromAvatarB64 != null && fromAvatarB64.isNotEmpty && (incomingVer == 0 || incomingVer >= localVer)) {
         final oldPath = _contacts[fromId]!.avatarPath;
         if (oldPath.isNotEmpty && File(oldPath).existsSync()) {
           await FileImage(File(oldPath)).evict();
           try { await File(oldPath).delete(); } catch (_) {}
         }
         final dir = await getApplicationDocumentsDirectory();
-        final avFile = File('${dir.path}/avatar_${fromId}_$now.jpg');
+        final avDir = Directory('${dir.path}/avatars');
+        await avDir.create(recursive: true);
+        final avFile = File('${avDir.path}/avatar_${fromId}_${incomingVer > 0 ? incomingVer : now}.jpg');
         await avFile.writeAsBytes(base64Decode(fromAvatarB64));
         _contacts[fromId]!.avatarPath = avFile.path;
+        if (incomingVer > 0) _peerProfileVers[fromId] = incomingVer;
+      } else if (incomingVer > localVer && kind != 'PROFILE_REQ') {
+        unawaited(_sendControlSignal(_contacts[fromId]!, 'PROFILE_REQ', {'wantVer': incomingVer}));
       }
 
+      if (kind == 'PROFILE_REQ') {
+        await _syncProfileToPeer(_contacts[fromId]!);
+        return;
+      }
       if (kind == 'HELLO' || kind == 'PROFILE') {
         await _saveLocalData();
         if (mounted) setState(() {});
@@ -796,21 +830,33 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
+      if (kind == 'REACT_ACK') {
+        final ackTs = (decMap['reactTs'] as num?)?.toInt() ?? 0;
+        if (ackTs > 0) {
+          _pendingReactions.removeWhere((r) => r['reactTs'] == ackTs);
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('pending_reactions', jsonEncode(_pendingReactions));
+        }
+        return;
+      }
       if (kind == 'REACT') {
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         final emoji = (decMap['emoji'] ?? '').toString();
-        bool found = false;
-        for (final m in _messages) {
-          if (m.id == targetId) {
-            m.reaction = emoji.isEmpty ? null : emoji;
-            found = true;
+        final reactTs = (decMap['reactTs'] as num?)?.toInt() ?? 0;
+        final prevTs = _lastReactionTs[targetId] ?? 0;
+        if (reactTs == 0 || reactTs >= prevTs) {
+          if (reactTs > 0) _lastReactionTs[targetId] = reactTs;
+          for (final m in _messages) {
+            if (m.id == targetId) {
+              m.reaction = emoji.isEmpty ? null : emoji;
+            }
           }
+          await _saveLocalData();
+          if (mounted) setState(() {});
         }
-        if (!found && _messages.isNotEmpty) {
-          _messages.last.reaction = emoji.isEmpty ? null : emoji;
+        if (reactTs > 0) {
+          unawaited(_sendControlSignal(_contacts[fromId]!, 'REACT_ACK', {'reactTs': reactTs}));
         }
-        await _saveLocalData();
-        if (mounted) setState(() {});
         return;
       }
 
@@ -886,26 +932,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
   }
 
-  Future<void> _syncProfileToAllPeers() async {
+  Future<void> _syncProfileToPeer(PeerContact peer) async {
     String? avatarB64;
     if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
       final bytes = await File(_myAvatarPath).readAsBytes();
       avatarB64 = base64Encode(bytes);
     }
+    final packetJson = _crypto.encryptText(
+        _mySecretKey, peer.publicKeyB64, 'P2P_PROFILE_SYNC');
+    final envelope = jsonEncode({
+      'kind': 'PROFILE',
+      'fromNodeId': _myNodeId,
+      'fromName': _myName,
+      'fromStatus': _myStatus,
+      'profileVer': _myProfileVer,
+      'fromAvatarB64': avatarB64,
+      'fromPublicKey': _myPublicKey,
+      'fromIrohId': _myIrohId,
+      'packet': packetJson,
+    });
+    await _sendEnvelopeDual(peer, envelope);
+  }
+
+  Future<void> _syncProfileToAllPeers() async {
     for (final peer in _contacts.values) {
-      final packetJson = _crypto.encryptText(
-          _mySecretKey, peer.publicKeyB64, 'P2P_PROFILE_SYNC');
-      final envelope = jsonEncode({
-        'kind': 'PROFILE',
-        'fromNodeId': _myNodeId,
-        'fromName': _myName,
-        'fromStatus': _myStatus,
-        'fromAvatarB64': avatarB64,
-        'fromPublicKey': _myPublicKey,
-        'fromIrohId': _myIrohId,
-        'packet': packetJson,
-      });
-      await _sendEnvelopeDual(peer, envelope);
+      await _syncProfileToPeer(peer);
     }
   }
 
@@ -918,6 +969,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, 'P2P_HANDSHAKE');
     final envelope = jsonEncode({
       'kind': 'HELLO',
+      'profileVer': _myProfileVer,
       'fromNodeId': _myNodeId,
       'fromName': _myName,
       'fromStatus': _myStatus,
@@ -1193,12 +1245,25 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (res == null || res.files.single.path == null) return;
     final src = File(res.files.single.path!);
     final dir = await getApplicationDocumentsDirectory();
-    final dst = File('${dir.path}/my_permanent_avatar.jpg');
-    if (dst.existsSync()) { await FileImage(dst).evict(); }
+    final avDir = Directory('${dir.path}/avatars');
+    await avDir.create(recursive: true);
+    if (_myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync()) {
+      await FileImage(File(_myAvatarPath)).evict();
+      try { await File(_myAvatarPath).delete(); } catch (_) {}
+    }
+    final ver = DateTime.now().millisecondsSinceEpoch;
+    final dst = File('${avDir.path}/my_avatar_$ver.jpg');
     final rawBytes = await src.readAsBytes();
     final compBytes = await _compressAvatarBytes(rawBytes);
     await dst.writeAsBytes(compBytes);
-    setState(() => _myAvatarPath = dst.path);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('my_avatar_path', dst.path);
+    await prefs.setInt('my_profile_ver', ver);
+    setState(() {
+      _myAvatarPath = dst.path;
+      _myProfileVer = ver;
+    });
+    await _syncProfileToAllPeers();
   }
 
   @override
@@ -1273,15 +1338,45 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  int _lastFlushReactMs = 0;
+
+  Future<void> _flushPendingReactions() async {
+    if (_pendingReactions.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastFlushReactMs < 1500) return;
+    _lastFlushReactMs = nowMs;
+    for (final item in List<Map<String, dynamic>>.from(_pendingReactions)) {
+      final peer = _contacts[item['peerNodeId']];
+      if (peer != null) {
+        unawaited(_sendControlSignal(peer, 'REACT', {
+          'targetMsgId': item['targetMsgId'],
+          'emoji': item['emoji'],
+          'reactTs': item['reactTs'],
+        }));
+      }
+    }
+  }
+
   Future<void> _sendReactionToPeer(
       PeerContact peer, ChatMessage targetMsg, String? emoji) async {
+    final reactTs = DateTime.now().microsecondsSinceEpoch;
     setState(() {
       targetMsg.reaction = emoji;
     });
+    _pendingReactions.removeWhere((r) => r['targetMsgId'] == targetMsg.id);
+    _pendingReactions.add({
+      'peerNodeId': peer.nodeId,
+      'targetMsgId': targetMsg.id,
+      'emoji': emoji ?? '',
+      'reactTs': reactTs,
+    });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('pending_reactions', jsonEncode(_pendingReactions));
     await _saveLocalData();
     await _sendControlSignal(peer, 'REACT', {
       'targetMsgId': targetMsg.id,
       'emoji': emoji ?? '',
+      'reactTs': reactTs,
     });
   }
 
@@ -1646,12 +1741,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       final newName = _nameCtrl.text.trim();
                       final newStatus = _statusCtrl.text.trim();
                       if (newName.isEmpty) return;
+                      final ver = DateTime.now().millisecondsSinceEpoch;
                       final prefs = await SharedPreferences.getInstance();
                       await prefs.setString('display_name', newName);
                       await prefs.setString('display_status', newStatus);
+                      await prefs.setInt('my_profile_ver', ver);
                       setState(() {
                         _myName = newName;
                         _myStatus = newStatus;
+                        _myProfileVer = ver;
                       });
                       await _broadcastEncryptedPresence();
                       await _syncProfileToAllPeers();
@@ -2399,12 +2497,31 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     backgroundColor: Color(0xFFDBEAFE),
                                     child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB)),
                                   ),
-                                  title: Text(ar ? 'صورة أو فيديو من المعرض' : 'Gallery Photo or Video',
+                                  title: Text(ar ? 'اختيار صورة من المعرض' : 'Choose Photo from Gallery',
                                       style: const TextStyle(fontWeight: FontWeight.bold)),
                                   onTap: () async {
                                     Navigator.pop(ctx);
-                                    await Permission.photos.request();
-                                    final res = await FilePicker.platform.pickFiles(type: FileType.media);
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.image);
+                                    if (res != null && res.files.single.path != null) {
+                                      await widget.onSend(_msgCtrl.text.trim(),
+                                          fileName: res.files.single.name,
+                                          filePath: res.files.single.path);
+                                      _msgCtrl.clear();
+                                      setState(() {});
+                                      _jumpToLatest();
+                                    }
+                                  },
+                                ),
+                                ListTile(
+                                  leading: const CircleAvatar(
+                                    backgroundColor: Color(0xFFDBEAFE),
+                                    child: Icon(Icons.video_library_rounded, color: Color(0xFF2563EB)),
+                                  ),
+                                  title: Text(ar ? 'اختيار فيديو من المعرض' : 'Choose Video from Gallery',
+                                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                                  onTap: () async {
+                                    Navigator.pop(ctx);
+                                    final res = await FilePicker.platform.pickFiles(type: FileType.video);
                                     if (res != null && res.files.single.path != null) {
                                       await widget.onSend(_msgCtrl.text.trim(),
                                           fileName: res.files.single.name,
@@ -2710,6 +2827,9 @@ Future<void> _saveMediaToPublicGallery(
     final ext = sourcePath.split('.').last;
     final dest = File('$folder/P2P_${DateTime.now().millisecondsSinceEpoch}.$ext');
     await File(sourcePath).copy(dest.path);
+    try {
+      await const MethodChannel('p2p_direct/deeplink').invokeMethod('scanMedia', {'path': dest.path});
+    } catch (_) {}
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ar ? '✅ تم الحفظ في معرض الهاتف بنجاح!' : '✅ Saved to phone gallery!'),

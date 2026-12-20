@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 58")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.0.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 59")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.1.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -47,6 +47,8 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
     '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
     '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>',
     '<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>',
     '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>',
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>',
@@ -75,12 +77,82 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
+        <service android:name=".KeepAliveService" android:foregroundServiceType="dataSync" android:exported="false" />
 """
 s = s.replace("</activity>", services_xml, 1)
 open(p, "w", encoding="utf-8").write(s)
 
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
+
+keep_alive_kt = """package io.github.alsawagh8.p2p_messenger
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+
+class KeepAliveService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val channelId = "p2p_silent_keepalive"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val ch = NotificationChannel(channelId, "Background Connection", NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        val notif = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
+            .setOngoing(true)
+            .build()
+        startForeground(7702, notif)
+
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Direct::KeepAlive")
+                wakeLock?.acquire()
+            }
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            if (wifiLock == null) {
+                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Direct::WifiKeepAlive")
+                wifiLock?.acquire()
+            }
+        } catch (_: Exception) {}
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        try { wakeLock?.release() } catch (_: Exception) {}
+        try { wifiLock?.release() } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        fun start(ctx: Context) {
+            val i = Intent(ctx, KeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
+            else ctx.startService(i)
+        }
+    }
+}
+"""
+open(f"{pkg_dir}/KeepAliveService.kt", "w", encoding="utf-8").write(keep_alive_kt)
 
 main_kt = """package io.github.alsawagh8.p2p_messenger
 
@@ -106,6 +178,13 @@ class MainActivity: FlutterActivity() {
         linkChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getInitialLink" -> { result.success(initialLink); initialLink = null }
+                "scanMedia" -> {
+                    val path = call.argument<String>("path")
+                    if (!path.isNullOrEmpty()) {
+                        android.media.MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                    }
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

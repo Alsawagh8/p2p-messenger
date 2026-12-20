@@ -87,15 +87,19 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
   Future<void> _initWebRtc() async {
     await [Permission.microphone, if (widget.isVideo) Permission.camera].request();
+    await Helper.setAndroidAudioConfiguration(AndroidAudioConfiguration(
+      manageAudioFocus: true,
+      androidAudioMode: AndroidAudioMode.inCommunication,
+      androidAudioFocusMode: AndroidAudioFocusMode.gain,
+      androidAudioStreamType: AndroidAudioStreamType.voiceCall,
+      androidAudioAttributesUsageType: AndroidAudioAttributesUsageType.voiceCommunication,
+      androidAudioAttributesContentType: AndroidAudioAttributesContentType.speech,
+    ));
     await _localRenderer.initialize();
     await _remoteRenderer.initialize();
 
     final config = <String, dynamic>{
-      'iceServers': [
-        {'urls': 'stun:google.com'},
-        {'urls': 'stun:google.com'},
-        {'urls': 'stun:cloudflare.com'},
-      ],
+      'iceServers': [{'urls': 'stun:stun.l.google.com:19302'}, {'urls': 'stun:stun1.l.google.com:19302'}],
       'sdpSemantics': 'unified-plan',
     };
 
