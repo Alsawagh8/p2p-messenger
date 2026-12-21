@@ -125,44 +125,48 @@ pub extern "C" fn p2p_start_iroh_node(
 
     let rt = runtime();
     let bind_res = rt.block_on(async {
-        Endpoint::builder(presets::N0)
-            .secret_key(sk)
-            .alpns(vec![P2P_ALPN.to_vec()])
-            .bind()
-            .await
+        tokio::time::timeout(
+            std::time::Duration::from_secs(12),
+            Endpoint::builder(presets::N0)
+                .secret_key(sk)
+                .alpns(vec![P2P_ALPN.to_vec()])
+                .bind(),
+        )
+        .await
     });
 
     match bind_res {
-        Ok(ep) => {
+        Ok(Ok(ep)) => {
             let my_id = ep.id().to_string();
-            let _ = IROH_ENDPOINT.set(ep.clone());
-            let inbox_arc = Arc::new(inbox);
-            rt.spawn(async move {
-                let _ = tokio::fs::create_dir_all(&*inbox_arc).await;
-                while let Some(incoming) = ep.accept().await {
-                    let dir = inbox_arc.clone();
-                    tokio::spawn(async move {
-                        if let Ok(conn) = incoming.await {
-                            if let Ok(mut recv) = conn.accept_uni().await {
-                                // Allow up to 64 MB per P2P transfer
-                                if let Ok(bytes) = recv.read_to_end(512 * 1024 * 1024).await {
-                                    if !bytes.is_empty() {
-                                        let ts = std::time::SystemTime::now()
-                                            .duration_since(std::time::UNIX_EPOCH)
-                                            .map(|d| d.as_micros())
-                                            .unwrap_or(0);
-                                        let file_path = dir.join(format!("iroh_in_{}.json", ts));
-                                        let _ = tokio::fs::write(file_path, bytes).await;
+            if IROH_ENDPOINT.set(ep.clone()).is_ok() {
+                let inbox_arc = Arc::new(inbox);
+                rt.spawn(async move {
+                    let _ = tokio::fs::create_dir_all(&*inbox_arc).await;
+                    while let Some(incoming) = ep.accept().await {
+                        let dir = inbox_arc.clone();
+                        tokio::spawn(async move {
+                            if let Ok(conn) = incoming.await {
+                                if let Ok(mut recv) = conn.accept_uni().await {
+                                    if let Ok(bytes) = recv.read_to_end(512 * 1024 * 1024).await {
+                                        if !bytes.is_empty() {
+                                            let ts = std::time::SystemTime::now()
+                                                .duration_since(std::time::UNIX_EPOCH)
+                                                .map(|d| d.as_micros())
+                                                .unwrap_or(0);
+                                            let file_path = dir.join(format!("iroh_in_{}.json", ts));
+                                            let _ = tokio::fs::write(file_path, bytes).await;
+                                        }
                                     }
                                 }
                             }
-                        }
-                    });
-                }
-            });
+                        });
+                    }
+                });
+            }
             to_c_string(serde_json::json!({ "ok": true, "iroh_id": my_id }).to_string())
         }
-        Err(e) => to_c_string(serde_json::json!({ "error": e.to_string() }).to_string()),
+        Ok(Err(e)) => to_c_string(serde_json::json!({ "error": e.to_string() }).to_string()),
+        Err(_) => to_c_string(serde_json::json!({ "error": "bind_timeout" }).to_string()),
     }
 }
 
@@ -188,8 +192,8 @@ pub extern "C" fn p2p_send_iroh_envelope(
     let conns_map = ACTIVE_CONNS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
     let key = peer_str.trim().to_string();
 
-    runtime().spawn(async move {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(600), async move {
+    let send_res = runtime().block_on(async move {
+        tokio::time::timeout(std::time::Duration::from_secs(15), async move {
             let mut cached = conns_map.lock().ok().and_then(|m| m.get(&key).cloned());
             if let Some(ref c) = cached {
                 if c.close_reason().is_some() {
@@ -205,114 +209,34 @@ pub extern "C" fn p2p_send_iroh_envelope(
                         }
                         Ok(new_c)
                     }
-                    Err(e) => Err(e),
+                    Err(e) => Err(e.to_string()),
                 },
             };
-            if let Ok(c) = conn {
-                match c.open_uni().await {
+            match conn {
+                Ok(c) => match c.open_uni().await {
                     Ok(mut send) => {
-                        let _ = send.write_all(payload.as_bytes()).await;
-                        let _ = send.finish();
-                    }
-                    Err(_) => {
-                        if let Ok(mut m) = conns_map.lock() {
-                            m.remove(&key);
+                        if let Err(e) = send.write_all(payload.as_bytes()).await {
+                            if let Ok(mut m) = conns_map.lock() { m.remove(&key); }
+                            return Err(e.to_string());
                         }
+                        let _ = send.finish();
+                        Ok(())
                     }
-                }
+                    Err(e) => {
+                        if let Ok(mut m) = conns_map.lock() { m.remove(&key); }
+                        Err(e.to_string())
+                    }
+                },
+                Err(e) => Err(e),
             }
         })
-        .await;
+        .await
     });
 
-    to_c_string(r#"{"ok":true}"#.to_string())
-}
-
-fn derive_shared_key(my_secret_b64: &str, peer_public_b64: &str) -> Result<[u8; 32], String> {
-    let sec_bytes = B64.decode(my_secret_b64).map_err(|e| e.to_string())?;
-    let pub_bytes = B64.decode(peer_public_b64).map_err(|e| e.to_string())?;
-    if sec_bytes.len() != 32 || pub_bytes.len() != 32 {
-        return Err("Invalid X25519 key length".to_string());
-    }
-    let mut sec_arr = [0u8; 32];
-    let mut pub_arr = [0u8; 32];
-    sec_arr.copy_from_slice(&sec_bytes);
-    pub_arr.copy_from_slice(&pub_bytes);
-
-    let secret = StaticSecret::from(sec_arr);
-    let peer_pub = PublicKey::from(pub_arr);
-    let shared = secret.diffie_hellman(&peer_pub);
-
-    let mut hasher = Sha256::new();
-    hasher.update(b"P2P-MESSENGER-E2EE-V1:");
-    hasher.update(shared.as_bytes());
-    let out = hasher.finalize();
-    let mut key = [0u8; 32];
-    key.copy_from_slice(&out);
-    Ok(key)
-}
-
-#[no_mangle]
-pub extern "C" fn p2p_encrypt_text(
-    my_secret_b64: *const c_char,
-    peer_public_b64: *const c_char,
-    plaintext: *const c_char,
-) -> *mut c_char {
-    let sec = from_c_str(my_secret_b64);
-    let pub_k = from_c_str(peer_public_b64);
-    let plain = from_c_str(plaintext);
-
-    let res = (|| -> Result<String, String> {
-        let key = derive_shared_key(&sec, &pub_k)?;
-        let cipher = ChaCha20Poly1305::new_from_slice(&key).map_err(|e| e.to_string())?;
-        let mut nonce_bytes = [0u8; 12];
-        OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
-        let ct = cipher
-            .encrypt(nonce, plain.as_bytes())
-            .map_err(|e| e.to_string())?;
-        let pkt = EncryptedPacket {
-            nonce_b64: B64.encode(nonce_bytes),
-            ciphertext_b64: B64.encode(ct),
-        };
-        serde_json::to_string(&pkt).map_err(|e| e.to_string())
-    })();
-
-    match res {
-        Ok(json) => to_c_string(json),
-        Err(err) => to_c_string(format!(r#"{{"error":"{}"}}"#, err)),
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn p2p_decrypt_text(
-    my_secret_b64: *const c_char,
-    peer_public_b64: *const c_char,
-    packet_json: *const c_char,
-) -> *mut c_char {
-    let sec = from_c_str(my_secret_b64);
-    let pub_k = from_c_str(peer_public_b64);
-    let pkt_str = from_c_str(packet_json);
-
-    let res = (|| -> Result<String, String> {
-        let pkt: EncryptedPacket = serde_json::from_str(&pkt_str).map_err(|e| e.to_string())?;
-        let key = derive_shared_key(&sec, &pub_k)?;
-        let cipher = ChaCha20Poly1305::new_from_slice(&key).map_err(|e| e.to_string())?;
-        let nonce_bytes = B64.decode(&pkt.nonce_b64).map_err(|e| e.to_string())?;
-        let ct_bytes = B64.decode(&pkt.ciphertext_b64).map_err(|e| e.to_string())?;
-        if nonce_bytes.len() != 12 {
-            return Err("Invalid nonce length".to_string());
-        }
-        let nonce = Nonce::from_slice(&nonce_bytes);
-        let plain_bytes = cipher
-            .decrypt(nonce, ct_bytes.as_ref())
-            .map_err(|_| "Decryption failed".to_string())?;
-        String::from_utf8(plain_bytes).map_err(|e| e.to_string())
-    })();
-
-    match res {
-        Ok(text) => to_c_string(serde_json::json!({ "text": text }).to_string()),
-        Err(err) => to_c_string(serde_json::json!({ "error": err }).to_string()),
+    match send_res {
+        Ok(Ok(())) => to_c_string(r#"{"ok":true}"#.to_string()),
+        Ok(Err(e)) => to_c_string(serde_json::json!({ "ok": false, "error": e }).to_string()),
+        Err(_) => to_c_string(r#"{"ok":false,"error":"send_timeout"}"#.to_string()),
     }
 }
 

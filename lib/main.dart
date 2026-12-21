@@ -773,7 +773,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await inboxDir.create(recursive: true);
       final sec = _mySecretKey;
       final path = inboxDir.path;
-      await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
+      final startRes = RustCryptoBridge().startIrohNode(sec, path);
+      if (startRes['ok'] != true) {
+        Future.delayed(const Duration(seconds: 4), () {
+          if (mounted) unawaited(_startIrohInternetEngine());
+        });
+        return;
+      }
 
       if (_irohPollStarted) return;
       _irohPollStarted = true;
@@ -1084,14 +1090,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
-        final res = RustCryptoBridge().sendIrohEnvelope(target, envelope);
+        final res = await Isolate.run(() => RustCryptoBridge().sendIrohEnvelope(target, envelope));
         if (res['ok'] == true) return true;
       } catch (_) {}
     }
     return false;
   }
 
+  bool _isFlushing = false;
+
   Future<void> _flushPendingMessages() async {
+    if (_isFlushing) return;
+    _isFlushing = true;
+    try {
     bool changed = false;
     for (final m in _messages) {
       if (m.isMe && !m.delivered) {
@@ -1107,6 +1118,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (changed) {
       await _saveLocalData();
       if (mounted) setState(() {});
+    }
+    } finally {
+      _isFlushing = false;
     }
   }
 
@@ -1187,7 +1201,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _tabIndex = 0;
       });
       await _saveLocalData();
-      await _sendHandshakeToPeer(peer);
+      unawaited(_sendHandshakeToPeer(peer));
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted && _contacts.containsKey(peer.nodeId)) {
+          unawaited(_sendHandshakeToPeer(_contacts[peer.nodeId]!));
+        }
+      });
       await _broadcastEncryptedPresence();
       return true;
     } catch (_) {
