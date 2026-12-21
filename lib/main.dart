@@ -316,6 +316,14 @@ String _format12Hour(int ms, bool ar) {
 
 String? _bootErrorMsg;
 
+Map<String, dynamic> _bgStartIrohNode(String sec, String path) {
+  return RustCryptoBridge().startIrohNode(sec, path);
+}
+
+Map<String, dynamic> _bgSendIrohEnvelope(String target, String envelope) {
+  return RustCryptoBridge().sendIrohEnvelope(target, envelope);
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorWidget.builder = (FlutterErrorDetails details) {
@@ -817,7 +825,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await inboxDir.create(recursive: true);
       final sec = _mySecretKey;
       final path = inboxDir.path;
-      final startRes = await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
+      final startRes = await Isolate.run(() => _bgStartIrohNode(sec, path));
       if (startRes['ok'] != true) {
         if (mounted) setState(() => _irohStatusMsg = 'Iroh Err: ${startRes['error'] ?? 'unknown'}');
         Future.delayed(const Duration(seconds: 4), () {
@@ -1136,7 +1144,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
-        final res = await Isolate.run(() => RustCryptoBridge().sendIrohEnvelope(target, envelope));
+        final res = await Isolate.run(() => _bgSendIrohEnvelope(target, envelope));
         if (res['ok'] == true) {
           if (mounted && _lastSendErr.isNotEmpty) setState(() => _lastSendErr = '');
           return true;
