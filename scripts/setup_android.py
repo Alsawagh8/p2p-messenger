@@ -102,10 +102,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.FileProvider
-import java.io.File
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.*
@@ -206,6 +202,14 @@ class WakeReceiver : BroadcastReceiver() {
 open(f"{pkg_dir}/WakeReceiver.kt", "w", encoding="utf-8").write(wake_receiver_kt)
 
 main_kt = """package io.github.alsawagh8.p2p_messenger
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 
 import android.content.Intent
 import android.media.Ringtone
