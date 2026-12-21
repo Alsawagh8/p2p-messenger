@@ -23,6 +23,7 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'package:workmanager/workmanager.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
 typedef _GenIdDart = ffi.Pointer<Utf8> Function();
@@ -173,10 +174,8 @@ class PeerContact {
   String lastSeenLabel(bool ar) {
     if (isOnline) return ar ? 'متصل الآن' : 'Online';
     if (lastSeenMs <= 0) return ar ? 'غير متصل' : 'Offline';
-    final dt = DateTime.fromMillisecondsSinceEpoch(lastSeenMs);
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final mm = dt.minute.toString().padLeft(2, '0');
-    return ar ? 'غير متصل • آخر ظهور $hh:$mm' : 'Offline • Last seen $hh:$mm';
+    final t12 = _format12Hour(lastSeenMs, ar);
+    return ar ? 'غير متصل • آخر ظهور $t12' : 'Offline • Last seen $t12';
   }
 
   Map<String, dynamic> toJson() => {
@@ -305,8 +304,46 @@ Future<void> _sendAnonymousWakePing(String targetNodeId) async {
   } catch (_) {}
 }
 
-void main() {
+String _format12Hour(int ms, bool ar) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+  final h24 = dt.hour;
+  final h12 = h24 == 0 ? 12 : (h24 > 12 ? h24 - 12 : h24);
+  final hh = h12.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  final period = h24 >= 12 ? (ar ? 'م' : 'PM') : (ar ? 'ص' : 'AM');
+  return '$hh:$mm $period';
+}
+
+@pragma('vm:entry-point')
+void _silentBgCallbackDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final sec = prefs.getString('sec_key') ?? '';
+      if (sec.isNotEmpty) {
+        final docs = await getApplicationDocumentsDirectory();
+        final inboxDir = Directory('${docs.path}/iroh_inbox');
+        await inboxDir.create(recursive: true);
+        RustCryptoBridge().startIrohNode(sec, inboxDir.path);
+        await Future.delayed(const Duration(seconds: 3));
+      }
+    } catch (_) {}
+    return Future.value(true);
+  });
+}
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await Workmanager().initialize(_silentBgCallbackDispatcher, isInDebugMode: false);
+    await Workmanager().registerPeriodicTask(
+      'p2p_silent_sync_task',
+      'p2pSilentSync',
+      frequency: const Duration(minutes: 15),
+      constraints: Constraints(networkType: NetworkType.connected),
+      existingWorkPolicy: ExistingWorkPolicy.keep,
+    );
+  } catch (_) {}
   runApp(const P2PMessengerApp());
 }
 
@@ -416,6 +453,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _broadcastEncryptedPresence();
       _flushPendingMessages();
       _flushPendingReactions();
+      unawaited(_startIrohInternetEngine());
       for (final peer in _contacts.values) {
         unawaited(_sendHandshakeToPeer(peer));
       }
@@ -1558,9 +1596,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             : (peer.status.isNotEmpty
                 ? peer.status
                 : (ar ? 'اضغط لبدء المحادثة' : 'Tap to start chat'));
-        final timeStr = lastMsg != null
-            ? '${DateTime.fromMillisecondsSinceEpoch(lastMsg.timestampMs).hour.toString().padLeft(2, '0')}:${DateTime.fromMillisecondsSinceEpoch(lastMsg.timestampMs).minute.toString().padLeft(2, '0')}'
-            : '';
+        final timeStr = lastMsg != null ? _format12Hour(lastMsg.timestampMs, ar) : '';
 
         return InkWell(
           onTap: () {
@@ -2126,10 +2162,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     );
   }
 
-  String _fmtTime(int ms) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
-    return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-  }
+  String _fmtTime(int ms) => _format12Hour(ms, widget.isArabic);
 
   Future<void> _toggleVoiceRecord() async {
     if (_isRecording) {
@@ -2825,7 +2858,7 @@ class PeerMediaScreen extends StatelessWidget {
                                   builder: (_) => FullscreenImageViewer(
                                     imagePath: p.filePath!,
                                     senderName: p.isMe ? (ar ? 'أنت' : 'You') : peer.name,
-                                    sentTime: '${DateTime.fromMillisecondsSinceEpoch(p.timestampMs).hour.toString().padLeft(2, '0')}:${DateTime.fromMillisecondsSinceEpoch(p.timestampMs).minute.toString().padLeft(2, '0')}',
+                                    sentTime: _format12Hour(p.timestampMs, ar),
                                     isArabic: ar,
                                   ),
                                 ),
