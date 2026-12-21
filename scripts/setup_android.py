@@ -34,6 +34,7 @@ if "proguardFiles" not in gs:
         'signingConfig = signingConfigs.getByName("release")',
         'signingConfig = signingConfigs.getByName("release")\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
     )
+gs += '\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }\n'
 open(gp, "w", encoding="utf-8").write(gs)
 
 p = "android/app/src/main/AndroidManifest.xml"
@@ -64,7 +65,7 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
-    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
+    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
 ])
 s = s.replace(
     "<application",
@@ -101,6 +102,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import java.io.File
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.*
@@ -267,6 +272,34 @@ class MainActivity: FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/native")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "isBatteryUnrestricted" -> {
+                        try {
+                            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                            result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pm.isIgnoringBatteryOptimizations(packageName) else true)
+                        } catch (_: Exception) { result.success(false) }
+                    }
+                    "requestUnrestrictedBattery" -> {
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                                if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                                    startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse("package:$packageName") })
+                                }
+                            }
+                            result.success(true)
+                        } catch (_: Exception) { result.success(false) }
+                    }
+                    "shareFile" -> {
+                        try {
+                            val f = File(call.argument<String>("path") ?: "")
+                            if (f.exists()) {
+                                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+                                val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                startActivity(Intent.createChooser(i, "Share QR"))
+                            }
+                            result.success(true)
+                        } catch (_: Exception) { result.success(false) }
+                    }
                     else -> result.notImplemented()
                 }
             }
