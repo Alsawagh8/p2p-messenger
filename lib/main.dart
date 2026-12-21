@@ -890,8 +890,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final packetJson = env['packet'] ?? '';
       if (fromId.isEmpty || fromPub.isEmpty) return;
 
-      final rawDec = jsonDecode(_crypto.decryptText(_mySecretKey, fromPub, packetJson))
-          as Map<String, dynamic>;
+      final decStr = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
+      final Map<String, dynamic> rawDec = decStr.trimLeft().startsWith('{')
+          ? (jsonDecode(decStr) as Map<String, dynamic>)
+          : <String, dynamic>{'text': decStr};
       if (rawDec.containsKey('error')) return;
       final decMap = Map<String, dynamic>.from(rawDec);
       final innerText = decMap['text'];
