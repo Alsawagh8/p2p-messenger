@@ -159,7 +159,12 @@ object SilentSyncRunner {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val i = Intent(appCtx, WakeReceiver::class.java)
             val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 60000L, 15 * 60 * 1000L, pi)
+            val triggerAt = SystemClock.elapsedRealtime() + 120000L
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            } else {
+                am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            }
         } catch (_: Throwable) {}
     }
 
@@ -229,6 +234,7 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        SilentSyncRunner.scheduleAlarm(this)
         // Clean: no background service
 
         initialLink = intent?.dataString

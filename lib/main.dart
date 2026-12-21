@@ -1060,6 +1060,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
+      if (kind == 'GRP_DELETE') {
+        final gid = (decMap['groupId'] ?? '').toString();
+        if (gid.isNotEmpty && _contacts.containsKey(gid)) {
+          _deleteChatOrGroupLocal(gid);
+          await _saveLocalData();
+          if (mounted) setState(() {});
+        }
+        return;
+      }
       if (kind == 'GRP_INVITE') {
         final gid = (decMap['groupId'] ?? '').toString();
         final gName = (decMap['groupName'] ?? 'مجموعة').toString();
@@ -1696,6 +1705,69 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
   }
 
+  void _deleteChatOrGroupLocal(String peerOrGroupId) {
+    final msgIds = _messages.where((m) => m.peerNodeId == peerOrGroupId).map((m) => m.id).toList();
+    for (final id in msgIds) {
+      _removeMessageAndFileById(id);
+    }
+    final c = _contacts.remove(peerOrGroupId);
+    if (c != null && c.avatarPath.isNotEmpty) {
+      _fileExistsMemo.remove(c.avatarPath);
+      try {
+        final f = File(c.avatarPath);
+        if (f.existsSync()) f.deleteSync();
+      } catch (_) {}
+    }
+    _groupAdmins.remove(peerOrGroupId);
+    _disappearHours.remove(peerOrGroupId);
+  }
+
+  void _confirmDeleteChatItem(PeerContact peer) {
+    final isGroup = peer.nodeId.startsWith('GRP_');
+    final isAdmin = isGroup && _groupAdmins[peer.nodeId] == _myNodeId;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isGroup
+            ? (ar ? 'حذف المجموعة' : 'Delete Group')
+            : (ar ? 'حذف الدردشة' : 'Delete Chat')),
+        content: Text(ar
+            ? 'هل تريد حذف "${peer.name}" وجميع رسائلها وملفاتها من هاتفك؟'
+            : 'Delete "${peer.name}" and all its messages & media?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ar ? 'إلغاء' : 'Cancel')),
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              _deleteChatOrGroupLocal(peer.nodeId);
+              await _saveLocalData();
+              if (mounted) setState(() {});
+            },
+            child: Text(ar ? 'حذف لدي' : 'Delete for me', style: const TextStyle(color: Colors.redAccent)),
+          ),
+          if (isAdmin)
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+              onPressed: () async {
+                Navigator.pop(ctx);
+                final memberIds = peer.irohId.split(',').where((e) => e.isNotEmpty).toList();
+                for (final mid in memberIds) {
+                  final mPeer = _contacts[mid];
+                  if (mPeer != null) {
+                    unawaited(_sendControlSignal(mPeer, 'GRP_DELETE', {'groupId': peer.nodeId}));
+                  }
+                }
+                _deleteChatOrGroupLocal(peer.nodeId);
+                await _saveLocalData();
+                if (mounted) setState(() {});
+              },
+              child: Text(ar ? 'حذف للجميع' : 'Delete for all'),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _removeMessageAndFileById(String msgId) {
     final toRemove = _messages.where((m) => m.id == msgId).toList();
     for (final m in toRemove) {
@@ -1954,6 +2026,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final timeStr = lastMsg != null ? _format12Hour(lastMsg.timestampMs, ar) : '';
 
         return InkWell(
+          onLongPress: () => _confirmDeleteChatItem(peer),
           onTap: () {
             _activeChatPeerId = peer.nodeId;
             unawaited(_sendControlSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
