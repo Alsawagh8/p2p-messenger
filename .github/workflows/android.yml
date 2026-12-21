@@ -97,7 +97,7 @@ jobs:
 
       - name: Build Release APK
         run: |
-          flutter build apk --release --no-pub --no-pub --target-platform android-arm64
+          flutter build apk --release --no-pub
           APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
 

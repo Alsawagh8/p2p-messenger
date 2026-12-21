@@ -219,7 +219,6 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Clean: no background service
 
-        SilentSyncWorker.schedulePeriodic(this)
         initialLink = intent?.dataString
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         linkChannel?.setMethodCallHandler { call, result ->
