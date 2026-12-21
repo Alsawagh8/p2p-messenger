@@ -20,15 +20,16 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 65")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.7.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 66")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
         "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
         1,
     )
-    gs += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n    implementation("androidx.work:work-runtime-ktx:2.9.1")\n}\n'
+    gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("androidx.work:work-runtime-ktx:2.9.1") }\n'
 if "proguardFiles" not in gs:
     gs = gs.replace(
         'signingConfig = signingConfigs.getByName("release")',
@@ -200,88 +201,147 @@ class WakeReceiver : BroadcastReceiver() {
 """
 open(f"{pkg_dir}/WakeReceiver.kt", "w", encoding="utf-8").write(wake_receiver_kt)
 
-main_activity_kt = """package io.github.alsawagh8.p2p_messenger
+main_kt = """package io.github.alsawagh8.p2p_messenger
 
-import android.app.KeyguardManager
-import android.content.Context
 import android.content.Intent
-import android.media.MediaScannerConnection
-import android.os.Build
-import android.os.Bundle
-import android.os.PowerManager
-import android.view.WindowManager
-import io.flutter.embedding.android.FlutterFragmentActivity
+import android.media.Ringtone
+import android.media.RingtoneManager
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterFragmentActivity() {
+class MainActivity: FlutterActivity() {
     private var initialLink: String? = null
     private var linkChannel: MethodChannel? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        SilentSyncWorker.schedulePeriodic(this)
-        initialLink = intent?.dataString
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        intent.dataString?.let { link ->
-            linkChannel?.invokeMethod("onDeepLink", link)
-        }
-    }
+    private var ringtone: Ringtone? = null
+    private var toneGen: android.media.ToneGenerator? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Clean: no background service
+
+        SilentSyncWorker.schedulePeriodic(this)
+        initialLink = intent?.dataString
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         linkChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
-                "getInitialLink" -> {
-                    result.success(initialLink)
-                    initialLink = null
-                }
-                "scanMedia" -> {
-                    val path = call.argument<String>("path")
-                    if (!path.isNullOrEmpty()) {
-                        MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
-                    }
-                    result.success(true)
-                }
+                "getInitialLink" -> { result.success(initialLink); initialLink = null }
                 "wakeScreenForCall" -> {
                     try {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
                             setShowWhenLocked(true)
                             setTurnScreenOn(true)
-                            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                            val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
                             km.requestDismissKeyguard(this, null)
                         }
                         window.addFlags(
-                            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                            WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                            android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                            android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                            android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                            android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                         )
-                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                        val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
                         val wl = pm.newWakeLock(
-                            PowerManager.FULL_WAKE_LOCK or
-                            PowerManager.ACQUIRE_CAUSES_WAKEUP or
-                            PowerManager.ON_AFTER_RELEASE,
+                            android.os.PowerManager.FULL_WAKE_LOCK or
+                            android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                            android.os.PowerManager.ON_AFTER_RELEASE,
                             "Direct::IncomingCallWake"
                         )
                         wl.acquire(15000L)
                         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                         }
                         if (launchIntent != null) startActivity(launchIntent)
                     } catch (_: Exception) {}
                     result.success(true)
                 }
+                "scanMedia" -> {
+                    val path = call.argument<String>("path")
+                    if (!path.isNullOrEmpty()) {
+                        android.media.MediaScannerConnection.scanFile(this, arrayOf(path), null, null)
+                    }
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/native")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let { linkChannel?.invokeMethod("onLink", it) }
     }
 }
 """
-open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(main_activity_kt)
-print("✅ setup_android.py & Kotlin classes rewritten cleanly!")
+open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(main_kt)
+
+open("android/app/proguard-rules.pro", "w", encoding="utf-8").write("""-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.** { *; }
+-dontwarn com.google.mlkit.**
+""")
+
+def _save_png(path, w, h, pixels):
+    raw = bytearray()
+    for y in range(h):
+        raw.append(0)
+        raw.extend(pixels[y * w * 4 : (y + 1) * w * 4])
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b"")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "wb").write(png)
+
+def _in_rr(x, y, x0, y0, x1, y1, r):
+    cx = max(x0 + r, min(x, x1 - r))
+    cy = max(y0 + r, min(y, y1 - r))
+    return (x - cx)**2 + (y - cy)**2 <= r*r
+
+def _render_app_icon(S):
+    buf = bytearray(S * S * 4)
+    sc = S / 512.0
+    for y in range(S):
+        for x in range(S):
+            idx = (y * S + x) * 4
+            if not _in_rr(x, y, 0, 0, S-1, S-1, int(110*sc)):
+                buf[idx:idx+4] = b"\x00\x00\x00\x00"
+                continue
+            t = (x + y) / (2.0 * S)
+            c = (int(24 + 18*t), int(56 + 48*t), int(148 + 90*t), 255)
+            nx, ny = x / sc, y / sc
+            dist = math.hypot(nx - 256, ny - 208)
+            if ny < 185 and (90 <= dist <= 104 or 56 <= dist <= 70):
+                c = (186, 230, 253, 255)
+            if _in_rr(nx, ny, 82, 200, 254, 344, 48):
+                c = (255, 255, 255, 255)
+                if (nx - 168)**2 + (ny - 246)**2 <= 21**2 or ((nx - 168)**2 / 42**2 + (ny - 314)**2 / 34**2 <= 1.0 and ny <= 322):
+                    c = (37, 99, 235, 255)
+            if _in_rr(nx, ny, 258, 244, 430, 388, 48):
+                c = (219, 234, 254, 255)
+                if (nx - 344)**2 + (ny - 290)**2 <= 21**2 or ((nx - 344)**2 / 42**2 + (ny - 358)**2 / 34**2 <= 1.0 and ny <= 366):
+                    c = (30, 58, 138, 255)
+            buf[idx:idx+4] = bytes(c)
+    return buf
+
+for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
+    px = _render_app_icon(sz)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", sz, sz, px)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher_round.png", sz, sz, px)
+
+
+import shutil
+for old_v26 in ["android/app/src/main/res/mipmap-anydpi-v26", "android/app/src/main/res/drawable-v24"]:
+    if os.path.exists(old_v26):
+        shutil.rmtree(old_v26, ignore_errors=True)
+
+for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
+    os.makedirs(f"android/app/src/main/res/{folder}", exist_ok=True)
+    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", sz, sz, _render_app_icon(sz))
