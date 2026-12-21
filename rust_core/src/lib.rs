@@ -240,6 +240,122 @@ pub extern "C" fn p2p_send_iroh_envelope(
     }
 }
 
+
+#[no_mangle]
+pub extern "C" fn p2p_encrypt_text(
+    my_secret_b64: *const c_char,
+    peer_public_b64: *const c_char,
+    plain_text: *const c_char,
+) -> *mut c_char {
+    let sec_str = from_c_str(my_secret_b64);
+    let pub_str = from_c_str(peer_public_b64);
+    let plain = from_c_str(plain_text);
+
+    let sec_bytes = match B64.decode(sec_str.trim()) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return to_c_string(r#"{"error":"invalid_secret"}"#.to_string()),
+    };
+    let pub_bytes = match B64.decode(pub_str.trim()) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return to_c_string(r#"{"error":"invalid_public"}"#.to_string()),
+    };
+
+    let mut sec_arr = [0u8; 32];
+    sec_arr.copy_from_slice(&sec_bytes);
+    let mut pub_arr = [0u8; 32];
+    pub_arr.copy_from_slice(&pub_bytes);
+
+    let secret = StaticSecret::from(sec_arr);
+    let peer_pub = PublicKey::from(pub_arr);
+    let shared = secret.diffie_hellman(&peer_pub);
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"P2P-DIRECT-E2E-CHACHA20-V1:");
+    hasher.update(shared.as_bytes());
+    let key_bytes = hasher.finalize();
+
+    let cipher = match ChaCha20Poly1305::new_from_slice(&key_bytes) {
+        Ok(c) => c,
+        Err(_) => return to_c_string(r#"{"error":"cipher_init"}"#.to_string()),
+    };
+
+    let mut nonce_bytes = [0u8; 12];
+    OsRng.fill_bytes(&mut nonce_bytes);
+    let nonce = Nonce::from_slice(&nonce_bytes);
+
+    match cipher.encrypt(nonce, plain.as_bytes()) {
+        Ok(ct) => {
+            let pkt = EncryptedPacket {
+                nonce_b64: B64.encode(nonce_bytes),
+                ciphertext_b64: B64.encode(ct),
+            };
+            to_c_string(serde_json::to_string(&pkt).unwrap_or_else(|_| "{}".to_string()))
+        }
+        Err(_) => to_c_string(r#"{"error":"encrypt_failed"}"#.to_string()),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn p2p_decrypt_text(
+    my_secret_b64: *const c_char,
+    peer_public_b64: *const c_char,
+    packet_json: *const c_char,
+) -> *mut c_char {
+    let sec_str = from_c_str(my_secret_b64);
+    let pub_str = from_c_str(peer_public_b64);
+    let pkt_str = from_c_str(packet_json);
+
+    let pkt: EncryptedPacket = match serde_json::from_str(&pkt_str) {
+        Ok(p) => p,
+        Err(_) => return to_c_string(r#"{"error":"invalid_packet"}"#.to_string()),
+    };
+
+    let sec_bytes = match B64.decode(sec_str.trim()) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return to_c_string(r#"{"error":"invalid_secret"}"#.to_string()),
+    };
+    let pub_bytes = match B64.decode(pub_str.trim()) {
+        Ok(b) if b.len() == 32 => b,
+        _ => return to_c_string(r#"{"error":"invalid_public"}"#.to_string()),
+    };
+    let nonce_bytes = match B64.decode(pkt.nonce_b64.trim()) {
+        Ok(b) if b.len() == 12 => b,
+        _ => return to_c_string(r#"{"error":"invalid_nonce"}"#.to_string()),
+    };
+    let ct_bytes = match B64.decode(pkt.ciphertext_b64.trim()) {
+        Ok(b) => b,
+        _ => return to_c_string(r#"{"error":"invalid_ciphertext"}"#.to_string()),
+    };
+
+    let mut sec_arr = [0u8; 32];
+    sec_arr.copy_from_slice(&sec_bytes);
+    let mut pub_arr = [0u8; 32];
+    pub_arr.copy_from_slice(&pub_bytes);
+
+    let secret = StaticSecret::from(sec_arr);
+    let peer_pub = PublicKey::from(pub_arr);
+    let shared = secret.diffie_hellman(&peer_pub);
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"P2P-DIRECT-E2E-CHACHA20-V1:");
+    hasher.update(shared.as_bytes());
+    let key_bytes = hasher.finalize();
+
+    let cipher = match ChaCha20Poly1305::new_from_slice(&key_bytes) {
+        Ok(c) => c,
+        Err(_) => return to_c_string(r#"{"error":"cipher_init"}"#.to_string()),
+    };
+
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    match cipher.decrypt(nonce, ct_bytes.as_ref()) {
+        Ok(plain_bytes) => {
+            let text = String::from_utf8_lossy(&plain_bytes).into_owned();
+            to_c_string(text)
+        }
+        Err(_) => to_c_string(r#"{"error":"decrypt_failed"}"#.to_string()),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn p2p_free_string(ptr: *mut c_char) {
     if !ptr.is_null() {
