@@ -84,7 +84,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/app/src/main/jniLibs
-          key: rust-jnilibs-${{ hashFiles('rust_core/src/**', 'rust_core/Cargo.toml') }}
+          key: rust-jnilibs-v2-${{ hashFiles('rust_core/src/**', 'rust_core/Cargo.toml') }}
 
       - name: Build Rust P2P Crypto Core
         if: steps.rust-so-cache.outputs.cache-hit != 'true'
@@ -97,9 +97,13 @@ jobs:
 
       - name: Build Release APK
         run: |
+          ls -lh android/app/src/main/jniLibs/arm64-v8a/libp2p_rust_core.so
           flutter build apk --release --no-pub
           APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
-          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
+          APK_PATH="build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$APK_PATH"
+          unzip -l "$APK_PATH" | grep "libp2p_rust_core.so"
+          ls -lh "$APK_PATH" 
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
