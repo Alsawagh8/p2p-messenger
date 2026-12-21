@@ -23,7 +23,6 @@ import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'package:workmanager/workmanager.dart';
 
 typedef _GenIdNative = ffi.Pointer<Utf8> Function();
 typedef _GenIdDart = ffi.Pointer<Utf8> Function();
@@ -314,36 +313,9 @@ String _format12Hour(int ms, bool ar) {
   return '$hh:$mm $period';
 }
 
-@pragma('vm:entry-point')
-void _silentBgCallbackDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final sec = prefs.getString('sec_key') ?? '';
-      if (sec.isNotEmpty) {
-        final docs = await getApplicationDocumentsDirectory();
-        final inboxDir = Directory('${docs.path}/iroh_inbox');
-        await inboxDir.create(recursive: true);
-        RustCryptoBridge().startIrohNode(sec, inboxDir.path);
-        await Future.delayed(const Duration(seconds: 3));
-      }
-    } catch (_) {}
-    return Future.value(true);
-  });
-}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    await Workmanager().initialize(_silentBgCallbackDispatcher, isInDebugMode: false);
-    await Workmanager().registerPeriodicTask(
-      'p2p_silent_sync_task',
-      'p2pSilentSync',
-      frequency: const Duration(minutes: 15),
-      constraints: Constraints(networkType: NetworkType.connected),
-      existingWorkPolicy: ExistingWorkPolicy.keep,
-    );
-  } catch (_) {}
   runApp(const P2PMessengerApp());
 }
 
