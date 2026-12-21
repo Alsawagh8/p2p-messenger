@@ -335,7 +335,7 @@ bool _fastFileExists(String? path) {
   return ok;
 }
 
-final ValueNotifier<ThemeMode> _appThemeMode = ValueNotifier(ThemeMode.light);
+final ValueNotifier<ThemeMode> _appThemeMode = ValueNotifier(ThemeMode.system);
 
 class CallLogItem {
   final String id;
@@ -377,7 +377,10 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final p = await SharedPreferences.getInstance();
-    if (p.getBool('dark_mode') == true) _appThemeMode.value = ThemeMode.dark;
+    final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
+    if (tm == 'dark') _appThemeMode.value = ThemeMode.dark;
+    else if (tm == 'light') _appThemeMode.value = ThemeMode.light;
+    else _appThemeMode.value = ThemeMode.system;
   } catch (_) {}
   ErrorWidget.builder = (FlutterErrorDetails details) {
     final msg = details.exceptionAsString();
@@ -511,6 +514,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   final List<ChatMessage> _messages = [];
   final List<CallLogItem> _callLogs = [];
   final Map<String, int> _disappearHours = {};
+  final Map<String, String> _groupAdmins = {};
 
   RawDatagramSocket? _udpSocket;
   ServerSocket? _tcpServer;
@@ -734,6 +738,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         });
       } catch (_) {}
     }
+    final admRaw = prefs.getString('group_admins_json');
+    if (admRaw != null && admRaw.isNotEmpty) {
+      try {
+        (jsonDecode(admRaw) as Map<String, dynamic>).forEach((k, v) {
+          _groupAdmins[k] = v.toString();
+        });
+      } catch (_) {}
+    }
 
     _localIp = await _detectLocalIp();
     final irohId = _crypto.getIrohId(sec);
@@ -795,6 +807,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         'call_logs_json', jsonEncode(_callLogs.map((e) => e.toJson()).toList()));
     await prefs.setString(
         'disappear_hours_json', jsonEncode(_disappearHours));
+    await prefs.setString(
+        'group_admins_json', jsonEncode(_groupAdmins));
   }
 
   Future<void> _startPrivateNetworkEngines() async {
@@ -1046,6 +1060,63 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
+      if (kind == 'GRP_INVITE') {
+        final gid = (decMap['groupId'] ?? '').toString();
+        final gName = (decMap['groupName'] ?? 'مجموعة').toString();
+        final gAdmin = (decMap['adminId'] ?? fromId).toString();
+        final membersCsv = (decMap['membersCsv'] ?? '').toString();
+        final gAvatarB64 = (decMap['groupAvatarB64'] ?? '').toString();
+        if (gid.isNotEmpty && mounted) {
+          showDialog(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              title: Text(ar ? 'دعوة للانضمام إلى مجموعة' : 'Group Invitation'),
+              content: Text(ar
+                  ? 'دعاك $fromName للانضمام إلى مجموعة "$gName". هل توافق؟'
+                  : '$fromName invited you to join "$gName". Accept?'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(ar ? 'رفض' : 'Decline', style: const TextStyle(color: Colors.redAccent)),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    String savedGrpAv = '';
+                    if (gAvatarB64.isNotEmpty) {
+                      try {
+                        final dir = await getApplicationDocumentsDirectory();
+                        final avDir = Directory('${dir.path}/avatars');
+                        await avDir.create(recursive: true);
+                        final f = File('${avDir.path}/grp_${gid}.jpg');
+                        await f.writeAsBytes(base64Decode(gAvatarB64));
+                        savedGrpAv = f.path;
+                      } catch (_) {}
+                    }
+                    final allM = membersCsv.split(',').where((e) => e.isNotEmpty && e != _myNodeId).toSet();
+                    allM.add(fromId);
+                    _contacts[gid] = PeerContact(
+                      nodeId: gid,
+                      name: gName,
+                      status: ar ? 'مجموعة • المشرف: $fromName' : 'Group • Admin: $fromName',
+                      avatarPath: savedGrpAv,
+                      publicKeyB64: _myPublicKey,
+                      irohId: allM.join(','),
+                      lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+                    );
+                    _groupAdmins[gid] = gAdmin;
+                    await _saveLocalData();
+                    if (mounted) setState(() {});
+                  },
+                  child: Text(ar ? 'قبول وانضمام' : 'Accept & Join'),
+                ),
+              ],
+            ),
+          );
+        }
+        return;
+      }
       if (kind == 'DEL_MSG') {
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         if (targetId.isNotEmpty) {
@@ -1109,12 +1180,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         savedFilePath = f.path;
       }
 
+      final targetGroupId = (env['groupId'] ?? '').toString();
+      final effectiveChatId = (targetGroupId.isNotEmpty && _contacts.containsKey(targetGroupId))
+          ? targetGroupId
+          : fromId;
+      final displayMsgText = (effectiveChatId != fromId && plainText.isNotEmpty)
+          ? '[$fromName]: $plainText'
+          : plainText;
+
       if (!_messages.any((m) => m.id == msgId)) {
         _messages.add(ChatMessage(
           id: msgId,
-          peerNodeId: fromId,
+          peerNodeId: effectiveChatId,
           isMe: false,
-          text: plainText,
+          text: displayMsgText,
           fileName: fileName,
           filePath: savedFilePath,
           timestampMs: now,
@@ -1218,7 +1297,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       bool anyOk = false;
       for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
         final mPeer = _contacts[mid];
-        if (mPeer != null && await _transmitMessage(mPeer, msg)) anyOk = true;
+        if (mPeer != null) {
+          final pkt = _crypto.encryptText(_mySecretKey, mPeer.publicKeyB64, msg.text);
+          String? fB64;
+          if (msg.filePath != null && File(msg.filePath!).existsSync()) {
+            fB64 = base64Encode(await File(msg.filePath!).readAsBytes());
+          }
+          final grpEnv = jsonEncode({
+            'kind': 'MSG',
+            'groupId': peer.nodeId,
+            'fromNodeId': _myNodeId,
+            'fromName': _myName,
+            'fromPublicKey': _myPublicKey,
+            'fromIrohId': _myIrohId,
+            'msgId': msg.id,
+            'packet': pkt,
+            'fileName': msg.fileName,
+            'fileB64': fB64,
+          });
+          if (mPeer.irohId.isNotEmpty) {
+            try {
+              final res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+              if (res['ok'] == true) anyOk = true;
+            } catch (_) {}
+          }
+        }
       }
       return anyOk;
     }
@@ -1917,17 +2020,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                               peer.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                   fontWeight: FontWeight.w700,
                                   fontSize: 16.5,
-                                  color: Color(0xFF1E1B16)),
+                                  color: Theme.of(context).brightness == Brightness.dark
+                                      ? Colors.white
+                                      : const Color(0xFF1E1B16)),
                             ),
                           ),
                           if (timeStr.isNotEmpty)
                             Text(
                               timeStr,
-                              style: const TextStyle(
-                                  fontSize: 12, color: Color(0xFF78716C)),
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(context).brightness == Brightness.dark
+                                      ? Colors.white60
+                                      : const Color(0xFF78716C)),
                             ),
                         ],
                       ),
@@ -1941,8 +2049,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                                   : Icons.access_time_rounded,
                               size: 16,
                               color: lastMsg.delivered
-                                  ? const Color(0xFF2563EB)
-                                  : const Color(0xFF78716C),
+                                  ? const Color(0xFF3B82F6)
+                                  : Colors.grey,
                             ),
                             const SizedBox(width: 4),
                           ],
@@ -1951,8 +2059,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                               preview,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: Color(0xFF57534E), fontSize: 14),
+                              style: TextStyle(
+                                  color: Theme.of(context).brightness == Brightness.dark
+                                      ? Colors.white70
+                                      : const Color(0xFF57534E),
+                                  fontSize: 14),
                             ),
                           ),
                         ],
@@ -2124,6 +2235,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   void _showCreateGroupDialog() {
     final nameCtrl = TextEditingController();
     final selected = <String>{};
+    String groupAvatarPath = '';
+    String groupAvatarB64 = '';
     final peers = _contacts.values.where((p) => !p.nodeId.startsWith('GRP_')).toList();
     showDialog(
       context: context,
@@ -2132,24 +2245,66 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           title: Text(ar ? 'إنشاء مجموعة جديدة' : 'Create New Group'),
           content: SizedBox(
             width: double.maxFinite,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: nameCtrl, decoration: InputDecoration(labelText: ar ? 'اسم المجموعة' : 'Group Name', border: const OutlineInputBorder())),
-                const SizedBox(height: 12),
-                if (peers.isEmpty) Text(ar ? 'أضف أصدقاء أولاً' : 'Add friends first')
-                else ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: peers.map((p) => CheckboxListTile(
-                      value: selected.contains(p.nodeId),
-                      title: Text(p.name),
-                      onChanged: (v) => setSt(() { if (v == true) selected.add(p.nodeId); else selected.remove(p.nodeId); }),
-                    )).toList(),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GestureDetector(
+                    onTap: () async {
+                      final res = await FilePicker.platform.pickFiles(type: FileType.image);
+                      if (res != null && res.files.single.path != null) {
+                        final raw = await File(res.files.single.path!).readAsBytes();
+                        final comp = await _compressAvatarBytes(raw);
+                        final dir = await getApplicationDocumentsDirectory();
+                        final avDir = Directory('${dir.path}/avatars');
+                        await avDir.create(recursive: true);
+                        final dst = File('${avDir.path}/grp_tmp_${DateTime.now().millisecondsSinceEpoch}.jpg');
+                        await dst.writeAsBytes(comp);
+                        setSt(() {
+                          groupAvatarPath = dst.path;
+                          groupAvatarB64 = base64Encode(comp);
+                        });
+                      }
+                    },
+                    child: CircleAvatar(
+                      radius: 34,
+                      backgroundColor: const Color(0xFFDBEAFE),
+                      backgroundImage: groupAvatarPath.isNotEmpty ? FileImage(File(groupAvatarPath)) : null,
+                      child: groupAvatarPath.isEmpty
+                          ? const Icon(Icons.add_a_photo_rounded, color: Color(0xFF2563EB), size: 28)
+                          : null,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(ar ? 'اضغط لاختيار صورة المجموعة' : 'Tap to pick group photo', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: ar ? 'اسم المجموعة' : 'Group Name',
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (peers.isEmpty)
+                    Text(ar ? 'أضف أصدقاء أولاً' : 'Add friends first')
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 200),
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: peers.map((p) => CheckboxListTile(
+                          value: selected.contains(p.nodeId),
+                          title: Text(p.name),
+                          onChanged: (v) => setSt(() {
+                            if (v == true) selected.add(p.nodeId);
+                            else selected.remove(p.nodeId);
+                          }),
+                        )).toList(),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -2159,12 +2314,35 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 final gName = nameCtrl.text.trim();
                 if (gName.isEmpty || selected.isEmpty) return;
                 final gid = 'GRP_${DateTime.now().millisecondsSinceEpoch}';
-                _contacts[gid] = PeerContact(nodeId: gid, name: '👥 $gName', status: '${selected.length} ${ar ? 'أعضاء' : 'members'}', publicKeyB64: _myPublicKey, irohId: selected.join(','), lastSeenMs: DateTime.now().millisecondsSinceEpoch);
+                final allMembers = <String>{_myNodeId, ...selected}.join(',');
+                _contacts[gid] = PeerContact(
+                  nodeId: gid,
+                  name: gName,
+                  status: ar ? 'مجموعة • أنت المشرف 👑' : 'Group • You are Admin 👑',
+                  avatarPath: groupAvatarPath,
+                  publicKeyB64: _myPublicKey,
+                  irohId: selected.join(','),
+                  lastSeenMs: DateTime.now().millisecondsSinceEpoch,
+                );
+                _groupAdmins[gid] = _myNodeId;
                 await _saveLocalData();
                 if (mounted) setState(() {});
                 if (ctx.mounted) Navigator.pop(ctx);
+
+                for (final mid in selected) {
+                  final mPeer = _contacts[mid];
+                  if (mPeer != null) {
+                    unawaited(_sendControlSignal(mPeer, 'GRP_INVITE', {
+                      'groupId': gid,
+                      'groupName': gName,
+                      'adminId': _myNodeId,
+                      'membersCsv': allMembers,
+                      'groupAvatarB64': groupAvatarB64,
+                    }));
+                  }
+                }
               },
-              child: Text(ar ? 'إنشاء' : 'Create'),
+              child: Text(ar ? 'إرسال الدعوات' : 'Send Invites'),
             ),
           ],
         ),
@@ -2232,19 +2410,47 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFEDE9FE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.dark_mode_rounded, color: Color(0xFF7C3AED), size: 26)),
-            title: Text(ar ? 'الوضع الليلي (Dark Mode)' : 'Dark Mode', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'تبديل مظهر التطبيق بين الفاتح والداكن' : 'Switch between light and dark theme'),
-            trailing: Switch(
-              value: _appThemeMode.value == ThemeMode.dark,
-              activeColor: const Color(0xFF2563EB),
-              onChanged: (val) async {
-                _appThemeMode.value = val ? ThemeMode.dark : ThemeMode.light;
-                final p = await SharedPreferences.getInstance();
-                await p.setBool('dark_mode', val);
-                if (mounted) setState(() {});
-              },
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFEDE9FE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.brightness_6_rounded, color: Color(0xFF7C3AED), size: 26)),
+            title: Text(ar ? 'مظهر التطبيق' : 'App Theme', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(
+              _appThemeMode.value == ThemeMode.system
+                  ? (ar ? 'تلقائي (حسب النظام)' : 'System Default')
+                  : _appThemeMode.value == ThemeMode.dark
+                      ? (ar ? 'الوضع الداكن' : 'Dark Mode')
+                      : (ar ? 'الوضع الفاتح' : 'Light Mode'),
             ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              showModalBottomSheet(
+                context: context,
+                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+                builder: (ctx) => SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(title: Text(ar ? 'اختر مظهر التطبيق' : 'Choose App Theme', style: const TextStyle(fontWeight: FontWeight.bold))),
+                      for (final item in [
+                        [ThemeMode.system, 'system', ar ? 'تلقائي (حسب النظام)' : 'System Default', Icons.brightness_auto_rounded],
+                        [ThemeMode.light, 'light', ar ? 'الوضع الفاتح' : 'Light Mode', Icons.light_mode_rounded],
+                        [ThemeMode.dark, 'dark', ar ? 'الوضع الداكن' : 'Dark Mode', Icons.dark_mode_rounded],
+                      ])
+                        ListTile(
+                          leading: Icon(item[3] as IconData, color: const Color(0xFF2563EB)),
+                          title: Text(item[2] as String),
+                          trailing: _appThemeMode.value == item[0] ? const Icon(Icons.check_rounded, color: Color(0xFF2563EB)) : null,
+                          onTap: () async {
+                            Navigator.pop(ctx);
+                            _appThemeMode.value = item[0] as ThemeMode;
+                            final p = await SharedPreferences.getInstance();
+                            await p.setString('theme_mode', item[1] as String);
+                            if (mounted) setState(() {});
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
         const SizedBox(height: 10),
@@ -2834,11 +3040,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
-                      color: m.isMe ? const Color(0xFFDBEAFE) : Colors.white,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? (m.isMe ? const Color(0xFF1E3A8A) : const Color(0xFF1E293B))
+                          : (m.isMe ? const Color(0xFFDBEAFE) : Colors.white),
                       borderRadius: BorderRadius.circular(16),
                       border: m.isMe
                           ? null
-                          : Border.all(color: const Color(0xFFE5E7EB), width: 1),
+                          : Border.all(
+                              color: Theme.of(context).brightness == Brightness.dark
+                                  ? const Color(0xFF334155)
+                                  : const Color(0xFFE5E7EB),
+                              width: 1),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
