@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 63")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.5.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 64")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.6.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -47,9 +47,6 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>',
     '<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>',
     '<uses-permission android:name="android.permission.WAKE_LOCK"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>',
     '<uses-feature android:name="android.hardware.camera" android:required="false"/>',
     '<uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>',
     '<uses-feature android:name="android.hardware.microphone" android:required="false"/>',
@@ -69,7 +66,6 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove"/>',
 ])
-s = s.replace('android:name="${applicationName}"', 'android:name=".DirectApp"', 1)
 s = s.replace(
     "<application",
     perms + '\n    <application android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true"',
@@ -84,7 +80,13 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
-        <service android:name=".KeepAliveService" android:foregroundServiceType="remoteMessaging|microphone" android:exported="false" />
+        <receiver android:name=".WakeReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.USER_PRESENT" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.net.conn.CONNECTIVITY_CHANGE" />
+            </intent-filter>
+        </receiver>
 """
 s = s.replace("</activity>", services_xml, 1)
 open(p, "w", encoding="utf-8").write(s)
@@ -92,98 +94,22 @@ open(p, "w", encoding="utf-8").write(s)
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
 
-direct_app_kt = """package io.github.alsawagh8.p2p_messenger
+wake_receiver_kt = """package io.github.alsawagh8.p2p_messenger
 
-import android.app.Application
-
-class DirectApp : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        KeepAliveService.start(this)
-    }
-}
-"""
-open(f"{pkg_dir}/DirectApp.kt", "w", encoding="utf-8").write(direct_app_kt)
-
-keep_alive_kt = """package io.github.alsawagh8.p2p_messenger
-
-import android.app.*
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.net.wifi.WifiManager
-import android.os.Build
-import android.os.IBinder
-import android.os.PowerManager
-import androidx.core.app.NotificationCompat
 
-class KeepAliveService : Service() {
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var wifiLock: WifiManager.WifiLock? = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val channelId = "p2p_silent_keepalive"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java)
-            val ch = NotificationChannel(channelId, "Background Connection", NotificationManager.IMPORTANCE_MIN).apply {
-                setShowBadge(false)
-                enableLights(false)
-                enableVibration(false)
-                setSound(null, null)
-            }
-            nm.createNotificationChannel(ch)
-        }
-        val notif = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
-            .setOngoing(true)
-            .build()
-        startForeground(7702, notif)
-
+class WakeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            if (wakeLock == null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Direct::KeepAlive")
-                wakeLock?.acquire()
-            }
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            if (wifiLock == null) {
-                wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Direct::WifiKeepAlive")
-                wifiLock?.acquire()
-            }
+            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            prefs.edit().putLong("flutter.last_system_wake_ms", System.currentTimeMillis()).apply()
         } catch (_: Exception) {}
-        return START_STICKY
-    }
-
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        val restartIntent = Intent(applicationContext, KeepAliveService::class.java)
-        val pi = PendingIntent.getService(
-            applicationContext, 7703, restartIntent,
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 1000, pi)
-        super.onTaskRemoved(rootIntent)
-    }
-
-    override fun onDestroy() {
-        try { wakeLock?.release() } catch (_: Exception) {}
-        try { wifiLock?.release() } catch (_: Exception) {}
-        super.onDestroy()
-    }
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    companion object {
-        fun start(ctx: Context) {
-            val i = Intent(ctx, KeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
-            else ctx.startService(i)
-        }
     }
 }
 """
-open(f"{pkg_dir}/KeepAliveService.kt", "w", encoding="utf-8").write(keep_alive_kt)
+open(f"{pkg_dir}/WakeReceiver.kt", "w", encoding="utf-8").write(wake_receiver_kt)
 
 main_kt = """package io.github.alsawagh8.p2p_messenger
 
