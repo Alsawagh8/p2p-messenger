@@ -784,10 +784,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(milliseconds: 120), (_) async {
-      final p = await SharedPreferences.getInstance();
-      await p.reload();
-      _reloadFromPrefsIfNeeded();
+    _flushTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
       _flushPendingMessages();
       _flushPendingReactions();
     });
@@ -842,9 +839,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
       if (_irohPollStarted) return;
       _irohPollStarted = true;
-      Timer.periodic(const Duration(milliseconds: 120), (_) async {
-        if (!inboxDir.existsSync()) return;
-        for (final f in inboxDir.listSync().whereType<File>()) {
+      Timer.periodic(const Duration(milliseconds: 600), (_) async {
+        if (!await inboxDir.exists()) return;
+        await for (final f in inboxDir.list().where((e) => e is File).cast<File>()) {
           if (f.path.contains('ui_call_')) continue;
           try {
             final raw = await f.readAsString();
@@ -1052,17 +1049,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
-            timeout: const Duration(seconds: 2));
+            timeout: const Duration(milliseconds: 800));
         socket.add(utf8.encode(envelope));
         await socket.flush();
         await socket.close();
-        return;
       } catch (_) {}
     }
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
-        RustCryptoBridge().sendIrohEnvelope(target, envelope);
+        await compute(_bgSendIrohEnvelope, [target, envelope]);
       } catch (_) {}
     }
   }
@@ -1135,14 +1131,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'fileName': msg.fileName,
       'fileB64': fileB64,
     });
+    bool sentLocal = false;
     if (peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
-            timeout: const Duration(seconds: 2));
+            timeout: const Duration(milliseconds: 800));
         socket.add(utf8.encode(envelope));
         await socket.flush();
         await socket.close();
-        return true;
+        sentLocal = true;
       } catch (_) {}
     }
     unawaited(_sendAnonymousWakePing(peer.nodeId));
@@ -1161,7 +1158,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } else {
       if (mounted) setState(() => _lastSendErr = 'Peer has empty irohId - re-scan QR');
     }
-    return false;
+    return sentLocal;
   }
 
   bool _isFlushing = false;
