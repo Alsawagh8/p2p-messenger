@@ -723,6 +723,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     });
   }
 
+  bool _irohPollStarted = false;
+
   Future<void> _startIrohInternetEngine() async {
     if (_mySecretKey.isEmpty) return;
     try {
@@ -733,6 +735,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final path = inboxDir.path;
       await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
 
+      if (_irohPollStarted) return;
+      _irohPollStarted = true;
       Timer.periodic(const Duration(milliseconds: 120), (_) async {
         if (!inboxDir.existsSync()) return;
         for (final f in inboxDir.listSync().whereType<File>()) {

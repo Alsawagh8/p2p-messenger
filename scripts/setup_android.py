@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 64")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.6.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 65")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.7.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -94,6 +94,97 @@ open(p, "w", encoding="utf-8").write(s)
 pkg_dir = "android/app/src/main/kotlin/io/github/alsawagh8/p2p_messenger"
 os.makedirs(pkg_dir, exist_ok=True)
 
+silent_worker_kt = """package io.github.alsawagh8.p2p_messenger
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.*
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+class SilentSyncWorker(appContext: Context, params: WorkerParameters) : Worker(appContext, params) {
+    companion object {
+        init {
+            try {
+                System.loadLibrary("p2p_rust_core")
+            } catch (_: Throwable) {}
+        }
+
+        fun triggerImmediate(context: Context) {
+            try {
+                val req = OneTimeWorkRequestBuilder<SilentSyncWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .build()
+                WorkManager.getInstance(context).enqueueUniqueWork("direct_instant_sync", ExistingWorkPolicy.REPLACE, req)
+            } catch (_: Throwable) {}
+        }
+
+        fun schedulePeriodic(context: Context) {
+            try {
+                val req = PeriodicWorkRequestBuilder<SilentSyncWorker>(15, TimeUnit.MINUTES)
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .build()
+                WorkManager.getInstance(context).enqueueUniquePeriodicWork("direct_periodic_sync", ExistingPeriodicWorkPolicy.KEEP, req)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private external fun nativeSyncNow(secB64: String, inboxPath: String): Boolean
+
+    override fun doWork(): Result {
+        try {
+            val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val sec = prefs.getString("flutter.sec_key", "") ?: ""
+            if (sec.isEmpty()) return Result.success()
+
+            val docsDir = File(applicationContext.filesDir.parentFile, "app_flutter")
+            val inboxDir = File(docsDir, "iroh_inbox")
+            if (!inboxDir.exists()) inboxDir.mkdirs()
+
+            val beforeCount = inboxDir.listFiles()?.size ?: 0
+            nativeSyncNow(sec, inboxDir.absolutePath)
+            val afterFiles = inboxDir.listFiles() ?: emptyArray()
+
+            if (afterFiles.size > beforeCount) {
+                showSilentWakeNotification()
+            }
+        } catch (_: Throwable) {}
+        return Result.success()
+    }
+
+    private fun showSilentWakeNotification() {
+        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val chId = "direct_bg_msg_v1"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(chId, "Direct Messages", NotificationManager.IMPORTANCE_HIGH)
+            nm.createNotificationChannel(ch)
+        }
+        val launchIntent = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        val pi = PendingIntent.getActivity(
+            applicationContext, 9101, launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(applicationContext, chId)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Direct")
+            .setContentText("لديك رسالة واردة جديدة • New incoming message")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(9102, notif)
+    }
+}
+"""
+open(f"{pkg_dir}/SilentSyncWorker.kt", "w", encoding="utf-8").write(silent_worker_kt)
+
 wake_receiver_kt = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.BroadcastReceiver
@@ -102,10 +193,8 @@ import android.content.Intent
 
 class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        try {
-            val prefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            prefs.edit().putLong("flutter.last_system_wake_ms", System.currentTimeMillis()).apply()
-        } catch (_: Exception) {}
+        SilentSyncWorker.triggerImmediate(context)
+        SilentSyncWorker.schedulePeriodic(context)
     }
 }
 """
@@ -130,6 +219,7 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         // Clean: no background service
 
+        SilentSyncWorker.schedulePeriodic(this)
         initialLink = intent?.dataString
         linkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/deeplink")
         linkChannel?.setMethodCallHandler { call, result ->

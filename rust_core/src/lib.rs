@@ -111,6 +111,10 @@ pub extern "C" fn p2p_start_iroh_node(
     let inbox = PathBuf::from(from_c_str(inbox_dir));
 
     if let Some(ep) = IROH_ENDPOINT.get() {
+        let ep_clone = ep.clone();
+        runtime().spawn(async move {
+            ep_clone.network_change().await;
+        });
         return to_c_string(serde_json::json!({ "ok": true, "iroh_id": ep.id().to_string() }).to_string());
     }
 
@@ -322,3 +326,29 @@ pub extern "C" fn p2p_free_string(ptr: *mut c_char) {
 }
 
 
+
+#[no_mangle]
+pub extern "system" fn Java_io_github_alsawagh8_p2p_1messenger_SilentSyncWorker_nativeSyncNow<'local>(
+    mut env: jni::JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    sec_b64: jni::objects::JString<'local>,
+    inbox_path: jni::objects::JString<'local>,
+) -> jni::sys::jboolean {
+    let sec: String = match env.get_string(&sec_b64) {
+        Ok(s) => s.into(),
+        Err(_) => return 0,
+    };
+    let inbox: String = match env.get_string(&inbox_path) {
+        Ok(s) => s.into(),
+        Err(_) => return 0,
+    };
+    if sec.is_empty() || inbox.is_empty() {
+        return 0;
+    }
+    let c_sec = CString::new(sec).unwrap_or_default();
+    let c_inbox = CString::new(inbox).unwrap_or_default();
+    let res_ptr = p2p_start_iroh_node(c_sec.as_ptr(), c_inbox.as_ptr());
+    p2p_free_string(res_ptr);
+    std::thread::sleep(std::time::Duration::from_secs(6));
+    1
+}
