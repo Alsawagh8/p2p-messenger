@@ -773,7 +773,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await inboxDir.create(recursive: true);
       final sec = _mySecretKey;
       final path = inboxDir.path;
-      final startRes = RustCryptoBridge().startIrohNode(sec, path);
+      final startRes = await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
       if (startRes['ok'] != true) {
         Future.delayed(const Duration(seconds: 4), () {
           if (mounted) unawaited(_startIrohInternetEngine());
