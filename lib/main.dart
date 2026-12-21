@@ -469,9 +469,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
       unawaited(_refreshBatteryBgState());
-      _flushPendingMessages();
-      _flushPendingReactions();
       unawaited(_startIrohInternetEngine());
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted) {
+          _flushPendingMessages();
+          _flushPendingReactions();
+        }
+      });
       for (final peer in _contacts.values) {
         unawaited(_sendHandshakeToPeer(peer));
       }
@@ -826,7 +830,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await inboxDir.create(recursive: true);
       final sec = _mySecretKey;
       final path = inboxDir.path;
-      final startRes = await compute(_bgStartIrohNode, [sec, path]);
+      final startRes = RustCryptoBridge().startIrohNode(sec, path);
       if (startRes['ok'] != true) {
         if (mounted) setState(() => _irohStatusMsg = 'Iroh Err: ${startRes['error'] ?? 'unknown'}');
         Future.delayed(const Duration(seconds: 4), () {
@@ -834,7 +838,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         });
         return;
       }
-      if (mounted) setState(() => _irohStatusMsg = 'Iroh Online');
+      if (mounted) setState(() => _irohStatusMsg = startRes['starting'] == true ? 'Iroh Connecting...' : 'Iroh Online');
 
       if (_irohPollStarted) return;
       _irohPollStarted = true;

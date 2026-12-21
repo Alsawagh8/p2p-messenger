@@ -102,6 +102,8 @@ pub extern "C" fn p2p_get_iroh_id(my_secret_b64: *const c_char) -> *mut c_char {
     to_c_string(id_str)
 }
 
+static IROH_STARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 #[no_mangle]
 pub extern "C" fn p2p_start_iroh_node(
     my_secret_b64: *const c_char,
@@ -120,30 +122,30 @@ pub extern "C" fn p2p_start_iroh_node(
 
     let sk = match iroh_secret_from_b64(&sec) {
         Ok(k) => k,
-        Err(e) => return to_c_string(serde_json::json!({ "error": e }).to_string()),
+        Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e }).to_string()),
     };
 
+    let my_id = sk.public().to_string();
+    if IROH_STARTING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return to_c_string(serde_json::json!({ "ok": true, "starting": true, "iroh_id": my_id }).to_string());
+    }
+
     let rt = runtime();
-    let bind_res = rt.block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
-            let ep = Endpoint::builder(presets::N0)
+    rt.spawn(async move {
+        let bind_res = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            Endpoint::builder(presets::N0)
                 .secret_key(sk)
                 .alpns(vec![P2P_ALPN.to_vec()])
-                .bind()
-                .await
-                .map_err(|e| e.to_string())?;
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(8), ep.online()).await;
-            Ok::<Endpoint, String>(ep)
-        })
-        .await
-    });
+                .bind(),
+        )
+        .await;
 
-    match bind_res {
-        Ok(Ok(ep)) => {
-            let my_id = ep.id().to_string();
-            if IROH_ENDPOINT.set(ep.clone()).is_ok() {
-                let inbox_arc = Arc::new(inbox);
-                rt.spawn(async move {
+        match bind_res {
+            Ok(Ok(ep)) => {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(6), ep.online()).await;
+                if IROH_ENDPOINT.set(ep.clone()).is_ok() {
+                    let inbox_arc = Arc::new(inbox);
                     let _ = tokio::fs::create_dir_all(&*inbox_arc).await;
                     while let Some(incoming) = ep.accept().await {
                         let dir = inbox_arc.clone();
@@ -164,13 +166,15 @@ pub extern "C" fn p2p_start_iroh_node(
                             }
                         });
                     }
-                });
+                }
             }
-            to_c_string(serde_json::json!({ "ok": true, "iroh_id": my_id }).to_string())
+            _ => {
+                IROH_STARTING.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
         }
-        Ok(Err(e)) => to_c_string(serde_json::json!({ "error": e.to_string() }).to_string()),
-        Err(_) => to_c_string(serde_json::json!({ "error": "bind_timeout" }).to_string()),
-    }
+    });
+
+    to_c_string(serde_json::json!({ "ok": true, "starting": true, "iroh_id": my_id }).to_string())
 }
 
 #[no_mangle]
@@ -183,7 +187,7 @@ pub extern "C" fn p2p_send_iroh_envelope(
 
     let ep = match IROH_ENDPOINT.get() {
         Some(e) => e.clone(),
-        None => return to_c_string(r#"{"ok":false,"error":"Iroh endpoint not started"}"#.to_string()),
+        None => return to_c_string(r#"{"ok":false,"error":"Iroh connecting, retry in 2s"}"#.to_string()),
     };
 
     let peer_id = match EndpointId::from_str(peer_str.trim()) {
@@ -191,37 +195,14 @@ pub extern "C" fn p2p_send_iroh_envelope(
         Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
     };
 
-    static ACTIVE_CONNS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, iroh::endpoint::Connection>>> = std::sync::OnceLock::new();
-    let conns_map = ACTIVE_CONNS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    let key = peer_str.trim().to_string();
-
     let send_res = runtime().block_on(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(20), async move {
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(4), ep.online()).await;
-            let mut cached = conns_map.lock().ok().and_then(|m| m.get(&key).cloned());
-            if let Some(ref c) = cached {
-                if c.close_reason().is_some() {
-                    cached = None;
-                }
-            }
-            if let Some(c) = cached {
-                if let Ok(mut send) = c.open_uni().await {
-                    if send.write_all(payload.as_bytes()).await.is_ok() && send.finish().is_ok() {
-                        let _ = tokio::time::timeout(std::time::Duration::from_secs(6), send.stopped()).await;
-                        return Ok::<(), String>(());
-                    }
-                }
-                if let Ok(mut m) = conns_map.lock() { m.remove(&key); }
-            }
-            let new_c = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
-            if let Ok(mut m) = conns_map.lock() {
-                m.insert(key.clone(), new_c.clone());
-            }
-            let mut send = new_c.open_uni().await.map_err(|e| e.to_string())?;
+        tokio::time::timeout(std::time::Duration::from_secs(12), async move {
+            let conn = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
+            let mut send = conn.open_uni().await.map_err(|e| e.to_string())?;
             send.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
             send.finish().map_err(|e| e.to_string())?;
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(8), send.stopped()).await;
-            Ok(())
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), send.stopped()).await;
+            Ok::<(), String>(())
         })
         .await
     });
@@ -232,7 +213,6 @@ pub extern "C" fn p2p_send_iroh_envelope(
         Err(_) => to_c_string(r#"{"ok":false,"error":"send_timeout"}"#.to_string()),
     }
 }
-
 
 #[no_mangle]
 pub extern "C" fn p2p_encrypt_text(
