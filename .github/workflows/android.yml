@@ -86,6 +86,13 @@ jobs:
           path: android/app/src/main/jniLibs
           key: rust-jnilibs-16kb-v3-${{ hashFiles('rust_core/src/**', 'rust_core/Cargo.toml') }}
 
+      - name: Verify Rust FFI Symbols
+        run: |
+          for sym in p2p_generate_identity p2p_get_iroh_id p2p_start_iroh_node p2p_send_iroh_envelope p2p_encrypt_text p2p_decrypt_text p2p_free_string; do
+            grep -q "fn $sym" rust_core/src/lib.rs || { echo "❌ Missing Rust FFI function: $sym"; exit 1; }
+          done
+          echo "✅ All required Rust FFI symbols verified!"
+
       - name: Build Rust P2P Crypto Core
         if: steps.rust-so-cache.outputs.cache-hit != 'true'
         working-directory: rust_core
