@@ -208,7 +208,7 @@ pub extern "C" fn p2p_send_iroh_envelope(
                 if let Ok(mut send) = c.open_uni().await {
                     if send.write_all(payload.as_bytes()).await.is_ok() && send.finish().is_ok() {
                         let _ = tokio::time::timeout(std::time::Duration::from_secs(6), send.stopped()).await;
-                        return Ok(());
+                        return Ok::<(), String>(());
                     }
                 }
                 if let Ok(mut m) = conns_map.lock() { m.remove(&key); }

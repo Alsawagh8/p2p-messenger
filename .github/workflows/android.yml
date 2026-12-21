@@ -36,12 +36,20 @@ jobs:
       - name: Setup Rust & Android Targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
 
-      - name: Cache Rust Dependencies
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Rust Cargo & Target
+        uses: actions/cache@v4
         with:
-          workspaces: rust_core
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust_core/target/
+          key: cargo-arm64-${{ runner.os }}-${{ hashFiles('rust_core/Cargo.toml', 'rust_core/Cargo.lock') }}
+          restore-keys: |
+            cargo-arm64-${{ runner.os }}-
 
       - name: Install cargo-ndk
         uses: taiki-e/install-action@v2
@@ -98,14 +106,13 @@ jobs:
         working-directory: rust_core
         run: |
           mkdir -p ../android/app/src/main/jniLibs
-          RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk -t arm64-v8a -t armeabi-v7a -o ../android/app/src/main/jniLibs build --release
-          rm -rf target
+          RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release
           df -h
 
       - name: Build Release APK
         run: |
           ls -lh android/app/src/main/jniLibs/arm64-v8a/libp2p_rust_core.so
-          flutter build apk --release --no-pub
+          flutter build apk --release --no-pub --target-platform android-arm64
           APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           APK_PATH="build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$APK_PATH"
