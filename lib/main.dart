@@ -314,8 +314,30 @@ String _format12Hour(int ms, bool ar) {
 }
 
 
+String? _bootErrorMsg;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    return Material(
+      color: const Color(0xFFF7F8FA),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SingleChildScrollView(
+            child: Text(
+              'UI Error:\n${details.exceptionAsString()}',
+              style: const TextStyle(color: Colors.red, fontSize: 13),
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+  FlutterError.onError = (FlutterErrorDetails details) {
+    FlutterError.presentError(details);
+    _bootErrorMsg ??= details.exceptionAsString();
+  };
   runApp(const P2PMessengerApp());
 }
 
@@ -378,7 +400,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   static const int messagePort = 45889;
   static const _deepLinkChannel = MethodChannel('p2p_direct/deeplink');
 
-  final _crypto = RustCryptoBridge();
+  RustCryptoBridge? _cryptoInstance;
+  String? _rustLoadError;
+  RustCryptoBridge get _crypto {
+    if (_cryptoInstance != null) return _cryptoInstance!;
+    try {
+      _cryptoInstance = RustCryptoBridge();
+      return _cryptoInstance!;
+    } catch (e) {
+      _rustLoadError = e.toString();
+      rethrow;
+    }
+  }
   final _notifications = FlutterLocalNotificationsPlugin();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _statusCtrl;
@@ -561,6 +594,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _initNode() async {
+    try {
     final prefs = await SharedPreferences.getInstance();
     var nid = prefs.getString('node_id') ?? '';
     var pub = prefs.getString('pub_key') ?? '';
@@ -634,6 +668,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     await _startIrohInternetEngine();
     for (final peer in _contacts.values) {
       unawaited(_sendHandshakeToPeer(peer));
+    }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _rustLoadError = e.toString();
+        });
+      }
     }
   }
 
