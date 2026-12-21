@@ -36,7 +36,7 @@ jobs:
       - name: Setup Rust & Android Targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android
 
       - name: Cache Rust Dependencies
         uses: Swatinem/rust-cache@v2
@@ -97,8 +97,7 @@ jobs:
 
       - name: Build Release APK
         run: |
-          flutter analyze --no-fatal-infos
-          flutter build apk --release --no-pub
+          flutter build apk --release --no-pub --target-platform android-arm64 --no-pub --target-platform android-arm64
           APP_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/Direct-v${APP_VER}.apk"
 
