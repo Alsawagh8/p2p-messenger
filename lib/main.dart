@@ -2510,64 +2510,68 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-          Container(
-            margin: const EdgeInsets.only(bottom: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E293B),
-              borderRadius: BorderRadius.circular(32),
-              boxShadow: const [
-                BoxShadow(color: Colors.black38, blurRadius: 14, offset: Offset(0, 6)),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final emoji in ['❤️', '👍', '😂', '😮', '😢', '🙏'])
-                  InkWell(
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      final next = (m.reaction == emoji) ? null : emoji;
-                      await widget.onReactToMessage(m, next);
-                      if (mounted) setState(() {});
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 7),
-                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E293B),
+                borderRadius: BorderRadius.circular(32),
+                boxShadow: const [
+                  BoxShadow(color: Colors.black38, blurRadius: 14, offset: Offset(0, 6)),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final emoji in ['❤️', '👍', '😂', '😮', '😢', '🙏'])
+                    InkWell(
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        final next = (m.reaction == emoji) ? null : emoji;
+                        await widget.onReactToMessage(m, next);
+                        if (mounted) setState(() {});
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 7),
+                        child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          Container(
-            margin: const EdgeInsets.only(bottom: 20),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(20)),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextButton.icon(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    await widget.onDeleteMessage(m, false);
-                    if (mounted) setState(() {});
-                  },
-                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.white70, size: 19),
-                  label: Text(widget.isArabic ? 'حذف لدي' : 'Delete for me', style: const TextStyle(color: Colors.white)),
-                ),
-                if (m.isMe) ...[
-                  const SizedBox(width: 6),
+            Container(
+              margin: const EdgeInsets.only(bottom: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1E293B),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   TextButton.icon(
                     onPressed: () async {
                       Navigator.pop(ctx);
-                      await widget.onDeleteMessage(m, true);
+                      await widget.onDeleteMessage(m, false);
                       if (mounted) setState(() {});
                     },
-                    icon: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 19),
-                    label: Text(widget.isArabic ? 'حذف لدى الجميع' : 'Delete for everyone', style: const TextStyle(color: Colors.redAccent)),
+                    icon: const Icon(Icons.delete_outline_rounded, color: Colors.white70, size: 19),
+                    label: Text(widget.isArabic ? 'حذف لدي' : 'Delete for me', style: const TextStyle(color: Colors.white)),
                   ),
+                  if (m.isMe) ...[
+                    const SizedBox(width: 6),
+                    TextButton.icon(
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        await widget.onDeleteMessage(m, true);
+                        if (mounted) setState(() {});
+                      },
+                      icon: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 19),
+                      label: Text(widget.isArabic ? 'حذف لدى الجميع' : 'Delete for everyone', style: const TextStyle(color: Colors.redAccent)),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ],
         ),
