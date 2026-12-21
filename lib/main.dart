@@ -2200,23 +2200,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                           const SizedBox(height: 16),
                           TextField(
                             controller: _nameCtrl,
-                            decoration: InputDecoration(labelText: ar ? 'الاسم الظاهر' : 'Display Name', prefixIcon: const Icon(Icons.person_outline_rounded), filled: true, fillColor: const Color(0xFFF8FAFC), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                            decoration: InputDecoration(labelText: ar ? 'الاسم الظاهر' : 'Display Name', prefixIcon: const Icon(Icons.person_outline_rounded), filled: true, fillColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _statusCtrl,
-                            decoration: InputDecoration(labelText: ar ? 'رسالة الحالة' : 'Status Message', prefixIcon: const Icon(Icons.info_outline_rounded), filled: true, fillColor: const Color(0xFFF8FAFC), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                            decoration: InputDecoration(labelText: ar ? 'رسالة الحالة' : 'Status Message', prefixIcon: const Icon(Icons.info_outline_rounded), filled: true, fillColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
                           ),
                           const SizedBox(height: 10),
                           Wrap(
                             spacing: 6, runSpacing: 6,
-                            children: quickStatuses.map((st) => ActionChip(label: Text(st, style: const TextStyle(fontSize: 12)), backgroundColor: const Color(0xFFF1F5F9), onPressed: () { _statusCtrl.text = st; setPageState(() {}); })).toList(),
+                            children: quickStatuses.map((st) => ActionChip(label: Text(st, style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A))), backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFF1F5F9), onPressed: () { _statusCtrl.text = st; setPageState(() {}); })).toList(),
                           ),
                           const SizedBox(height: 16),
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton.icon(
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2563EB), padding: const EdgeInsets.symmetric(vertical: 12)),
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
                               onPressed: () async {
                                 final newName = _nameCtrl.text.trim();
                                 final newStatus = _statusCtrl.text.trim();
@@ -3088,7 +3088,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             child: ListView.builder(
               controller: _scrollCtrl,
               reverse: true,
-              cacheExtent: 1200,
+              cacheExtent: 450,
               physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               padding: const EdgeInsets.all(14),
               itemCount: chatMsgs.length,
@@ -3168,7 +3168,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(12),
                               child: Image.file(File(m.filePath!),
-                                  width: 230, height: 230, fit: BoxFit.cover),
+                                  width: 230, height: 230, cacheWidth: 540, fit: BoxFit.cover),
                             ),
                           )
                         else if (hasValidAudio)
@@ -3226,9 +3226,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               const SizedBox(width: 6),
                               Flexible(
                                 child: Text(m.fileName!,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        color: Color(0xFF0F172A))),
+                                        color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A))),
                               ),
                             ],
                           ),
@@ -3239,8 +3239,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 left: 4,
                                 right: 4),
                             child: Text(m.text,
-                                style: const TextStyle(
-                                    fontSize: 15.5, color: Color(0xFF0F172A))),
+                                style: TextStyle(
+                                    fontSize: 15.5, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A))),
                           ),
                         const SizedBox(height: 3),
                         Padding(
@@ -3251,8 +3251,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(_fmtTime(m.timestampMs),
-                                style: const TextStyle(
-                                    fontSize: 10.5, color: Color(0xFF64748B))),
+                                style: TextStyle(
+                                    fontSize: 10.5, color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : const Color(0xFF64748B))),
                             if (m.isMe) ...[
                               const SizedBox(width: 4),
                               Icon(
@@ -3277,10 +3277,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
+                                  color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0F172A) : Colors.white,
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                      color: const Color(0xFFD6D0C4)),
+                                      color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFD6D0C4)),
                                 ),
                                 child: Text(m.reaction!,
                                     style: const TextStyle(fontSize: 15)),
