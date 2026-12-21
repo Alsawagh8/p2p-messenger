@@ -28,7 +28,7 @@ if "isCoreLibraryDesugaringEnabled" not in gs:
         "lint { checkReleaseBuilds = false; abortOnError = false }\n    compileOptions {\n        isCoreLibraryDesugaringEnabled = true",
         1,
     )
-    gs += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    gs += """\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("androidx.work:work-runtime-ktx:2.9.1") }\n'
 if "proguardFiles" not in gs:
     gs = gs.replace(
