@@ -125,13 +125,16 @@ pub extern "C" fn p2p_start_iroh_node(
 
     let rt = runtime();
     let bind_res = rt.block_on(async {
-        tokio::time::timeout(
-            std::time::Duration::from_secs(12),
-            Endpoint::builder(presets::N0)
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            let ep = Endpoint::builder(presets::N0)
                 .secret_key(sk)
                 .alpns(vec![P2P_ALPN.to_vec()])
-                .bind(),
-        )
+                .bind()
+                .await
+                .map_err(|e| e.to_string())?;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(8), ep.online()).await;
+            Ok::<Endpoint, String>(ep)
+        })
         .await
     });
 
@@ -193,42 +196,32 @@ pub extern "C" fn p2p_send_iroh_envelope(
     let key = peer_str.trim().to_string();
 
     let send_res = runtime().block_on(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(15), async move {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async move {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(4), ep.online()).await;
             let mut cached = conns_map.lock().ok().and_then(|m| m.get(&key).cloned());
             if let Some(ref c) = cached {
                 if c.close_reason().is_some() {
                     cached = None;
                 }
             }
-            let conn = match cached {
-                Some(c) => Ok(c),
-                None => match ep.connect(peer_id, P2P_ALPN).await {
-                    Ok(new_c) => {
-                        if let Ok(mut m) = conns_map.lock() {
-                            m.insert(key.clone(), new_c.clone());
-                        }
-                        Ok(new_c)
+            if let Some(c) = cached {
+                if let Ok(mut send) = c.open_uni().await {
+                    if send.write_all(payload.as_bytes()).await.is_ok() && send.finish().is_ok() {
+                        let _ = tokio::time::timeout(std::time::Duration::from_secs(6), send.stopped()).await;
+                        return Ok(());
                     }
-                    Err(e) => Err(e.to_string()),
-                },
-            };
-            match conn {
-                Ok(c) => match c.open_uni().await {
-                    Ok(mut send) => {
-                        if let Err(e) = send.write_all(payload.as_bytes()).await {
-                            if let Ok(mut m) = conns_map.lock() { m.remove(&key); }
-                            return Err(e.to_string());
-                        }
-                        let _ = send.finish();
-                        Ok(())
-                    }
-                    Err(e) => {
-                        if let Ok(mut m) = conns_map.lock() { m.remove(&key); }
-                        Err(e.to_string())
-                    }
-                },
-                Err(e) => Err(e),
+                }
+                if let Ok(mut m) = conns_map.lock() { m.remove(&key); }
             }
+            let new_c = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
+            if let Ok(mut m) = conns_map.lock() {
+                m.insert(key.clone(), new_c.clone());
+            }
+            let mut send = new_c.open_uni().await.map_err(|e| e.to_string())?;
+            send.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
+            send.finish().map_err(|e| e.to_string())?;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(8), send.stopped()).await;
+            Ok(())
         })
         .await
     });

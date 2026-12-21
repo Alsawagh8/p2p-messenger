@@ -422,6 +422,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   String _myPublicKey = '';
   String _mySecretKey = '';
   String _myIrohId = '';
+  String _irohStatusMsg = 'Starting Iroh...';
+  String _lastSendErr = '';
   String _myName = '';
   String _myStatus = '';
   String _myAvatarPath = '';
@@ -817,11 +819,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final path = inboxDir.path;
       final startRes = await Isolate.run(() => RustCryptoBridge().startIrohNode(sec, path));
       if (startRes['ok'] != true) {
+        if (mounted) setState(() => _irohStatusMsg = 'Iroh Err: ${startRes['error'] ?? 'unknown'}');
         Future.delayed(const Duration(seconds: 4), () {
           if (mounted) unawaited(_startIrohInternetEngine());
         });
         return;
       }
+      if (mounted) setState(() => _irohStatusMsg = 'Iroh Online');
 
       if (_irohPollStarted) return;
       _irohPollStarted = true;
@@ -1133,8 +1137,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       try {
         final target = peer.irohId;
         final res = await Isolate.run(() => RustCryptoBridge().sendIrohEnvelope(target, envelope));
-        if (res['ok'] == true) return true;
-      } catch (_) {}
+        if (res['ok'] == true) {
+          if (mounted && _lastSendErr.isNotEmpty) setState(() => _lastSendErr = '');
+          return true;
+        }
+        if (mounted) setState(() => _lastSendErr = (res['error'] ?? 'send_failed').toString());
+      } catch (e) {
+        if (mounted) setState(() => _lastSendErr = e.toString());
+      }
+    } else {
+      if (mounted) setState(() => _lastSendErr = 'Peer has empty irohId - re-scan QR');
     }
     return false;
   }
@@ -1915,7 +1927,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         child: QrImageView(data: qrData, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                       ),
                       const SizedBox(height: 14),
-                      SelectableText('ID: $_myNodeId', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: Color(0xFF2563EB), fontWeight: FontWeight.bold)),
+                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: Color(0xFF2563EB), fontWeight: FontWeight.bold)),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
