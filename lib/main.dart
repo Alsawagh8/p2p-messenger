@@ -325,6 +325,16 @@ Map<String, dynamic> _bgSendIrohEnvelope(List<String> args) {
   return RustCryptoBridge().sendIrohEnvelope(args[0], args[1]);
 }
 
+final Map<String, bool> _fileExistsMemo = {};
+bool _fastFileExists(String? path) {
+  if (path == null || path.isEmpty) return false;
+  final cached = _fileExistsMemo[path];
+  if (cached != null) return cached;
+  final ok = File(path).existsSync();
+  _fileExistsMemo[path] = ok;
+  return ok;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorWidget.builder = (FlutterErrorDetails details) {
@@ -876,7 +886,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _udpSocket!.send(payload, InternetAddress('255.255.255.255'), discoveryPort);
       } catch (_) {}
     }
-    if (mounted) setState(() {});
   }
 
   Future<void> _processIncomingEnvelope(String raw, String senderIp) async {
@@ -2016,6 +2025,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               activeColor: const Color(0xFF2563EB),
               onChanged: (val) async {
                 await _nativeCh.invokeMethod('requestUnrestrictedBattery');
+                await Future.delayed(const Duration(milliseconds: 500));
+                await _nativeCh.invokeMethod('requestFullScreenIntent');
                 await Future.delayed(const Duration(milliseconds: 600));
                 await _refreshBatteryBgState();
               },
@@ -2428,10 +2439,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               CircleAvatar(
                 radius: 18,
                 backgroundColor: const Color(0xFFDBEAFE),
-                backgroundImage: widget.peer.avatarPath.isNotEmpty && File(widget.peer.avatarPath).existsSync()
+                backgroundImage: _fastFileExists(widget.peer.avatarPath)
                     ? FileImage(File(widget.peer.avatarPath))
                     : null,
-                child: widget.peer.avatarPath.isEmpty || !File(widget.peer.avatarPath).existsSync()
+                child: !_fastFileExists(widget.peer.avatarPath)
                     ? Text(widget.peer.name.isNotEmpty ? widget.peer.name[0].toUpperCase() : '?',
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)))
                     : null,
@@ -2487,11 +2498,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             child: ListView.builder(
               controller: _scrollCtrl,
               reverse: true,
+              cacheExtent: 1200,
+              physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               padding: const EdgeInsets.all(14),
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
                 final m = chatMsgs[i];
-                final fileExists = m.filePath != null && File(m.filePath!).existsSync();
+                final fileExists = _fastFileExists(m.filePath);
                 final hasValidImage = m.isImage && fileExists;
                 final hasValidAudio = m.isAudio && fileExists;
 

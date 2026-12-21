@@ -285,7 +285,20 @@ class MainActivity: FlutterActivity() {
                             result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pm.isIgnoringBatteryOptimizations(packageName) else true)
                         } catch (_: Exception) { result.success(false) }
                     }
-                    "requestUnrestrictedBattery" -> {
+                    "requestFullScreenIntent" -> {
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= 34) {
+                            val i = android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                android.net.Uri.parse("package:" + packageName)
+                            )
+                            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(i)
+                        }
+                        result.success(true)
+                    } catch (_: Throwable) { result.success(false) }
+                }
+                "requestUnrestrictedBattery" -> {
                         try {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                                 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
