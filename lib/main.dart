@@ -335,8 +335,50 @@ bool _fastFileExists(String? path) {
   return ok;
 }
 
+final ValueNotifier<ThemeMode> _appThemeMode = ValueNotifier(ThemeMode.light);
+
+class CallLogItem {
+  final String id;
+  final String peerNodeId;
+  final String peerName;
+  final bool isVideo;
+  final bool isIncoming;
+  final int timestampMs;
+
+  CallLogItem({
+    required this.id,
+    required this.peerNodeId,
+    required this.peerName,
+    required this.isVideo,
+    required this.isIncoming,
+    required this.timestampMs,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'peerNodeId': peerNodeId,
+        'peerName': peerName,
+        'isVideo': isVideo,
+        'isIncoming': isIncoming,
+        'timestampMs': timestampMs,
+      };
+
+  factory CallLogItem.fromJson(Map<String, dynamic> j) => CallLogItem(
+        id: j['id'] ?? '',
+        peerNodeId: j['peerNodeId'] ?? '',
+        peerName: j['peerName'] ?? '',
+        isVideo: j['isVideo'] == true,
+        isIncoming: j['isIncoming'] == true,
+        timestampMs: j['timestampMs'] ?? 0,
+      );
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try {
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool('dark_mode') == true) _appThemeMode.value = ThemeMode.dark;
+  } catch (_) {}
   ErrorWidget.builder = (FlutterErrorDetails details) {
     final msg = details.exceptionAsString();
     return Material(
@@ -367,7 +409,18 @@ class P2PMessengerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isAr = Platform.localeName.startsWith('ar');
-    return MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: _appThemeMode,
+      builder: (_, mode, __) => MaterialApp(
+      themeMode: mode,
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3B82F6), brightness: Brightness.dark, surface: const Color(0xFF0F172A)),
+        scaffoldBackgroundColor: const Color(0xFF0F172A),
+        appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0F172A), foregroundColor: Colors.white, surfaceTintColor: Colors.transparent, elevation: 0),
+        cardTheme: CardThemeData(color: const Color(0xFF1E293B), elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF334155), width: 1))),
+      ),
       debugShowCheckedModeBanner: false,
       title: 'Direct',
       locale: isAr ? const Locale('ar') : const Locale('en'),
@@ -403,6 +456,7 @@ class P2PMessengerApp extends StatelessWidget {
         ),
       ),
       home: HomeHubScreen(isArabic: isAr),
+    ),
     );
   }
 }
@@ -455,6 +509,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   final Map<String, PeerContact> _contacts = {};
   final List<ChatMessage> _messages = [];
+  final List<CallLogItem> _callLogs = [];
+  final Map<String, int> _disappearHours = {};
 
   RawDatagramSocket? _udpSocket;
   ServerSocket? _tcpServer;
@@ -666,6 +722,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _messages.addAll((jsonDecode(msgsRaw) as List)
           .map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)));
     }
+    final callsRaw = prefs.getString('call_logs_json');
+    if (callsRaw != null && callsRaw.isNotEmpty) {
+      try { _callLogs.addAll((jsonDecode(callsRaw) as List).map((e) => CallLogItem.fromJson(e as Map<String, dynamic>))); } catch (_) {}
+    }
+    final dispRaw = prefs.getString('disappear_hours_json');
+    if (dispRaw != null && dispRaw.isNotEmpty) {
+      try {
+        (jsonDecode(dispRaw) as Map<String, dynamic>).forEach((k, v) {
+          _disappearHours[k] = (v as num).toInt();
+        });
+      } catch (_) {}
+    }
 
     _localIp = await _detectLocalIp();
     final irohId = _crypto.getIrohId(sec);
@@ -723,6 +791,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         jsonEncode(_contacts.values.map((e) => e.toJson()).toList()));
     await prefs.setString(
         'messages_json', jsonEncode(_messages.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+        'call_logs_json', jsonEncode(_callLogs.map((e) => e.toJson()).toList()));
+    await prefs.setString(
+        'disappear_hours_json', jsonEncode(_disappearHours));
   }
 
   Future<void> _startPrivateNetworkEngines() async {
@@ -797,6 +869,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _flushTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
       _flushPendingMessages();
       _flushPendingReactions();
+      _purgeExpiredMessages();
     });
   }
 
@@ -973,6 +1046,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
+      if (kind == 'DEL_MSG') {
+        final targetId = (decMap['targetMsgId'] ?? '').toString();
+        if (targetId.isNotEmpty) {
+          _removeMessageAndFileById(targetId);
+          await _saveLocalData();
+          if (mounted) setState(() {});
+        }
+        return;
+      }
+      if (kind == 'SET_TIMER') {
+        final hrs = (decMap['hours'] as num?)?.toInt() ?? 0;
+        _disappearHours[fromId] = hrs;
+        await _saveLocalData();
+        if (mounted) setState(() {});
+        return;
+      }
       if (kind == 'REACT_ACK') {
         final ackTs = (decMap['reactTs'] as num?)?.toInt() ?? 0;
         if (ackTs > 0) {
@@ -1125,6 +1214,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
+    if (peer.nodeId.startsWith('GRP_')) {
+      bool anyOk = false;
+      for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+        final mPeer = _contacts[mid];
+        if (mPeer != null && await _transmitMessage(mPeer, msg)) anyOk = true;
+      }
+      return anyOk;
+    }
     final packetJson =
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
     String? fileB64;
@@ -1446,58 +1543,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(ar ? 'المحادثات' : 'Chats',
+                  Text(_tabIndex == 0 ? (ar ? 'الدردشات' : 'Chats') : _tabIndex == 1 ? (ar ? 'المكالمات' : 'Calls') : (ar ? 'الإعدادات' : 'Settings'),
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  Text(
-                    ar ? 'متصل مباشر' : 'Direct Connected',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF2563EB)),
-                  ),
+                  Text(ar ? 'متصل مباشر' : 'Direct Connected', style: const TextStyle(fontSize: 11, color: Color(0xFF2563EB))),
                 ],
               ),
             ],
           ),
           actions: [
-            IconButton(
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              tooltip: ar ? 'مسح باركود صديق' : 'Scan Friend QR',
-              onPressed: _openQrScanner,
-            ),
-            IconButton(
-              icon: const Icon(Icons.paste_rounded),
-              tooltip: ar ? 'لصق رابط' : 'Paste Link',
-              onPressed: _showPasteCodeDialog,
-            ),
+            IconButton(icon: const Icon(Icons.group_add_rounded), tooltip: ar ? 'إنشاء مجموعة' : 'Create Group', onPressed: _showCreateGroupDialog),
+            IconButton(icon: const Icon(Icons.qr_code_scanner_rounded), tooltip: ar ? 'مسح باركود صديق' : 'Scan Friend QR', onPressed: _openQrScanner),
+            IconButton(icon: const Icon(Icons.paste_rounded), tooltip: ar ? 'لصق رابط' : 'Paste Link', onPressed: _showPasteCodeDialog),
           ],
         ),
-        body: IndexedStack(
-          index: _tabIndex,
-          children: [_buildChatsTab(), _buildIdentityTab()],
-        ),
+        body: IndexedStack(index: _tabIndex, children: [_buildChatsTab(), _buildCallsTab(), _buildIdentityTab()]),
         floatingActionButton: _tabIndex == 0
-            ? FloatingActionButton.extended(
-                backgroundColor: const Color(0xFF2563EB),
-                foregroundColor: Colors.white,
-                onPressed: _showNewChatSheet,
-                icon: const Icon(Icons.edit_square),
-                label: Text(ar ? 'محادثة جديدة' : 'New Chat'),
-              )
+            ? FloatingActionButton.extended(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white, onPressed: _showNewChatSheet, icon: const Icon(Icons.edit_square), label: Text(ar ? 'دردشة جديدة' : 'New Chat'))
             : null,
         bottomNavigationBar: NavigationBar(
-          backgroundColor: const Color(0xFFF7F8FA),
           indicatorColor: const Color(0xFFDBEAFE),
           selectedIndex: _tabIndex,
           onDestinationSelected: (i) => setState(() => _tabIndex = i),
           destinations: [
-            NavigationDestination(
-              icon: const Icon(Icons.chat_bubble_outline_rounded),
-              selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)),
-              label: ar ? 'المحادثات' : 'Chats',
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.settings_outlined),
-              selectedIcon: const Icon(Icons.settings_rounded, color: Color(0xFF1E40AF)),
-              label: ar ? 'الإعدادات' : 'Settings',
-            ),
+            NavigationDestination(icon: const Icon(Icons.chat_bubble_outline_rounded), selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)), label: ar ? 'الدردشة' : 'Chat'),
+            NavigationDestination(icon: const Icon(Icons.call_outlined), selectedIcon: const Icon(Icons.call_rounded, color: Color(0xFF1E40AF)), label: ar ? 'المكالمات' : 'Calls'),
+            NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings_rounded, color: Color(0xFF1E40AF)), label: ar ? 'الإعدادات' : 'Settings'),
           ],
         ),
       ),
@@ -1520,6 +1590,67 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           'reactTs': item['reactTs'],
         }));
       }
+    }
+  }
+
+  void _removeMessageAndFileById(String msgId) {
+    final toRemove = _messages.where((m) => m.id == msgId).toList();
+    for (final m in toRemove) {
+      if (m.filePath != null && m.filePath!.isNotEmpty) {
+        _fileExistsMemo.remove(m.filePath!);
+        try {
+          final f = File(m.filePath!);
+          if (f.existsSync()) f.deleteSync();
+        } catch (_) {}
+      }
+    }
+    _messages.removeWhere((m) => m.id == msgId);
+  }
+
+  Future<void> _deleteMessageAction(PeerContact peer, ChatMessage msg, bool forEveryone) async {
+    _removeMessageAndFileById(msg.id);
+    await _saveLocalData();
+    if (mounted) setState(() {});
+    if (forEveryone) {
+      if (peer.nodeId.startsWith('GRP_')) {
+        for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+          final mPeer = _contacts[mid];
+          if (mPeer != null) unawaited(_sendControlSignal(mPeer, 'DEL_MSG', {'targetMsgId': msg.id}));
+        }
+      } else {
+        unawaited(_sendControlSignal(peer, 'DEL_MSG', {'targetMsgId': msg.id}));
+      }
+    }
+  }
+
+  Future<void> _setDisappearTimer(PeerContact peer, int hours) async {
+    _disappearHours[peer.nodeId] = hours;
+    await _saveLocalData();
+    if (mounted) setState(() {});
+    if (!peer.nodeId.startsWith('GRP_')) {
+      unawaited(_sendControlSignal(peer, 'SET_TIMER', {'hours': hours}));
+    }
+  }
+
+  void _purgeExpiredMessages() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    bool removedAny = false;
+    final expiredIds = <String>[];
+    for (final m in _messages) {
+      final hrs = _disappearHours[m.peerNodeId] ?? 0;
+      if (hrs > 0 && (now - m.timestampMs) >= hrs * 3600 * 1000) {
+        expiredIds.add(m.id);
+      }
+    }
+    if (expiredIds.isNotEmpty) {
+      for (final id in expiredIds) {
+        _removeMessageAndFileById(id);
+      }
+      removedAny = true;
+    }
+    if (removedAny) {
+      unawaited(_saveLocalData());
+      if (mounted) setState(() {});
     }
   }
 
@@ -1552,6 +1683,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
+      final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: DateTime.now().millisecondsSinceEpoch));
+      unawaited(_saveLocalData());
       if (WebRtcCallBus.instance.isScreenOpen) return;
       final sdp = (data['sdp'] ?? '').toString();
       if (sdp.isNotEmpty && WebRtcCallBus.instance.lastOfferId == sdp) return;
@@ -1603,6 +1737,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   void _startWebRtcCall(PeerContact peer, bool isVideo) {
     if (WebRtcCallBus.instance.isScreenOpen) return;
+    _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVideo, isIncoming: false, timestampMs: DateTime.now().millisecondsSinceEpoch));
+    unawaited(_saveLocalData());
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute(
         builder: (_) => WebRtcCallScreen(
@@ -1730,6 +1866,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   isArabic: ar,
                   messages: _messages,
                   onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
+                  onDeleteMessage: (msg, forEveryone) => _deleteMessageAction(peer, msg, forEveryone),
+                  disappearHours: _disappearHours[peer.nodeId] ?? 0,
+                  onSetDisappearHours: (hrs) => _setDisappearTimer(peer, hrs),
                   onVoiceCall: () => _startWebRtcCall(peer, false),
                   onVideoCall: () => _startWebRtcCall(peer, true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
@@ -1982,6 +2121,82 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  void _showCreateGroupDialog() {
+    final nameCtrl = TextEditingController();
+    final selected = <String>{};
+    final peers = _contacts.values.where((p) => !p.nodeId.startsWith('GRP_')).toList();
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(ar ? 'إنشاء مجموعة جديدة' : 'Create New Group'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: InputDecoration(labelText: ar ? 'اسم المجموعة' : 'Group Name', border: const OutlineInputBorder())),
+                const SizedBox(height: 12),
+                if (peers.isEmpty) Text(ar ? 'أضف أصدقاء أولاً' : 'Add friends first')
+                else ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: peers.map((p) => CheckboxListTile(
+                      value: selected.contains(p.nodeId),
+                      title: Text(p.name),
+                      onChanged: (v) => setSt(() { if (v == true) selected.add(p.nodeId); else selected.remove(p.nodeId); }),
+                    )).toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ar ? 'إلغاء' : 'Cancel')),
+            FilledButton(
+              onPressed: () async {
+                final gName = nameCtrl.text.trim();
+                if (gName.isEmpty || selected.isEmpty) return;
+                final gid = 'GRP_${DateTime.now().millisecondsSinceEpoch}';
+                _contacts[gid] = PeerContact(nodeId: gid, name: '👥 $gName', status: '${selected.length} ${ar ? 'أعضاء' : 'members'}', publicKeyB64: _myPublicKey, irohId: selected.join(','), lastSeenMs: DateTime.now().millisecondsSinceEpoch);
+                await _saveLocalData();
+                if (mounted) setState(() {});
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: Text(ar ? 'إنشاء' : 'Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCallsTab() {
+    if (_callLogs.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(padding: const EdgeInsets.all(22), decoration: const BoxDecoration(color: Color(0xFFDBEAFE), shape: BoxShape.circle), child: const Icon(Icons.call_rounded, size: 48, color: Color(0xFF1E40AF))),
+        const SizedBox(height: 16),
+        Text(ar ? 'لا توجد مكالمات بعد' : 'No calls yet', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+      ]));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: _callLogs.length,
+      separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
+      itemBuilder: (ctx, i) {
+        final log = _callLogs[i];
+        final peer = _contacts[log.peerNodeId];
+        return ListTile(
+          leading: CircleAvatar(backgroundColor: const Color(0xFFDBEAFE), child: Icon(log.isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded, color: log.isIncoming ? const Color(0xFF16A34A) : const Color(0xFF2563EB))),
+          title: Text(peer?.name ?? log.peerName, style: const TextStyle(fontWeight: FontWeight.bold)),
+          subtitle: Text('${log.isIncoming ? (ar ? 'واردة' : 'Incoming') : (ar ? 'صادرة' : 'Outgoing')} • ${_format12Hour(log.timestampMs, ar)}'),
+          trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: const Color(0xFF2563EB)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
+        );
+      },
+    );
+  }
+
   Widget _buildIdentityTab() {
     final hasAvatar = _myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync();
     return ListView(
@@ -2011,6 +2226,25 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             subtitle: Text(ar ? 'عرض باركود الدعوة ومشاركته كصورة أو رابط' : 'Share invite QR image or link'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _openMyQrPage,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFEDE9FE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.dark_mode_rounded, color: Color(0xFF7C3AED), size: 26)),
+            title: Text(ar ? 'الوضع الليلي (Dark Mode)' : 'Dark Mode', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(ar ? 'تبديل مظهر التطبيق بين الفاتح والداكن' : 'Switch between light and dark theme'),
+            trailing: Switch(
+              value: _appThemeMode.value == ThemeMode.dark,
+              activeColor: const Color(0xFF2563EB),
+              onChanged: (val) async {
+                _appThemeMode.value = val ? ThemeMode.dark : ThemeMode.light;
+                final p = await SharedPreferences.getInstance();
+                await p.setBool('dark_mode', val);
+                if (mounted) setState(() {});
+              },
+            ),
           ),
         ),
         const SizedBox(height: 10),
@@ -2206,6 +2440,9 @@ class DirectChatScreen extends StatefulWidget {
   final bool isArabic;
   final List<ChatMessage> messages;
   final Future<void> Function(ChatMessage msg, String? emoji) onReactToMessage;
+  final Future<void> Function(ChatMessage msg, bool forEveryone) onDeleteMessage;
+  final int disappearHours;
+  final Future<void> Function(int hours) onSetDisappearHours;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
       onForwardToPeer;
   final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
@@ -2219,6 +2456,9 @@ class DirectChatScreen extends StatefulWidget {
     required this.isArabic,
     required this.messages,
     required this.onReactToMessage,
+    required this.onDeleteMessage,
+    this.disappearHours = 0,
+    required this.onSetDisappearHours,
     required this.onForwardToPeer,
     required this.onSend,
   });
@@ -2267,10 +2507,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => SafeArea(
-        child: Center(
-          heightFactor: 1,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: const Color(0xFF1E293B),
@@ -2298,6 +2539,37 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               ],
             ),
           ),
+          Container(
+            margin: const EdgeInsets.only(bottom: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(20)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    await widget.onDeleteMessage(m, false);
+                    if (mounted) setState(() {});
+                  },
+                  icon: const Icon(Icons.delete_outline_rounded, color: Colors.white70, size: 19),
+                  label: Text(widget.isArabic ? 'حذف لدي' : 'Delete for me', style: const TextStyle(color: Colors.white)),
+                ),
+                if (m.isMe) ...[
+                  const SizedBox(width: 6),
+                  TextButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      await widget.onDeleteMessage(m, true);
+                      if (mounted) setState(() {});
+                    },
+                    icon: const Icon(Icons.delete_forever_rounded, color: Colors.redAccent, size: 19),
+                    label: Text(widget.isArabic ? 'حذف لدى الجميع' : 'Delete for everyone', style: const TextStyle(color: Colors.redAccent)),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -2470,6 +2742,41 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            icon: Icon(
+              widget.disappearHours > 0 ? Icons.timer_rounded : Icons.timer_outlined,
+              color: widget.disappearHours > 0 ? const Color(0xFF16A34A) : const Color(0xFF2563EB),
+            ),
+            tooltip: ar ? 'الرسائل ذاتية الاختفاء' : 'Disappearing Messages',
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+                builder: (ctx) => SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(title: Text(ar ? 'الرسائل ذاتية الاختفاء (تُحذف تلقائياً لتوفير المساحة)' : 'Disappearing Messages', style: const TextStyle(fontWeight: FontWeight.bold))),
+                      for (final opt in [
+                        [0, ar ? 'إيقاف' : 'Off'],
+                        [24, ar ? '24 ساعة' : '24 Hours'],
+                        [168, ar ? '7 أيام' : '7 Days'],
+                        [720, ar ? '30 يوماً' : '30 Days'],
+                      ])
+                        ListTile(
+                          leading: Icon(widget.disappearHours == opt[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: const Color(0xFF2563EB)),
+                          title: Text(opt[1] as String),
+                          onTap: () async {
+                            Navigator.pop(ctx);
+                            await widget.onSetDisappearHours(opt[0] as int);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
             tooltip: ar ? 'مكالمة فيديو' : 'Video Call',
