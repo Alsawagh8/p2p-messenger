@@ -97,90 +97,93 @@ os.makedirs(pkg_dir, exist_ok=True)
 
 silent_worker_kt = """package io.github.alsawagh8.p2p_messenger
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import androidx.work.*
 import java.io.File
-import java.util.concurrent.TimeUnit
 
-class SilentSyncWorker(appContext: Context, params: WorkerParameters) : Worker(appContext, params) {
-    companion object {
-        init {
-            try {
-                System.loadLibrary("p2p_rust_core")
-            } catch (_: Throwable) {}
-        }
-
-        fun triggerImmediate(context: Context) {
-            try {
-                val req = OneTimeWorkRequestBuilder<SilentSyncWorker>()
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .build()
-                WorkManager.getInstance(context).enqueueUniqueWork("direct_instant_sync", ExistingWorkPolicy.REPLACE, req)
-            } catch (_: Throwable) {}
-        }
-
-        fun schedulePeriodic(context: Context) {
-            try {
-                val req = PeriodicWorkRequestBuilder<SilentSyncWorker>(15, TimeUnit.MINUTES)
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .build()
-                WorkManager.getInstance(context).enqueueUniquePeriodicWork("direct_periodic_sync", ExistingPeriodicWorkPolicy.KEEP, req)
-            } catch (_: Throwable) {}
-        }
+object SilentSyncRunner {
+    private var libLoaded = false
+    init {
+        try {
+            System.loadLibrary("p2p_rust_core")
+            libLoaded = true
+        } catch (_: Throwable) { libLoaded = false }
     }
 
+    @JvmStatic
     private external fun nativeSyncNow(secB64: String, inboxPath: String): Boolean
 
-    override fun doWork(): Result {
-        try {
-            val prefs = applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            val sec = prefs.getString("flutter.sec_key", "") ?: ""
-            if (sec.isEmpty()) return Result.success()
+    fun runAsync(context: Context) {
+        val appCtx = context.applicationContext
+        Thread {
+            if (!libLoaded) return@Thread
+            var wl: PowerManager.WakeLock? = null
+            try {
+                val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
+                wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Direct::WakeSync")
+                wl.acquire(12000L)
 
-            val docsDir = File(applicationContext.filesDir.parentFile, "app_flutter")
-            val inboxDir = File(docsDir, "iroh_inbox")
-            if (!inboxDir.exists()) inboxDir.mkdirs()
+                val prefs = appCtx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                val sec = prefs.getString("flutter.sec_key", "") ?: ""
+                if (sec.isEmpty()) return@Thread
 
-            val beforeCount = inboxDir.listFiles()?.size ?: 0
-            nativeSyncNow(sec, inboxDir.absolutePath)
-            val afterFiles = inboxDir.listFiles() ?: emptyArray()
+                val docsDir = File(appCtx.filesDir.parentFile, "app_flutter")
+                val inboxDir = File(docsDir, "iroh_inbox")
+                if (!inboxDir.exists()) inboxDir.mkdirs()
 
-            if (afterFiles.size > beforeCount) {
-                showSilentWakeNotification()
+                val beforeCount = inboxDir.listFiles()?.size ?: 0
+                nativeSyncNow(sec, inboxDir.absolutePath)
+                val afterFiles = inboxDir.listFiles() ?: emptyArray()
+
+                if (afterFiles.size > beforeCount) {
+                    showWakeNotification(appCtx)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try { wl?.release() } catch (_: Throwable) {}
             }
-        } catch (_: Throwable) {}
-        return Result.success()
+        }.start()
     }
 
-    private fun showSilentWakeNotification() {
-        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val chId = "direct_bg_msg_v1"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(chId, "Direct Messages", NotificationManager.IMPORTANCE_HIGH)
-            nm.createNotificationChannel(ch)
-        }
-        val launchIntent = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        val pi = PendingIntent.getActivity(
-            applicationContext, 9101, launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(applicationContext, chId)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Direct")
-            .setContentText("لديك رسالة واردة جديدة • New incoming message")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pi)
-            .build()
-        nm.notify(9102, notif)
+    fun scheduleAlarm(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val i = Intent(appCtx, WakeReceiver::class.java)
+            val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 60000L, 15 * 60 * 1000L, pi)
+        } catch (_: Throwable) {}
+    }
+
+    private fun showWakeNotification(appCtx: Context) {
+        try {
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val chId = "direct_bg_msg_v1"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                nm.createNotificationChannel(NotificationChannel(chId, "Direct Messages", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val pi = PendingIntent.getActivity(appCtx, 9101, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notif = NotificationCompat.Builder(appCtx, chId)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle("Direct")
+                .setContentText("لديك رسالة واردة جديدة • New incoming message")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .build()
+            nm.notify(9102, notif)
+        } catch (_: Throwable) {}
     }
 }
 """
@@ -194,8 +197,8 @@ import android.content.Intent
 
 class WakeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        SilentSyncWorker.triggerImmediate(context)
-        SilentSyncWorker.schedulePeriodic(context)
+        SilentSyncRunner.runAsync(context)
+        SilentSyncRunner.scheduleAlarm(context)
     }
 }
 """
@@ -318,9 +321,20 @@ class MainActivity: FlutterActivity() {
 """
 open(f"{pkg_dir}/MainActivity.kt", "w", encoding="utf-8").write(main_kt)
 
-open("android/app/proguard-rules.pro", "w", encoding="utf-8").write("""-keep class com.google.mlkit.** { *; }
+open("android/app/proguard-rules.pro", "w", encoding="utf-8").write("""-keep class io.github.alsawagh8.p2p_messenger.** { *; }
+-keepclassmembers class io.github.alsawagh8.p2p_messenger.** { *; }
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.startup.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class io.flutter.** { *; }
+-keep class com.cloudwebrtc.** { *; }
+-keep class com.google.mlkit.** { *; }
 -keep class com.google.android.gms.** { *; }
 -dontwarn com.google.mlkit.**
+-dontwarn io.flutter.**
+-dontwarn androidx.work.**
+-dontwarn androidx.room.**
 """)
 
 def _save_png(path, w, h, pixels):

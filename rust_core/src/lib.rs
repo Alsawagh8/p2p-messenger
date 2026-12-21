@@ -328,7 +328,7 @@ pub extern "C" fn p2p_free_string(ptr: *mut c_char) {
 
 
 #[no_mangle]
-pub extern "system" fn Java_io_github_alsawagh8_p2p_1messenger_SilentSyncWorker_nativeSyncNow<'local>(
+pub extern "system" fn Java_io_github_alsawagh8_p2p_1messenger_SilentSyncRunner_nativeSyncNow<'local>(
     mut env: jni::JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     sec_b64: jni::objects::JString<'local>,
