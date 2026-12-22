@@ -1859,6 +1859,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
       final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      final sentMs = (data['sentMs'] as num?)?.toInt() ?? 0;
+      final ageMs = sentMs > 0 ? (DateTime.now().millisecondsSinceEpoch - sentMs) : 0;
+      if (ageMs > 32000) {
+        _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: sentMs > 0 ? sentMs : DateTime.now().millisecondsSinceEpoch));
+        unawaited(_saveLocalData());
+        unawaited(_notifications.show(
+          8800 + (peer.nodeId.hashCode.abs() % 500),
+          peer.name,
+          isVidLog ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call') : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
+          NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
+        ));
+        return;
+      }
       _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: DateTime.now().millisecondsSinceEpoch));
       unawaited(_saveLocalData());
       if (WebRtcCallBus.instance.isScreenOpen) return;

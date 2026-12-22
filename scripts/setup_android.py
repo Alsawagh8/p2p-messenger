@@ -142,13 +142,24 @@ object SilentSyncRunner {
                 val beforeNames = inboxDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
                 nativeSyncNow(sec, inboxDir.absolutePath)
                 val newFiles = (inboxDir.listFiles() ?: emptyArray()).filter { it.name !in beforeNames }
-                val hasRealMsg = newFiles.any { f ->
+                var hasCallOffer = false
+                var callerName = "Direct"
+                var hasRealMsg = false
+                for (f in newFiles) {
                     try {
-                        val k = org.json.JSONObject(f.readText()).optString("kind")
-                        k == "MSG" || k == "GRP_INVITE"
-                    } catch (_: Throwable) { false }
+                        val obj = org.json.JSONObject(f.readText())
+                        val k = obj.optString("kind")
+                        if (k == "CALL_OFFER") {
+                            hasCallOffer = true
+                            callerName = obj.optString("fromName", "Direct")
+                        } else if (k == "MSG" || k == "GRP_INVITE") {
+                            hasRealMsg = true
+                        }
+                    } catch (_: Throwable) {}
                 }
-                if (hasRealMsg) {
+                if (hasCallOffer) {
+                    showIncomingCallWake(appCtx, callerName)
+                } else if (hasRealMsg) {
                     showWakeNotification(appCtx)
                 }
             } catch (_: Throwable) {
@@ -164,12 +175,40 @@ object SilentSyncRunner {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val i = Intent(appCtx, WakeReceiver::class.java)
             val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val triggerAt = SystemClock.elapsedRealtime() + 600000L
+            val triggerAt = SystemClock.elapsedRealtime() + 60000L
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             } else {
                 am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             }
+        } catch (_: Throwable) {}
+    }
+
+    private fun showIncomingCallWake(appCtx: Context, callerName: String) {
+        try {
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val chId = "p2p_incoming_calls_v3"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val ch = NotificationChannel(chId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH)
+                ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                nm.createNotificationChannel(ch)
+            }
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            val pi = PendingIntent.getActivity(appCtx, 8810, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notif = NotificationCompat.Builder(appCtx, chId)
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setContentTitle(callerName)
+                .setContentText("مكالمة واردة • Incoming Call")
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(8810, notif)
+            if (launchIntent != null) appCtx.startActivity(launchIntent)
         } catch (_: Throwable) {}
     }
 

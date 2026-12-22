@@ -145,6 +145,14 @@ pub extern "C" fn p2p_start_iroh_node(
             Ok(Ok(ep)) => {
                 let _ = tokio::time::timeout(std::time::Duration::from_secs(6), ep.online()).await;
                 if IROH_ENDPOINT.set(ep.clone()).is_ok() {
+                    let ep_keep = ep.clone();
+                    tokio::spawn(async move {
+                        let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+                        loop {
+                            interval.tick().await;
+                            ep_keep.network_change().await;
+                        }
+                    });
                     let inbox_arc = Arc::new(inbox);
                     let _ = tokio::fs::create_dir_all(&*inbox_arc).await;
                     while let Some(incoming) = ep.accept().await {

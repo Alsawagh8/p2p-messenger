@@ -256,6 +256,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       final offerPayload = {
         'video': widget.isVideo,
         'sdp': offer.sdp ?? '',
+        'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
       await widget.onSendSignal('CALL_OFFER', offerPayload);
       for (int i = 1; i <= 2; i++) {
