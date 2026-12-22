@@ -398,6 +398,13 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _callTimer?.cancel();
     _tonePlayer.dispose();
     unawaited(WakelockPlus.disable());
+    if (widget.isIncoming) {
+      unawaited(() async {
+        try {
+          await const MethodChannel('p2p_direct/deeplink').invokeMethod('clearLockScreenFlags');
+        } catch (_) {}
+      }());
+    }
     _localStream?.getTracks().forEach((t) => t.stop());
     _localStream?.dispose();
     _pc?.close();

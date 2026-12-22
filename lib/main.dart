@@ -1896,9 +1896,33 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      final callNotifId = 8800 + (peer.nodeId.hashCode.abs() % 500);
       unawaited(() async {
         try {
           await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
+          await _notifications.show(
+            callNotifId,
+            peer.name,
+            isVideo
+                ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
+                : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'p2p_incoming_calls_v4',
+                ar ? 'المكالمات الواردة' : 'Incoming Calls',
+                importance: Importance.max,
+                priority: Priority.max,
+                category: AndroidNotificationCategory.call,
+                fullScreenIntent: true,
+                visibility: NotificationVisibility.public,
+                autoCancel: true,
+                actions: [
+                  AndroidNotificationAction('ACT_ANSWER_CALL', ar ? 'رد' : 'Answer', showsUserInterface: true),
+                  AndroidNotificationAction('ACT_DECLINE_CALL', ar ? 'رفض' : 'Decline', cancelNotification: true),
+                ],
+              ),
+            ),
+          );
         } catch (_) {}
       }());
       Navigator.of(context, rootNavigator: true).push(
@@ -1932,6 +1956,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
           NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
         ));
+      }
+      if (kind == 'CALL_END' || kind == 'CALL_ANSWER') {
+        unawaited(_notifications.cancel(8800 + (peer.nodeId.hashCode.abs() % 500)));
+        unawaited(_notifications.cancel(8810));
       }
       WebRtcCallBus.instance.dispatch(fromId, kind, data);
     }
@@ -2356,7 +2384,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => AlertDialog(
-          title: Text(ar ? 'دعوة أعضاء إلى "${groupPeer.name}"' : 'Invite to "${groupPeer.name}"'),
+          title: Text(ar ? 'إضافة عضو جديد إلى "${groupPeer.name}"' : 'Add New Member to "${groupPeer.name}"'),
           content: SizedBox(
             width: double.maxFinite,
             child: candidates.isEmpty
@@ -3164,13 +3192,97 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       backgroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.black : const Color(0xFFF7F8FA),
       appBar: AppBar(
         title: InkWell(
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => PeerMediaScreen(
-                  peer: widget.peer, isArabic: ar, messages: widget.messages),
-            ),
-          ),
+          onTap: () {
+            if (widget.peer.nodeId.startsWith('GRP_')) {
+              final memberIds = widget.peer.irohId.split(',').where((e) => e.isNotEmpty).toList();
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+                builder: (ctx) => SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircleAvatar(
+                          radius: 36,
+                          backgroundColor: const Color(0xFFDBEAFE),
+                          backgroundImage: _fastFileExists(widget.peer.avatarPath)
+                              ? FileImage(File(widget.peer.avatarPath))
+                              : null,
+                          child: !_fastFileExists(widget.peer.avatarPath)
+                              ? Text(widget.peer.name.isNotEmpty ? widget.peer.name[0] : 'G',
+                                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)))
+                              : null,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(widget.peer.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        Text(ar ? 'عدد الأعضاء: ${memberIds.length + 1}' : 'Members: ${memberIds.length + 1}',
+                            style: const TextStyle(color: Colors.grey)),
+                        const Divider(height: 24),
+                        ListTile(
+                          leading: const CircleAvatar(child: Icon(Icons.person_rounded)),
+                          title: Text(ar ? 'أنت' : 'You'),
+                          trailing: widget.onInviteGroupMembers != null
+                              ? Chip(label: Text(ar ? '👑 مشرف' : '👑 Admin', style: const TextStyle(fontSize: 12)))
+                              : null,
+                        ),
+                        for (final mid in memberIds)
+                          Builder(builder: (_) {
+                            final mPeer = widget.allPeers.where((p) => p.nodeId == mid).firstOrNull;
+                            return ListTile(
+                              leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
+                              title: Text(mPeer?.name ?? mid),
+                            );
+                          }),
+                        const SizedBox(height: 12),
+                        if (widget.onInviteGroupMembers != null)
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                widget.onInviteGroupMembers!();
+                              },
+                              icon: const Icon(Icons.person_add_alt_1_rounded),
+                              label: Text(ar ? 'إضافة عضو جديد' : 'Add New Member'),
+                            ),
+                          ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => PeerMediaScreen(
+                                      peer: widget.peer, isArabic: ar, messages: widget.messages),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.perm_media_outlined),
+                            label: Text(ar ? 'وسائط المجموعة' : 'Group Media'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+              return;
+            }
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => PeerMediaScreen(
+                    peer: widget.peer, isArabic: ar, messages: widget.messages),
+              ),
+            );
+          },
           child: Row(
             children: [
               CircleAvatar(
