@@ -1896,11 +1896,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      unawaited(() async {
-        try {
-          await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
-        } catch (_) {}
-      }());
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => WebRtcCallScreen(
@@ -1915,6 +1910,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         ),
       );
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        try {
+          await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
+        } catch (_) {}
+      });
     } else {
       if (kind == 'CALL_END' && WebRtcCallBus.instance.isScreenOpen && !WebRtcCallBus.instance.wasAnswered) {
         final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming);
@@ -2744,7 +2744,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v3.8.6 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.6 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v3.8.7 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.7 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2764,8 +2764,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 3.8.6)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 3.8.6)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 3.8.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.8.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
