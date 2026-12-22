@@ -343,6 +343,7 @@ class CallLogItem {
   final String peerName;
   final bool isVideo;
   final bool isIncoming;
+  bool isMissed;
   final int timestampMs;
 
   CallLogItem({
@@ -351,6 +352,7 @@ class CallLogItem {
     required this.peerName,
     required this.isVideo,
     required this.isIncoming,
+    this.isMissed = false,
     required this.timestampMs,
   });
 
@@ -360,6 +362,7 @@ class CallLogItem {
         'peerName': peerName,
         'isVideo': isVideo,
         'isIncoming': isIncoming,
+        'isMissed': isMissed,
         'timestampMs': timestampMs,
       };
 
@@ -369,6 +372,7 @@ class CallLogItem {
         peerName: j['peerName'] ?? '',
         isVideo: j['isVideo'] == true,
         isIncoming: j['isIncoming'] == true,
+        isMissed: j['isMissed'] == true,
         timestampMs: j['timestampMs'] ?? 0,
       );
 }
@@ -1862,7 +1866,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final sentMs = (data['sentMs'] as num?)?.toInt() ?? 0;
       final ageMs = sentMs > 0 ? (DateTime.now().millisecondsSinceEpoch - sentMs) : 0;
       if (ageMs > 32000) {
-        _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: sentMs > 0 ? sentMs : DateTime.now().millisecondsSinceEpoch));
+        _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, isMissed: true, timestampMs: sentMs > 0 ? sentMs : DateTime.now().millisecondsSinceEpoch));
         unawaited(_saveLocalData());
         unawaited(_notifications.show(
           8800 + (peer.nodeId.hashCode.abs() % 500),
@@ -1944,6 +1948,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } else {
       if (kind == 'CALL_END' || kind == 'CALL_ANSWER') {
         unawaited(_notifications.cancel(8800 + (peer.nodeId.hashCode.abs() % 500)));
+        if (kind == 'CALL_END' && WebRtcCallBus.instance.isScreenOpen) {
+          final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming);
+          if (idx != -1) {
+            _callLogs[idx].isMissed = true;
+            unawaited(_saveLocalData());
+            if (mounted) setState(() {});
+          }
+          unawaited(_notifications.show(
+            8800 + (peer.nodeId.hashCode.abs() % 500),
+            peer.name,
+            ar ? '📞 مكالمة فائتة' : '📞 Missed call',
+            NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
+          ));
+        }
       }
       WebRtcCallBus.instance.dispatch(fromId, kind, data);
     }
@@ -2479,9 +2497,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final log = _callLogs[i];
         final peer = _contacts[log.peerNodeId];
         return ListTile(
-          leading: CircleAvatar(backgroundColor: const Color(0xFFDBEAFE), child: Icon(log.isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded, color: log.isIncoming ? const Color(0xFF16A34A) : const Color(0xFF2563EB))),
-          title: Text(peer?.name ?? log.peerName, style: const TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('${log.isIncoming ? (ar ? 'واردة' : 'Incoming') : (ar ? 'صادرة' : 'Outgoing')} • ${_format12Hour(log.timestampMs, ar)}'),
+          leading: CircleAvatar(
+            backgroundColor: log.isMissed ? const Color(0xFFFEE2E2) : const Color(0xFFDBEAFE),
+            child: Icon(
+              log.isMissed ? Icons.call_missed_rounded : (log.isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded),
+              color: log.isMissed ? Colors.redAccent : (log.isIncoming ? const Color(0xFF16A34A) : const Color(0xFF2563EB)),
+            ),
+          ),
+          title: Text(
+            peer?.name ?? log.peerName,
+            style: TextStyle(fontWeight: FontWeight.bold, color: log.isMissed ? Colors.redAccent : null),
+          ),
+          subtitle: Text(
+            '${log.isMissed ? (ar ? 'فائتة' : 'Missed') : (log.isIncoming ? (ar ? 'واردة' : 'Incoming') : (ar ? 'صادرة' : 'Outgoing'))} • ${_format12Hour(log.timestampMs, ar)}',
+            style: TextStyle(color: log.isMissed ? Colors.redAccent : null),
+          ),
           trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: const Color(0xFF2563EB)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
         );
       },

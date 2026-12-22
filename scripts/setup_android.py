@@ -65,7 +65,9 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
-    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
+    '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
 ])
 s = s.replace(
     "<application",
@@ -81,6 +83,7 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
+        <service android:name=".DirectKeepAliveService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
         <receiver android:name=".WakeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.USER_PRESENT" />
@@ -253,6 +256,46 @@ class WakeReceiver : BroadcastReceiver() {
 """
 open(f"{pkg_dir}/WakeReceiver.kt", "w", encoding="utf-8").write(wake_receiver_kt)
 
+keep_alive_kt = """package io.github.alsawagh8.p2p_messenger
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+
+class DirectKeepAliveService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val chId = "direct_live_channel"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(chId, "Direct Connection", NotificationManager.IMPORTANCE_MIN)
+            ch.setShowBadge(false)
+            nm.createNotificationChannel(ch)
+        }
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        val pi = PendingIntent.getActivity(this, 9201, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notif = NotificationCompat.Builder(this, chId)
+            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
+            .setContentTitle("Direct")
+            .setContentText("متصل لاستقبال المكالمات والرسائل مباشرة")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build()
+        startForeground(9201, notif)
+        return START_STICKY
+    }
+}
+"""
+open(f"{pkg_dir}/DirectKeepAliveService.kt", "w", encoding="utf-8").write(keep_alive_kt)
+
 main_kt = """package io.github.alsawagh8.p2p_messenger
 
 import android.content.Context
@@ -279,6 +322,10 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         SilentSyncRunner.scheduleAlarm(this)
+        try {
+            val si = Intent(this, DirectKeepAliveService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(si) else startService(si)
+        } catch (_: Throwable) {}
         // Clean: no background service
 
         initialLink = intent?.dataString

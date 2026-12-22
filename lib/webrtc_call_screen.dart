@@ -127,6 +127,15 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _startTones() async {
     try {
+      await _tonePlayer.setAudioContext(AudioContext(
+        android: AudioContextAndroid(
+          isSpeakerphoneOn: widget.isVideo,
+          stayAwake: true,
+          contentType: AndroidContentType.speech,
+          usageType: AndroidUsageType.voiceCommunication,
+          audioFocus: AndroidAudioFocus.gainTransient,
+        ),
+      ));
       final wavPath = await _buildToneWav(isIncomingRing: widget.isIncoming);
       if (_disposed || _connected) return;
       await _tonePlayer.setReleaseMode(ReleaseMode.stop);
