@@ -174,10 +174,16 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       'iceServers': [
         {'urls': uStun1},
         {'urls': uStun2},
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:cloudflare.com'},
         {'urls': uTurn1, 'username': 'openrelayproject', 'credential': 'openrelayproject'},
         {'urls': uTurn2, 'username': 'openrelayproject', 'credential': 'openrelayproject'},
+        {'urls': 'turn:openrelay.metered.ca:443?transport=tcp', 'username': 'openrelayproject', 'credential': 'openrelayproject'},
       ],
       'sdpSemantics': 'unified-plan',
+      'bundlePolicy': 'max-bundle',
+      'rtcpMuxPolicy': 'require',
+      'iceCandidatePoolSize': 4,
     };
 
     _pc = await createPeerConnection(config);
@@ -206,6 +212,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       if (_disposed || !mounted) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         _markConnected();
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        try { _pc?.restartIce(); } catch (_) {}
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
           state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         _hangup(notifyPeer: false);
@@ -270,18 +278,17 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _attachLocalMedia({required bool enableVideo}) async {
     _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+      },
       'video': enableVideo
           ? {
               'facingMode': 'user',
-              'mandatory': {
-                'minWidth': '1280',
-                'minHeight': '720',
-                'maxWidth': '1920',
-                'maxHeight': '1080',
-                'minFrameRate': '24',
-                'maxFrameRate': '30',
-              },
+              'width': {'ideal': 1280, 'min': 640},
+              'height': {'ideal': 720, 'min': 480},
+              'frameRate': {'ideal': 24, 'min': 15, 'max': 30},
             }
           : false,
     });
@@ -291,17 +298,21 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _localRenderer.srcObject = _localStream;
     for (final track in _localStream!.getTracks()) {
       final sender = await _pc!.addTrack(track, _localStream!);
-      if (track.kind == 'video') {
-        try {
-          final params = sender.parameters;
-          if (params.encodings != null && params.encodings!.isNotEmpty) {
-            params.encodings![0].maxBitrate = 2500000;
-            params.encodings![0].minBitrate = 800000;
-            params.encodings![0].maxFramerate = 30;
-            await sender.setParameters(params);
+      try {
+        final params = sender.parameters;
+        if (params.encodings != null && params.encodings!.isNotEmpty) {
+          if (track.kind == 'audio') {
+            params.encodings![0].maxBitrate = 64000;
+            params.encodings![0].networkPriority = RTCPriorityType.high;
+          } else if (track.kind == 'video') {
+            params.encodings![0].maxBitrate = 1600000;
+            params.encodings![0].minBitrate = 180000;
+            params.encodings![0].maxFramerate = 24;
+            params.encodings![0].networkPriority = RTCPriorityType.medium;
           }
-        } catch (_) {}
-      }
+          await sender.setParameters(params);
+        }
+      } catch (_) {}
     }
     await Helper.setSpeakerphoneOn(_speakerOn);
     if (mounted) setState(() {});
