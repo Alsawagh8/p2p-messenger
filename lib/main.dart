@@ -1956,7 +1956,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     if (peer.irohId.isNotEmpty) {
       try {
-        _crypto.sendIrohEnvelope(peer.irohId, env);
+        await compute(_bgSendIrohEnvelope, [peer.irohId, env]);
       } catch (_) {}
     }
   }
