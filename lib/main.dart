@@ -1867,16 +1867,36 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      final callNotifId = 8800 + (peer.nodeId.hashCode.abs() % 500);
       unawaited(() async {
         try {
           await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
+          await _notifications.show(
+            callNotifId,
+            peer.name,
+            isVideo
+                ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
+                : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'p2p_incoming_calls_v3',
+                ar ? 'المكالمات الواردة' : 'Incoming Calls',
+                importance: Importance.max,
+                priority: Priority.max,
+                category: AndroidNotificationCategory.call,
+                fullScreenIntent: true,
+                visibility: NotificationVisibility.public,
+                autoCancel: true,
+              ),
+            ),
+          );
         } catch (_) {}
       }());
       Future.delayed(const Duration(seconds: 28), () async {
         if (WebRtcCallBus.instance.isScreenOpen) {
           try {
             await _notifications.show(
-              8800 + (peer.nodeId.hashCode.abs() % 500),
+              callNotifId,
               peer.name,
               isVideo
                   ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call')
@@ -1909,6 +1929,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ),
       );
     } else {
+      if (kind == 'CALL_END' || kind == 'CALL_ANSWER') {
+        unawaited(_notifications.cancel(8800 + (peer.nodeId.hashCode.abs() % 500)));
+      }
       WebRtcCallBus.instance.dispatch(fromId, kind, data);
     }
   }

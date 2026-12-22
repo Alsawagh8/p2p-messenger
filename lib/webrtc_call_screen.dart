@@ -274,14 +274,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       'video': enableVideo
           ? {
               'facingMode': 'user',
-              'mandatory': {
-                'minWidth': '960',
-                'minHeight': '540',
-                'maxWidth': '1280',
-                'maxHeight': '720',
-                'minFrameRate': '24',
-                'maxFrameRate': '30',
-              },
+              'width': {'ideal': 1920, 'min': 640},
+              'height': {'ideal': 1080, 'min': 480},
+              'frameRate': {'ideal': 30, 'min': 15},
             }
           : false,
     });
@@ -294,13 +289,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       if (track.kind == 'video') {
         try {
           final params = sender.parameters;
-          params.degradationPreference = RTCDegradationPreference.MAINTAIN_RESOLUTION;
-          if (params.encodings != null && params.encodings!.isNotEmpty) {
-            params.encodings![0].maxBitrate = 2200000;
-            params.encodings![0].minBitrate = 250000;
-            params.encodings![0].maxFramerate = 30;
-            await sender.setParameters(params);
-          }
+          params.degradationPreference = RTCDegradationPreference.BALANCED;
+          await sender.setParameters(params);
         } catch (_) {}
       }
     }
