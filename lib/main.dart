@@ -336,6 +336,7 @@ bool _fastFileExists(String? path) {
 }
 
 final ValueNotifier<ThemeMode> _appThemeMode = ValueNotifier(ThemeMode.system);
+final ValueNotifier<String> _appLangCode = ValueNotifier('system');
 
 class CallLogItem {
   final String id;
@@ -385,6 +386,7 @@ Future<void> main() async {
     if (tm == 'dark') _appThemeMode.value = ThemeMode.dark;
     else if (tm == 'light') _appThemeMode.value = ThemeMode.light;
     else _appThemeMode.value = ThemeMode.system;
+    _appLangCode.value = p.getString('app_lang_code') ?? 'system';
   } catch (_) {}
   ErrorWidget.builder = (FlutterErrorDetails details) {
     final msg = details.exceptionAsString();
@@ -527,7 +529,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Timer? _privatePingTimer;
   Timer? _flushTimer;
 
-  bool get ar => widget.isArabic;
+  bool get ar {
+    final code = _appLangCode.value;
+    if (code == 'system') return widget.isArabic;
+    return code == 'ar';
+  }
 
   @override
   void initState() {
@@ -2635,6 +2641,67 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                           },
                         ),
                     ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF2563EB), size: 26)),
+            title: Text(ar ? 'لغة التطبيق' : 'App Language', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(_appLangCode.value == 'system'
+                ? (ar ? 'تلقائي (حسب لغة النظام)' : 'System Default')
+                : _appLangCode.value.toUpperCase()),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              final langs = [
+                ['system', ar ? 'تلقائي (حسب لغة النظام)' : 'System Default'],
+                ['ar', 'العربية (Arabic)'],
+                ['en', 'English (الإنجليزية)'],
+                ['fr', 'Français (الفرنسية)'],
+                ['es', 'Español (الإسبانية)'],
+                ['de', 'Deutsch (الألمانية)'],
+                ['tr', 'Türkçe (التركية)'],
+                ['ru', 'Русский (الروسية)'],
+                ['zh', '中文 (الصينية)'],
+                ['ja', '日本語 (اليابانية)'],
+                ['ko', '한국어 (الكورية)'],
+                ['hi', 'हिन्दी (الهندية)'],
+                ['ur', 'اردو (الأردية)'],
+                ['id', 'Bahasa Indonesia (الإندونيسية)'],
+                ['fa', 'فارسی (الفارسية)'],
+                ['pt', 'Português (البرتغالية)'],
+                ['it', 'Italiano (الإيطالية)'],
+              ];
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+                builder: (ctx) => SafeArea(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.65),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        ListTile(title: Text(ar ? 'اختر لغة التطبيق' : 'Choose App Language', style: const TextStyle(fontWeight: FontWeight.bold))),
+                        for (final l in langs)
+                          ListTile(
+                            title: Text(l[1]),
+                            trailing: _appLangCode.value == l[0] ? const Icon(Icons.check_rounded, color: Color(0xFF2563EB)) : null,
+                            onTap: () async {
+                              Navigator.pop(ctx);
+                              _appLangCode.value = l[0];
+                              final p = await SharedPreferences.getInstance();
+                              await p.setString('app_lang_code', l[0]);
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               );

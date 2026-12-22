@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 67")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 68")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.2"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
