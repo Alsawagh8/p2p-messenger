@@ -275,10 +275,10 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
           ? {
               'facingMode': 'user',
               'mandatory': {
-                'minWidth': '1280',
-                'minHeight': '720',
-                'maxWidth': '1920',
-                'maxHeight': '1080',
+                'minWidth': '960',
+                'minHeight': '540',
+                'maxWidth': '1280',
+                'maxHeight': '720',
                 'minFrameRate': '24',
                 'maxFrameRate': '30',
               },
@@ -294,14 +294,36 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       if (track.kind == 'video') {
         try {
           final params = sender.parameters;
+          params.degradationPreference = RTCDegradationPreference.MAINTAIN_RESOLUTION;
           if (params.encodings != null && params.encodings!.isNotEmpty) {
-            params.encodings![0].maxBitrate = 1400000;
-            params.encodings![0].minBitrate = 200000;
+            params.encodings![0].maxBitrate = 2200000;
+            params.encodings![0].minBitrate = 250000;
             params.encodings![0].maxFramerate = 30;
             await sender.setParameters(params);
           }
         } catch (_) {}
       }
+    }
+    if (enableVideo) {
+      try {
+        final caps = await getRtpSenderCapabilities('video');
+        final codecs = caps.codecs ?? [];
+        if (codecs.isNotEmpty) {
+          final av1 = codecs.where((c) => c.mimeType.toLowerCase().contains('av1')).toList();
+          final h264 = codecs.where((c) => c.mimeType.toLowerCase().contains('h264')).toList();
+          final vp9 = codecs.where((c) => c.mimeType.toLowerCase().contains('vp9')).toList();
+          final rest = codecs.where((c) =>
+              !c.mimeType.toLowerCase().contains('av1') &&
+              !c.mimeType.toLowerCase().contains('h264') &&
+              !c.mimeType.toLowerCase().contains('vp9')).toList();
+          final ordered = [...av1, ...h264, ...vp9, ...rest];
+          for (final t in await _pc!.getTransceivers()) {
+            if (t.sender.track?.kind == 'video') {
+              await t.setCodecPreferences(ordered);
+            }
+          }
+        }
+      } catch (_) {}
     }
     await Helper.setSpeakerphoneOn(_speakerOn);
     if (mounted) setState(() {});

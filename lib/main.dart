@@ -1870,27 +1870,30 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(() async {
         try {
           await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
-          await _notifications.show(
-            8800 + (peer.nodeId.hashCode.abs() % 500),
-            peer.name,
-            isVideo
-                ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
-                : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                'p2p_incoming_calls_v2',
-                ar ? 'المكالمات الواردة' : 'Incoming Calls',
-                importance: Importance.max,
-                priority: Priority.max,
-                category: AndroidNotificationCategory.call,
-                fullScreenIntent: true,
-                visibility: NotificationVisibility.public,
-                autoCancel: true,
-              ),
-            ),
-          );
         } catch (_) {}
       }());
+      Future.delayed(const Duration(seconds: 28), () async {
+        if (WebRtcCallBus.instance.isScreenOpen) {
+          try {
+            await _notifications.show(
+              8800 + (peer.nodeId.hashCode.abs() % 500),
+              peer.name,
+              isVideo
+                  ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call')
+                  : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
+              NotificationDetails(
+                android: AndroidNotificationDetails(
+                  'p2p_missed_calls',
+                  ar ? 'المكالمات الفائتة' : 'Missed Calls',
+                  importance: Importance.high,
+                  priority: Priority.high,
+                  autoCancel: true,
+                ),
+              ),
+            );
+          } catch (_) {}
+        }
+      });
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => WebRtcCallScreen(
