@@ -1076,10 +1076,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
-      if (kind == 'WAKE_KNOCK') {
-        unawaited(_startIrohInternetEngine());
-        return;
-      }
       if (kind == 'GRP_DELETE') {
         final gid = (decMap['groupId'] ?? '').toString();
         if (gid.isNotEmpty && _contacts.containsKey(gid)) {
@@ -1900,35 +1896,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      final callNotifId = 8800 + (peer.nodeId.hashCode.abs() % 500);
       unawaited(() async {
         try {
           await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
-          if (!_isAppInForeground) {
-            await _notifications.show(
-              callNotifId,
-              peer.name,
-              isVideo
-                  ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
-                  : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
-              NotificationDetails(
-                android: AndroidNotificationDetails(
-                  'p2p_incoming_calls_v4',
-                  ar ? 'المكالمات الواردة' : 'Incoming Calls',
-                  importance: Importance.max,
-                  priority: Priority.max,
-                  category: AndroidNotificationCategory.call,
-                  fullScreenIntent: true,
-                  visibility: NotificationVisibility.public,
-                  autoCancel: true,
-                  actions: [
-                    AndroidNotificationAction('ACT_ANSWER_CALL', ar ? 'رد' : 'Answer', showsUserInterface: true),
-                    AndroidNotificationAction('ACT_DECLINE_CALL', ar ? 'رفض' : 'Decline', cancelNotification: true),
-                  ],
-                ),
-              ),
-            );
-          }
         } catch (_) {}
       }());
       Navigator.of(context, rootNavigator: true).push(
@@ -2774,7 +2744,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v3.8.4 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.4 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v3.8.5 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.5 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2794,8 +2764,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 3.8.4)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 3.8.4)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 3.8.5)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.8.5)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),

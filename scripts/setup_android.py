@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 70")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.4"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 71")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.5"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -195,11 +195,8 @@ object SilentSyncRunner {
 
     private fun showIncomingCallWake(appCtx: Context, callerName: String) {
         try {
-            val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
-            val wl = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "Direct::CallWake")
-            wl.acquire(12000L)
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val chId = "p2p_incoming_calls_v4"
+            val chId = "p2p_incoming_calls_official"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val ch = NotificationChannel(chId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH)
                 ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
@@ -220,7 +217,6 @@ object SilentSyncRunner {
                 .setAutoCancel(true)
                 .build()
             nm.notify(8810, notif)
-            if (launchIntent != null) appCtx.startActivity(launchIntent)
         } catch (_: Throwable) {}
     }
 
