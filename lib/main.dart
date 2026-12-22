@@ -423,10 +423,12 @@ class P2PMessengerApp extends StatelessWidget {
       darkTheme: ThemeData(
         brightness: Brightness.dark,
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3B82F6), brightness: Brightness.dark, surface: const Color(0xFF0F172A)),
-        scaffoldBackgroundColor: const Color(0xFF0F172A),
-        appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF0F172A), foregroundColor: Colors.white, surfaceTintColor: Colors.transparent, elevation: 0),
-        cardTheme: CardThemeData(color: const Color(0xFF1E293B), elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF334155), width: 1))),
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3B82F6), brightness: Brightness.dark, surface: Colors.black),
+        scaffoldBackgroundColor: Colors.black,
+        canvasColor: Colors.black,
+        appBarTheme: const AppBarTheme(backgroundColor: Colors.black, foregroundColor: Colors.white, surfaceTintColor: Colors.transparent, elevation: 0),
+        navigationBarTheme: const NavigationBarThemeData(backgroundColor: Colors.black, indicatorColor: Color(0xFF1E3A8A)),
+        cardTheme: CardThemeData(color: const Color(0xFF121212), elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF262626), width: 1))),
       ),
       debugShowCheckedModeBanner: false,
       title: 'Direct',
@@ -913,7 +915,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       );
       final picData = await painter.toImageData(720, format: ui.ImageByteFormat.png);
       if (picData == null) return;
-      final dir = await getTemporaryDirectory();
+      final dir = await getApplicationDocumentsDirectory();
       final file = File('${dir.path}/direct_my_qr.png');
       await file.writeAsBytes(picData.buffer.asUint8List());
       await _nativeCh.invokeMethod('shareFile', {'path': file.path});
@@ -1884,53 +1886,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      final callNotifId = 8800 + (peer.nodeId.hashCode.abs() % 500);
       unawaited(() async {
         try {
           await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
-          await _notifications.show(
-            callNotifId,
-            peer.name,
-            isVideo
-                ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
-                : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                'p2p_incoming_calls_v3',
-                ar ? 'المكالمات الواردة' : 'Incoming Calls',
-                importance: Importance.max,
-                priority: Priority.max,
-                category: AndroidNotificationCategory.call,
-                fullScreenIntent: true,
-                visibility: NotificationVisibility.public,
-                autoCancel: true,
-              ),
-            ),
-          );
         } catch (_) {}
       }());
-      Future.delayed(const Duration(seconds: 28), () async {
-        if (WebRtcCallBus.instance.isScreenOpen) {
-          try {
-            await _notifications.show(
-              callNotifId,
-              peer.name,
-              isVideo
-                  ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call')
-                  : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
-              NotificationDetails(
-                android: AndroidNotificationDetails(
-                  'p2p_missed_calls',
-                  ar ? 'المكالمات الفائتة' : 'Missed Calls',
-                  importance: Importance.high,
-                  priority: Priority.high,
-                  autoCancel: true,
-                ),
-              ),
-            );
-          } catch (_) {}
-        }
-      });
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => WebRtcCallScreen(
@@ -1946,22 +1906,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ),
       );
     } else {
-      if (kind == 'CALL_END' || kind == 'CALL_ANSWER') {
-        unawaited(_notifications.cancel(8800 + (peer.nodeId.hashCode.abs() % 500)));
-        if (kind == 'CALL_END' && WebRtcCallBus.instance.isScreenOpen) {
-          final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming);
-          if (idx != -1) {
-            _callLogs[idx].isMissed = true;
-            unawaited(_saveLocalData());
-            if (mounted) setState(() {});
-          }
-          unawaited(_notifications.show(
-            8800 + (peer.nodeId.hashCode.abs() % 500),
-            peer.name,
-            ar ? '📞 مكالمة فائتة' : '📞 Missed call',
-            NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
-          ));
+      if (kind == 'CALL_END' && WebRtcCallBus.instance.isScreenOpen && !WebRtcCallBus.instance.wasAnswered) {
+        final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming);
+        final wasVid = idx != -1 ? _callLogs[idx].isVideo : WebRtcCallBus.instance.lastCallIsVideo;
+        if (idx != -1) {
+          _callLogs[idx].isMissed = true;
+          unawaited(_saveLocalData());
+          if (mounted) setState(() {});
         }
+        unawaited(_notifications.show(
+          8800 + (peer.nodeId.hashCode.abs() % 500),
+          peer.name,
+          wasVid
+              ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call')
+              : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
+          NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
+        ));
       }
       WebRtcCallBus.instance.dispatch(fromId, kind, data);
     }
@@ -2358,6 +2318,74 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _inviteMoreToGroup(PeerContact groupPeer) async {
+    final existingIds = groupPeer.irohId.split(',').where((e) => e.isNotEmpty).toSet();
+    final candidates = _contacts.values
+        .where((p) => !p.nodeId.startsWith('GRP_') && !existingIds.contains(p.nodeId))
+        .toList();
+    final picked = <String>{};
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: Text(ar ? 'دعوة أعضاء إلى "${groupPeer.name}"' : 'Invite to "${groupPeer.name}"'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: candidates.isEmpty
+                ? Text(ar ? 'جميع أصدقائك مضافون بالفعل أو لا يوجد أصدقاء آخرون' : 'No more friends to invite')
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: candidates.map((p) => CheckboxListTile(
+                        value: picked.contains(p.nodeId),
+                        title: Text(p.name),
+                        onChanged: (v) => setSt(() {
+                          if (v == true) picked.add(p.nodeId);
+                          else picked.remove(p.nodeId);
+                        }),
+                      )).toList(),
+                    ),
+                  ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ar ? 'إلغاء' : 'Cancel')),
+            if (candidates.isNotEmpty)
+              FilledButton(
+                onPressed: () async {
+                  if (picked.isEmpty) return;
+                  final updatedSet = <String>{...existingIds, ...picked};
+                  groupPeer.irohId = updatedSet.join(',');
+                  await _saveLocalData();
+                  if (mounted) setState(() {});
+                  if (ctx.mounted) Navigator.pop(ctx);
+
+                  String grpAvB64 = '';
+                  if (groupPeer.avatarPath.isNotEmpty && File(groupPeer.avatarPath).existsSync()) {
+                    try { grpAvB64 = base64Encode(await File(groupPeer.avatarPath).readAsBytes()); } catch (_) {}
+                  }
+                  final allMembers = <String>{_myNodeId, ...updatedSet}.join(',');
+                  for (final mid in picked) {
+                    final mPeer = _contacts[mid];
+                    if (mPeer != null) {
+                      unawaited(_sendControlSignal(mPeer, 'GRP_INVITE', {
+                        'groupId': groupPeer.nodeId,
+                        'groupName': groupPeer.name,
+                        'adminId': _myNodeId,
+                        'membersCsv': allMembers,
+                        'groupAvatarB64': grpAvB64,
+                      }));
+                    }
+                  }
+                },
+                child: Text(ar ? 'إرسال الدعوات' : 'Send Invites'),
+              ),
+          ],
         ),
       ),
     );
@@ -3369,9 +3397,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              decoration: const BoxDecoration(
-                color: Color(0xFFF7F8FA),
-                border: Border(top: BorderSide(color: Color(0xFFE5E7EB), width: 1)),
+              decoration: BoxDecoration(
+                color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF161616) : const Color(0xFFF7F8FA),
+                border: Border(top: BorderSide(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF262626) : const Color(0xFFE5E7EB), width: 1)),
               ),
               child: Row(
                 children: [
@@ -3382,7 +3410,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     onPressed: () {
                       showModalBottomSheet(
                         context: context,
-                        backgroundColor: Colors.white,
+                        backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF161616) : Colors.white,
                         shape: const RoundedRectangleBorder(
                           borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
                         ),

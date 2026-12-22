@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 66")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 67")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.1"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -186,28 +186,12 @@ object SilentSyncRunner {
 
     private fun showIncomingCallWake(appCtx: Context, callerName: String) {
         try {
-            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val chId = "p2p_incoming_calls_v3"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val ch = NotificationChannel(chId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH)
-                ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-                nm.createNotificationChannel(ch)
-            }
+            val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val wl = pm.newWakeLock(PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE, "Direct::CallWake")
+            wl.acquire(10000L)
             val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             }
-            val pi = PendingIntent.getActivity(appCtx, 8810, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val notif = NotificationCompat.Builder(appCtx, chId)
-                .setSmallIcon(android.R.drawable.sym_call_incoming)
-                .setContentTitle(callerName)
-                .setContentText("مكالمة واردة • Incoming Call")
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setFullScreenIntent(pi, true)
-                .setAutoCancel(true)
-                .build()
-            nm.notify(8810, notif)
             if (launchIntent != null) appCtx.startActivity(launchIntent)
         } catch (_: Throwable) {}
     }

@@ -93,6 +93,8 @@ jobs:
         with:
           path: android/app/src/main/jniLibs
           key: rust-jnilibs-16kb-v3-${{ hashFiles('rust_core/src/**', 'rust_core/Cargo.toml') }}
+          restore-keys: |
+            rust-jnilibs-16kb-v3-
 
       - name: Verify Rust FFI Symbols
         run: |

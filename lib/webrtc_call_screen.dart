@@ -14,6 +14,8 @@ class WebRtcCallBus {
   WebRtcCallBus._();
   static final WebRtcCallBus instance = WebRtcCallBus._();
   bool isScreenOpen = false;
+  bool wasAnswered = false;
+  bool lastCallIsVideo = false;
   String lastOfferId = '';
   Future<void> Function(String peerId, String kind, Map<String, dynamic> data)? listener;
 
@@ -70,6 +72,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void initState() {
     super.initState();
     WebRtcCallBus.instance.isScreenOpen = true;
+    WebRtcCallBus.instance.wasAnswered = false;
+    WebRtcCallBus.instance.lastCallIsVideo = widget.isVideo;
     unawaited(WakelockPlus.enable());
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
@@ -359,6 +363,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
   void _markConnected() {
     if (_connected || _disposed) return;
+    WebRtcCallBus.instance.wasAnswered = true;
     unawaited(_stopTones());
     Helper.setSpeakerphoneOn(_speakerOn);
     if (mounted) {
