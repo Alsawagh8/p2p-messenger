@@ -144,8 +144,8 @@ object SilentSyncRunner {
                 val newFiles = (inboxDir.listFiles() ?: emptyArray()).filter { it.name !in beforeNames }
                 val hasRealMsg = newFiles.any { f ->
                     try {
-                        val txt = f.readText()
-                        txt.contains("\"kind\":\"MSG\"") || txt.contains("\"kind\":\"GRP_INVITE\"")
+                        val k = org.json.JSONObject(f.readText()).optString("kind")
+                        k == "MSG" || k == "GRP_INVITE"
                     } catch (_: Throwable) { false }
                 }
                 if (hasRealMsg) {
