@@ -2114,6 +2114,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   onDeleteMessage: (msg, forEveryone) => _deleteMessageAction(peer, msg, forEveryone),
                   disappearHours: _disappearHours[peer.nodeId] ?? 0,
                   onSetDisappearHours: (hrs) => _setDisappearTimer(peer, hrs),
+                  onInviteGroupMembers: (peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId) ? () => _inviteMoreToGroup(peer) : null,
                   onVoiceCall: () => _startWebRtcCall(peer, false),
                   onVideoCall: () => _startWebRtcCall(peer, true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
@@ -2679,6 +2680,62 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
+            title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(ar ? 'Direct v3.8.3 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.3 • GNU GPL v3.0 License'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Row(
+                    children: [
+                      const Icon(Icons.shield_rounded, color: Color(0xFF2563EB)),
+                      const SizedBox(width: 8),
+                      Text(ar ? 'حول تطبيق Direct' : 'About Direct'),
+                    ],
+                  ),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          ar
+                              ? 'Direct (الإصدار 3.8.3)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.8.3)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                          style: const TextStyle(height: 1.5),
+                        ),
+                        const Divider(height: 24),
+                        Text(
+                          ar ? 'الترخيص: GNU General Public License v3.0 (GPL-3.0)' : 'License: GNU General Public License v3.0 (GPL-3.0)',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          ar
+                              ? 'هذا البرنامج حر ومفتوح المصدر: يمكنك إعادة توزيعه و/أو تعديله تحت بنود رخصة جنو العمومية (GNU GPL v3.0) كما نشرتها مؤسسة البرمجيات الحرة، سواء الإصدار الثالث من الرخصة أو أي إصدار أحدث.\n\nيُوزّع هذا البرنامج على أمل أن يكون مفيداً، ولكن دون أي ضمانات؛ مع ضمان حرية المستخدم الكاملة في الاطلاع على الكود المصدري وتعديله ومشاركته.'
+                              : 'This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nThis program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.',
+                          style: const TextStyle(fontSize: 12.5, height: 1.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(ar ? 'إغلاق' : 'Close'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'لغة التطبيق' : 'App Language', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(_appLangCode.value == 'system'
@@ -2932,6 +2989,7 @@ class DirectChatScreen extends StatefulWidget {
   final Future<void> Function(ChatMessage msg, bool forEveryone) onDeleteMessage;
   final int disappearHours;
   final Future<void> Function(int hours) onSetDisappearHours;
+  final VoidCallback? onInviteGroupMembers;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
       onForwardToPeer;
   final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
@@ -2948,6 +3006,7 @@ class DirectChatScreen extends StatefulWidget {
     required this.onDeleteMessage,
     this.disappearHours = 0,
     required this.onSetDisappearHours,
+    this.onInviteGroupMembers,
     required this.onForwardToPeer,
     required this.onSend,
   });
