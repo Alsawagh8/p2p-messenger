@@ -66,8 +66,6 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.VIBRATE"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
-    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
 ])
 s = s.replace(
     "<application",
@@ -83,7 +81,6 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
-        <service android:name=".DirectKeepAliveService" android:exported="false" android:foregroundServiceType="remoteMessaging" />
         <receiver android:name=".WakeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.USER_PRESENT" />
@@ -178,7 +175,7 @@ object SilentSyncRunner {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val i = Intent(appCtx, WakeReceiver::class.java)
             val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val triggerAt = SystemClock.elapsedRealtime() + 60000L
+            val triggerAt = SystemClock.elapsedRealtime() + 45000L
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             } else {
@@ -240,6 +237,21 @@ object SilentSyncRunner {
 }
 """
 open(f"{pkg_dir}/SilentSyncWorker.kt", "w", encoding="utf-8").write(silent_worker_kt)
+
+wake_receiver_kt = """package io.github.alsawagh8.p2p_messenger
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+class WakeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        SilentSyncRunner.runAsync(context)
+        SilentSyncRunner.scheduleAlarm(context)
+    }
+}
+"""
+open(f"{pkg_dir}/WakeReceiver.kt", "w", encoding="utf-8").write(wake_receiver_kt)
 
 wake_receiver_kt = """package io.github.alsawagh8.p2p_messenger
 
@@ -322,10 +334,7 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         SilentSyncRunner.scheduleAlarm(this)
-        try {
-            val si = Intent(this, DirectKeepAliveService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(si) else startService(si)
-        } catch (_: Throwable) {}
+
         // Clean: no background service
 
         initialLink = intent?.dataString
