@@ -905,8 +905,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _refreshBatteryBgState() async {
     try {
-      final ok = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
-      if (mounted) setState(() => _bgUnrestricted = ok);
+      final p = await SharedPreferences.getInstance();
+      final savedPref = p.getBool('user_bg_enabled') ?? false;
+      final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
+      final finalState = sysOk || savedPref;
+      if (sysOk && !savedPref) await p.setBool('user_bg_enabled', true);
+      if (mounted) setState(() => _bgUnrestricted = finalState);
     } catch (_) {}
   }
 
@@ -1900,29 +1904,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(() async {
         try {
           await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall');
-          await _notifications.show(
-            callNotifId,
-            peer.name,
-            isVideo
-                ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
-                : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                'p2p_incoming_calls_v4',
-                ar ? 'المكالمات الواردة' : 'Incoming Calls',
-                importance: Importance.max,
-                priority: Priority.max,
-                category: AndroidNotificationCategory.call,
-                fullScreenIntent: true,
-                visibility: NotificationVisibility.public,
-                autoCancel: true,
-                actions: [
-                  AndroidNotificationAction('ACT_ANSWER_CALL', ar ? 'رد' : 'Answer', showsUserInterface: true),
-                  AndroidNotificationAction('ACT_DECLINE_CALL', ar ? 'رفض' : 'Decline', cancelNotification: true),
-                ],
+          if (!_isAppInForeground) {
+            await _notifications.show(
+              callNotifId,
+              peer.name,
+              isVideo
+                  ? (ar ? '📹 مكالمة فيديو واردة...' : '📹 Incoming video call...')
+                  : (ar ? '📞 مكالمة صوتية واردة...' : '📞 Incoming voice call...'),
+              NotificationDetails(
+                android: AndroidNotificationDetails(
+                  'p2p_incoming_calls_v4',
+                  ar ? 'المكالمات الواردة' : 'Incoming Calls',
+                  importance: Importance.max,
+                  priority: Priority.max,
+                  category: AndroidNotificationCategory.call,
+                  fullScreenIntent: true,
+                  visibility: NotificationVisibility.public,
+                  autoCancel: true,
+                  actions: [
+                    AndroidNotificationAction('ACT_ANSWER_CALL', ar ? 'رد' : 'Answer', showsUserInterface: true),
+                    AndroidNotificationAction('ACT_DECLINE_CALL', ar ? 'رفض' : 'Decline', cancelNotification: true),
+                  ],
+                ),
               ),
-            ),
-          );
+            );
+          }
         } catch (_) {}
       }());
       Navigator.of(context, rootNavigator: true).push(
@@ -2680,62 +2686,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
-            title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v3.8.3 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.3 • GNU GPL v3.0 License'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: Row(
-                    children: [
-                      const Icon(Icons.shield_rounded, color: Color(0xFF2563EB)),
-                      const SizedBox(width: 8),
-                      Text(ar ? 'حول تطبيق Direct' : 'About Direct'),
-                    ],
-                  ),
-                  content: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          ar
-                              ? 'Direct (الإصدار 3.8.3)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 3.8.3)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
-                          style: const TextStyle(height: 1.5),
-                        ),
-                        const Divider(height: 24),
-                        Text(
-                          ar ? 'الترخيص: GNU General Public License v3.0 (GPL-3.0)' : 'License: GNU General Public License v3.0 (GPL-3.0)',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          ar
-                              ? 'هذا البرنامج حر ومفتوح المصدر: يمكنك إعادة توزيعه و/أو تعديله تحت بنود رخصة جنو العمومية (GNU GPL v3.0) كما نشرتها مؤسسة البرمجيات الحرة، سواء الإصدار الثالث من الرخصة أو أي إصدار أحدث.\n\nيُوزّع هذا البرنامج على أمل أن يكون مفيداً، ولكن دون أي ضمانات؛ مع ضمان حرية المستخدم الكاملة في الاطلاع على الكود المصدري وتعديله ومشاركته.'
-                              : 'This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nThis program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.',
-                          style: const TextStyle(fontSize: 12.5, height: 1.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  actions: [
-                    FilledButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: Text(ar ? 'إغلاق' : 'Close'),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'لغة التطبيق' : 'App Language', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(_appLangCode.value == 'system'
@@ -2804,15 +2754,77 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               value: _bgUnrestricted,
               activeColor: const Color(0xFF2563EB),
               onChanged: (val) async {
-                await _nativeCh.invokeMethod('requestUnrestrictedBattery');
-                await Future.delayed(const Duration(milliseconds: 500));
-                await _nativeCh.invokeMethod('requestFullScreenIntent');
-                await Future.delayed(const Duration(milliseconds: 600));
-                await _refreshBatteryBgState();
+                final p = await SharedPreferences.getInstance();
+                await p.setBool('user_bg_enabled', val);
+                if (mounted) setState(() => _bgUnrestricted = val);
+                if (val) {
+                  await _nativeCh.invokeMethod('requestUnrestrictedBattery');
+                  await Future.delayed(const Duration(milliseconds: 500));
+                  await _nativeCh.invokeMethod('requestFullScreenIntent');
+                  await Future.delayed(const Duration(milliseconds: 600));
+                  await _refreshBatteryBgState();
+                }
               },
             ),
           ),
         ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
+            title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(ar ? 'Direct v3.8.4 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.4 • GNU GPL v3.0 License'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () {
+              showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Row(
+                    children: [
+                      const Icon(Icons.shield_rounded, color: Color(0xFF2563EB)),
+                      const SizedBox(width: 8),
+                      Text(ar ? 'حول تطبيق Direct' : 'About Direct'),
+                    ],
+                  ),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          ar
+                              ? 'Direct (الإصدار 3.8.4)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.8.4)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                          style: const TextStyle(height: 1.5),
+                        ),
+                        const Divider(height: 24),
+                        Text(
+                          ar ? 'الترخيص: GNU General Public License v3.0 (GPL-3.0)' : 'License: GNU General Public License v3.0 (GPL-3.0)',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          ar
+                              ? 'هذا البرنامج حر ومفتوح المصدر: يمكنك إعادة توزيعه و/أو تعديله تحت بنود رخصة جنو العمومية (GNU GPL v3.0) كما نشرتها مؤسسة البرمجيات الحرة، سواء الإصدار الثالث من الرخصة أو أي إصدار أحدث.\n\nيُوزّع هذا البرنامج على أمل أن يكون مفيداً، ولكن دون أي ضمانات؛ مع ضمان حرية المستخدم الكاملة في الاطلاع على الكود المصدري وتعديله ومشاركته.'
+                              : 'This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\nThis program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.',
+                          style: const TextStyle(fontSize: 12.5, height: 1.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(ar ? 'إغلاق' : 'Close'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+
         const SizedBox(height: 12),
         Card(
           child: ListTile(
