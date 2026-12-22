@@ -74,7 +74,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
     _startTones();
-    _initWebRtc();
+    Future.delayed(const Duration(milliseconds: 280), () {
+      if (!_disposed) _initWebRtc();
+    });
   }
 
   Future<String> _buildToneWav({required bool isIncomingRing}) async {
@@ -275,6 +277,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
               'mandatory': {
                 'minWidth': '1280',
                 'minHeight': '720',
+                'maxWidth': '1920',
+                'maxHeight': '1080',
                 'minFrameRate': '24',
                 'maxFrameRate': '30',
               },
@@ -291,8 +295,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         try {
           final params = sender.parameters;
           if (params.encodings != null && params.encodings!.isNotEmpty) {
-            params.encodings![0].maxBitrate = 1500000;
-            params.encodings![0].minBitrate = 500000;
+            params.encodings![0].maxBitrate = 2500000;
+            params.encodings![0].minBitrate = 800000;
             params.encodings![0].maxFramerate = 30;
             await sender.setParameters(params);
           }
@@ -430,12 +434,10 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                         CircleAvatar(
                           radius: 52,
                           backgroundColor: const Color(0xFF1E293B),
-                          backgroundImage: widget.peerAvatarPath.isNotEmpty &&
-                                  File(widget.peerAvatarPath).existsSync()
+                          backgroundImage: widget.peerAvatarPath.isNotEmpty
                               ? FileImage(File(widget.peerAvatarPath))
                               : null,
-                          child: widget.peerAvatarPath.isEmpty ||
-                                  !File(widget.peerAvatarPath).existsSync()
+                          child: widget.peerAvatarPath.isEmpty
                               ? Text(
                                   widget.peerName.isNotEmpty
                                       ? widget.peerName[0].toUpperCase()

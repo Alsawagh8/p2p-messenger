@@ -877,10 +877,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       });
     } catch (_) {}
 
-    _privatePingTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+    _privatePingTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
       await _broadcastEncryptedPresence();
     });
-    _flushTimer = Timer.periodic(const Duration(seconds: 2), (_) async {
+    _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
       _flushPendingMessages();
       _flushPendingReactions();
       _purgeExpiredMessages();
@@ -936,7 +936,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
       if (_irohPollStarted) return;
       _irohPollStarted = true;
-      Timer.periodic(const Duration(milliseconds: 600), (_) async {
+      Timer.periodic(const Duration(seconds: 1), (_) async {
         if (!await inboxDir.exists()) return;
         await for (final f in inboxDir.list().where((e) => e is File).cast<File>()) {
           if (f.path.contains('ui_call_')) continue;
@@ -1912,6 +1912,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   void _startWebRtcCall(PeerContact peer, bool isVideo) {
     if (WebRtcCallBus.instance.isScreenOpen) return;
+    unawaited(_startIrohInternetEngine());
     _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVideo, isIncoming: false, timestampMs: DateTime.now().millisecondsSinceEpoch));
     unawaited(_saveLocalData());
     Navigator.of(context, rootNavigator: true).push(
@@ -2011,7 +2012,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final peer = list[i];
         final peerMsgs = _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
         final lastMsg = peerMsgs.isNotEmpty ? peerMsgs.last : null;
-        final hasPeerAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
+        final hasPeerAv = _fastFileExists(peer.avatarPath);
         final preview = lastMsg != null
             ? (lastMsg.isAudio
                 ? (ar ? '🎤 رسالة صوتية' : '🎤 Voice message')
@@ -2766,7 +2767,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   @override
   void initState() {
     super.initState();
-    _refreshTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }

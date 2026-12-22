@@ -139,11 +139,16 @@ object SilentSyncRunner {
                 val inboxDir = File(docsDir, "iroh_inbox")
                 if (!inboxDir.exists()) inboxDir.mkdirs()
 
-                val beforeCount = inboxDir.listFiles()?.size ?: 0
+                val beforeNames = inboxDir.listFiles()?.map { it.name }?.toSet() ?: emptySet()
                 nativeSyncNow(sec, inboxDir.absolutePath)
-                val afterFiles = inboxDir.listFiles() ?: emptyArray()
-
-                if (afterFiles.size > beforeCount) {
+                val newFiles = (inboxDir.listFiles() ?: emptyArray()).filter { it.name !in beforeNames }
+                val hasRealMsg = newFiles.any { f ->
+                    try {
+                        val txt = f.readText()
+                        txt.contains("\"kind\":\"MSG\"") || txt.contains("\"kind\":\"GRP_INVITE\"")
+                    } catch (_: Throwable) { false }
+                }
+                if (hasRealMsg) {
                     showWakeNotification(appCtx)
                 }
             } catch (_: Throwable) {
@@ -159,7 +164,7 @@ object SilentSyncRunner {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val i = Intent(appCtx, WakeReceiver::class.java)
             val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val triggerAt = SystemClock.elapsedRealtime() + 120000L
+            val triggerAt = SystemClock.elapsedRealtime() + 600000L
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             } else {
