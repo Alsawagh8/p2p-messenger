@@ -1066,6 +1066,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
+      if (kind == 'WAKE_KNOCK') {
+        unawaited(_startIrohInternetEngine());
+        return;
+      }
       if (kind == 'GRP_DELETE') {
         final gid = (decMap['groupId'] ?? '').toString();
         if (gid.isNotEmpty && _contacts.containsKey(gid)) {
@@ -1949,6 +1953,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _sendControlSignal(
       PeerContact peer, String signalKind, Map<String, dynamic> payload) async {
+    if (signalKind == 'CALL_OFFER' && peer.irohId.isNotEmpty) {
+      final knockEnv = jsonEncode({
+        'kind': 'WAKE_KNOCK',
+        'msgId': 'wk_${DateTime.now().microsecondsSinceEpoch}',
+        'fromNodeId': _myNodeId,
+        'fromName': _myName,
+        'fromPublicKey': _myPublicKey,
+        'fromIrohId': _myIrohId,
+        'packet': '{}',
+      });
+      unawaited(compute(_bgSendIrohEnvelope, [peer.irohId, knockEnv]));
+      await Future.delayed(const Duration(milliseconds: 550));
+    }
     final cipherJson =
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, jsonEncode(payload));
     final env = jsonEncode({
@@ -3077,7 +3094,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: const Color(0xFFF7F8FA),
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.black : const Color(0xFFF7F8FA),
       appBar: AppBar(
         title: InkWell(
           onTap: () => Navigator.push(
