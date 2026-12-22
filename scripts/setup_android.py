@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 71")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.5"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 72")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.6"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -138,7 +138,7 @@ object SilentSyncRunner {
             try {
                 val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
                 wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Direct::WakeSync")
-                wl.acquire(12000L)
+                wl.acquire(2500L)
 
                 val prefs = appCtx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 val sec = prefs.getString("flutter.sec_key", "") ?: ""
@@ -184,7 +184,7 @@ object SilentSyncRunner {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val i = Intent(appCtx, WakeReceiver::class.java)
             val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val triggerAt = SystemClock.elapsedRealtime() + 45000L
+            val triggerAt = SystemClock.elapsedRealtime() + 8000L
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             } else {
@@ -193,7 +193,7 @@ object SilentSyncRunner {
         } catch (_: Throwable) {}
     }
 
-    private fun showIncomingCallWake(appCtx: Context, callerName: String) {
+    fun showIncomingCallWake(appCtx: Context, callerName: String) {
         try {
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val chId = "p2p_incoming_calls_official"
@@ -355,14 +355,11 @@ class MainActivity: FlutterActivity() {
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
                             setShowWhenLocked(true)
                             setTurnScreenOn(true)
-                            val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
-                            km.requestDismissKeyguard(this, null)
                         }
                         window.addFlags(
                             android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
                             android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                            android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                            android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                            android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                         )
                         val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
                         val wl = pm.newWakeLock(
@@ -371,11 +368,11 @@ class MainActivity: FlutterActivity() {
                             android.os.PowerManager.ON_AFTER_RELEASE,
                             "Direct::IncomingCallWake"
                         )
-                        wl.acquire(15000L)
-                        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                        wl.acquire(10000L)
+                        val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                        if (km.isKeyguardLocked) {
+                            SilentSyncRunner.showIncomingCallWake(this, "Direct")
                         }
-                        if (launchIntent != null) startActivity(launchIntent)
                     } catch (_: Exception) {}
                     result.success(true)
                 }
@@ -392,6 +389,8 @@ class MainActivity: FlutterActivity() {
                             android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                         )
                         val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                        val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                        nm.cancel(8810)
                         if (km.isKeyguardLocked) {
                             moveTaskToBack(true)
                         }
