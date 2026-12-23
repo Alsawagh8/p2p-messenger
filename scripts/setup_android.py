@@ -195,7 +195,7 @@ object SilentSyncRunner {
 
     fun showIncomingCallWake(appCtx: Context, callerName: String) {
         try {
-            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             val chId = "p2p_incoming_calls_v6"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val ch = NotificationChannel(chId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH)
