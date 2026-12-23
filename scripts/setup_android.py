@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 83")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.7"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 84")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.8"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -353,6 +353,28 @@ class MainActivity: FlutterActivity() {
                 cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
                         SilentSyncRunner.runAsync(applicationContext)
+                    }
+                })
+            }
+        } catch (_: Throwable) {}
+        try {
+            val bm = getSystemService(android.content.Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+            val scanner = bm.adapter?.bluetoothLeScanner
+            if (scanner != null) {
+                val filter = android.bluetooth.le.ScanFilter.Builder()
+                    .setManufacturerData(0x0D1E, "DWK".toByteArray())
+                    .build()
+                val settings = android.bluetooth.le.ScanSettings.Builder()
+                    .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_POWER)
+                    .build()
+                var lastBleWake = 0L
+                scanner.startScan(listOf(filter), settings, object : android.bluetooth.le.ScanCallback() {
+                    override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult?) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastBleWake > 3000L) {
+                            lastBleWake = now
+                            SilentSyncRunner.runAsync(applicationContext)
+                        }
                     }
                 })
             }
