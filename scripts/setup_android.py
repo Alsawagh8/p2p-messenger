@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 79")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.3"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 80")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.4"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -158,7 +158,7 @@ object SilentSyncRunner {
                     try {
                         val obj = org.json.JSONObject(f.readText())
                         val k = obj.optString("kind")
-                        if (k == "CALL_OFFER") {
+                        if (k == "CALL_OFFER" || k == "WAKE_KNOCK" || obj.optBoolean("callOffer", false)) {
                             hasCallOffer = true
                             callerName = obj.optString("fromName", "Direct")
                         } else if (k == "MSG" || k == "GRP_INVITE") {
@@ -404,7 +404,11 @@ class MainActivity: FlutterActivity() {
                             ringtone?.isLooping = true
                         }
                         if (ringtone?.isPlaying == false) ringtone?.play()
-                        SilentSyncRunner.showIncomingCallWake(this, callerName)
+                        val inApp = call.argument<Boolean>("inApp") ?: false
+                        val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                        if (!inApp || km.isKeyguardLocked) {
+                            SilentSyncRunner.showIncomingCallWake(this, callerName)
+                        }
                     } catch (_: Exception) {}
                     result.success(true)
                 }
