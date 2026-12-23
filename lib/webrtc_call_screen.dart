@@ -379,6 +379,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.wasAnswered = true;
     unawaited(_stopTones());
     Helper.setSpeakerphoneOn(_speakerOn);
+    Future.delayed(const Duration(milliseconds: 600), () {
+      if (!_disposed) Helper.setSpeakerphoneOn(_speakerOn);
+    });
     if (mounted) {
       setState(() {
         _connected = true;
@@ -591,6 +594,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                               onPressed: () async {
                                 setState(() => _speakerOn = !_speakerOn);
                                 await Helper.setSpeakerphoneOn(_speakerOn);
+                                Future.delayed(const Duration(milliseconds: 300), () {
+                                  if (!_disposed) Helper.setSpeakerphoneOn(_speakerOn);
+                                });
                               },
                             ),
                             FloatingActionButton(
