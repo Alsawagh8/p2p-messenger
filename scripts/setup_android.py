@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 73")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.7"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 74")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.8"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -138,7 +138,7 @@ object SilentSyncRunner {
             try {
                 val pm = appCtx.getSystemService(Context.POWER_SERVICE) as PowerManager
                 wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Direct::WakeSync")
-                wl.acquire(2500L)
+                wl.acquire(1500L)
 
                 val prefs = appCtx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 val sec = prefs.getString("flutter.sec_key", "") ?: ""
@@ -184,9 +184,9 @@ object SilentSyncRunner {
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val i = Intent(appCtx, WakeReceiver::class.java)
             val pi = PendingIntent.getBroadcast(appCtx, 9105, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val triggerAt = SystemClock.elapsedRealtime() + 8000L
+            val triggerAt = SystemClock.elapsedRealtime() + 900000L
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             } else {
                 am.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
             }
