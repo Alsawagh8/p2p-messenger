@@ -130,6 +130,16 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   Future<void> _startTones() async {
+    if (widget.isIncoming) {
+      try {
+        await const MethodChannel('p2p_direct/deeplink').invokeMethod('startSystemRingtone');
+      } catch (_) {}
+      HapticFeedback.heavyImpact();
+      _ringTimer = Timer.periodic(const Duration(milliseconds: 2200), (_) {
+        if (!_disposed && !_connected) HapticFeedback.heavyImpact();
+      });
+      return;
+    }
     try {
       await _tonePlayer.setAudioContext(AudioContext(
         android: AudioContextAndroid(
@@ -155,6 +165,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _stopTones() async {
     _ringTimer?.cancel();
+    try {
+      await const MethodChannel('p2p_direct/deeplink').invokeMethod('stopSystemRingtone');
+    } catch (_) {}
     try {
       await _tonePlayer.stop();
     } catch (_) {}
