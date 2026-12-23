@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 77")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 78")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.2"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -388,15 +388,16 @@ class MainActivity: FlutterActivity() {
                             "Direct::IncomingCallWake"
                         )
                         wl.acquire(10000L)
-                        val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+                        val callerName = call.argument<String>("callerName") ?: "Direct"
                         if (ringtone == null) {
                             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                             ringtone = RingtoneManager.getRingtone(applicationContext, uri)
                         }
-                        if (ringtone?.isPlaying == false) ringtone?.play()
-                        if (km.isKeyguardLocked) {
-                            SilentSyncRunner.showIncomingCallWake(this, "Direct")
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                            ringtone?.isLooping = true
                         }
+                        if (ringtone?.isPlaying == false) ringtone?.play()
+                        SilentSyncRunner.showIncomingCallWake(this, callerName)
                     } catch (_: Exception) {}
                     result.success(true)
                 }
@@ -406,6 +407,9 @@ class MainActivity: FlutterActivity() {
                             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                             ringtone = RingtoneManager.getRingtone(applicationContext, uri)
                         }
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                            ringtone?.isLooping = true
+                        }
                         if (ringtone?.isPlaying == false) ringtone?.play()
                     } catch (_: Exception) {}
                     result.success(true)
@@ -413,6 +417,8 @@ class MainActivity: FlutterActivity() {
                 "stopSystemRingtone" -> {
                     try {
                         ringtone?.stop()
+                        val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                        nm.cancel(8810)
                     } catch (_: Exception) {}
                     result.success(true)
                 }
