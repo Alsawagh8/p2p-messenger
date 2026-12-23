@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 89")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 90")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.2"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -634,6 +634,7 @@ class MainActivity: FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        handleIncomingShareIntent(intent)
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -677,7 +678,7 @@ class MainActivity: FlutterActivity() {
             if (txt.isNotEmpty() || copiedPath.isNotEmpty()) {
                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                     linkChannel?.invokeMethod("onSharedPayload", mapOf("text" to txt, "path" to copiedPath, "name" to fileName))
-                }, 450)
+                }, 900)
             }
         }
     }
