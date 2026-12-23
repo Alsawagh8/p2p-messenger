@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 78")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.2"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 79")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.3"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -196,25 +196,32 @@ object SilentSyncRunner {
     fun showIncomingCallWake(appCtx: Context, callerName: String) {
         try {
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val chId = "p2p_incoming_calls_v5"
+            val chId = "p2p_incoming_calls_v6"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val ch = NotificationChannel(chId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH)
                 ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 ch.enableVibration(true)
                 ch.setBypassDnd(true)
+                val ringUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
+                val aa = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                ch.setSound(ringUri, aa)
                 nm.createNotificationChannel(ch)
             }
             val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             }
             val pi = PendingIntent.getActivity(appCtx, 8810, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val caller = androidx.core.app.Person.Builder().setName(callerName).setImportant(true).build()
             val notif = NotificationCompat.Builder(appCtx, chId)
                 .setSmallIcon(android.R.drawable.sym_call_incoming)
                 .setContentTitle(callerName)
                 .setContentText("مكالمة واردة • Incoming Call")
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, pi, pi))
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(pi, true)
                 .setOngoing(true)
