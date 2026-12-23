@@ -1092,9 +1092,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (kind == 'HELLO' || kind == 'PROFILE') {
         await _saveLocalData();
         if (mounted) setState(() {});
-        if (_contacts.containsKey(fromId)) {
-          unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
-        }
         if (isNewPeer && _contacts.containsKey(fromId)) {
           unawaited(_sendHandshakeToPeer(_contacts[fromId]!));
         }
@@ -1269,6 +1266,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ));
         await _saveLocalData();
         if (mounted) setState(() {});
+        if (_contacts.containsKey(fromId)) {
+          unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
+        }
 
         if (_activeChatPeerId != fromId) {
           String notifBody = plainText;
