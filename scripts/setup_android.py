@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 80")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.4"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 81")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.5"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -202,12 +202,7 @@ object SilentSyncRunner {
                 ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                 ch.enableVibration(true)
                 ch.setBypassDnd(true)
-                val ringUri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
-                val aa = android.media.AudioAttributes.Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                ch.setSound(ringUri, aa)
+                ch.setSound(null, null)
                 nm.createNotificationChannel(ch)
             }
             val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
@@ -490,6 +485,16 @@ class MainActivity: FlutterActivity() {
                             startActivity(i)
                         } catch (_: Exception) {}
                         result.success(true)
+                    }
+                    "canUseFullScreenIntent" -> {
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                                result.success(nm.canUseFullScreenIntent())
+                            } else {
+                                result.success(true)
+                            }
+                        } catch (_: Throwable) { result.success(true) }
                     }
                     "requestFullScreenIntent" -> {
                     try {
