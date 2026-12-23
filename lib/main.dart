@@ -550,7 +550,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (state == AppLifecycleState.resumed) {
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
-      unawaited(_refreshBatteryBgState());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_runImmediateStartupSync());
+    });
       unawaited(_startIrohInternetEngine());
       Future.delayed(const Duration(seconds: 2), () {
         if (mounted) {
@@ -905,6 +907,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   static const MethodChannel _nativeCh = MethodChannel('p2p_direct/native');
 
   bool _pendingFullScreenCheck = false;
+  Future<void> _runImmediateStartupSync() async {
+    await _refreshBatteryBgState();
+    unawaited(_startIrohInternetEngine());
+    unawaited(_flushPendingMessages());
+    unawaited(_flushPendingReactions());
+    Future.delayed(const Duration(milliseconds: 700), () {
+      if (mounted) unawaited(_refreshBatteryBgState());
+    });
+  }
+
   Future<void> _refreshBatteryBgState() async {
     try {
       final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
@@ -2726,12 +2738,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               value: _bgUnrestricted,
               activeColor: const Color(0xFF2563EB),
               onChanged: (val) async {
-                if (val) {
+                if (val && !_bgUnrestricted) {
                   _pendingFullScreenCheck = true;
                   await _nativeCh.invokeMethod('requestUnrestrictedBattery');
                 } else {
                   _pendingFullScreenCheck = false;
-                  await _nativeCh.invokeMethod('requestUnrestrictedBattery');
+                  await _nativeCh.invokeMethod('openAppBatterySettings');
                 }
               },
             ),
@@ -2743,7 +2755,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v3.8.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.8.9 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v3.9.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.9.0 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2763,8 +2775,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 3.8.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 3.8.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 3.9.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.9.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
