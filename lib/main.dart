@@ -941,7 +941,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           _fsiDialogShowing = true;
           await Future.delayed(const Duration(milliseconds: 600));
           if (!mounted) { _fsiDialogShowing = false; return; }
-          final ar = _isArabic;
+          final ar = widget.isArabic;
           final allow = await showDialog<bool>(
             context: context,
             barrierDismissible: false,
