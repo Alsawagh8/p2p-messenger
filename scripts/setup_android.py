@@ -489,7 +489,7 @@ class MainActivity: FlutterActivity() {
                     "canUseFullScreenIntent" -> {
                         try {
                             if (android.os.Build.VERSION.SDK_INT >= 34) {
-                                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                                val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                                 result.success(nm.canUseFullScreenIntent())
                             } else {
                                 result.success(true)
