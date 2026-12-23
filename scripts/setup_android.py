@@ -489,7 +489,7 @@ class MainActivity: FlutterActivity() {
                                         .setAdvertiseMode(android.bluetooth.le.AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                                         .setConnectable(false)
                                         .setTimeout(1200)
-                                        .setTxPowerLevel(android.bluetooth.le.AdvertiseSettings.AdvertiseTxPowerLevel_HIGH)
+                                        .setTxPowerLevel(android.bluetooth.le.AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
                                         .build()
                                     val data = android.bluetooth.le.AdvertiseData.Builder()
                                         .setIncludeDeviceName(false)
