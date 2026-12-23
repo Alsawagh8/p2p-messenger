@@ -558,6 +558,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appIsInForeground = (state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
@@ -591,6 +592,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _reloadFromPrefsIfNeeded() async {
     final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool('user_bg_enabled') ?? false) _bgUnrestricted = true;
     await prefs.reload();
     bool changed = false;
     final contactsRaw = prefs.getString('contacts_json');
@@ -915,11 +917,73 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   bool _irohPollStarted = false;
   bool _bgUnrestricted = false;
+  bool _appIsInForeground = true;
   static const MethodChannel _nativeCh = MethodChannel('p2p_direct/native');
 
   bool _pendingFullScreenCheck = false;
+  bool _fsiDialogShowing = false;
+  Future<void> _checkSystemPermissionsAndPrompts() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final fsiAllowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+      final prevFsiGranted = p.getBool('fsi_was_granted') ?? false;
+      final fsiAnswered = p.getBool('fsi_prompt_answered') ?? false;
+
+      if (fsiAllowed) {
+        if (!prevFsiGranted) await p.setBool('fsi_was_granted', true);
+      } else {
+        if (prevFsiGranted) {
+          await p.setBool('fsi_was_granted', false);
+          await p.setBool('fsi_prompt_answered', false);
+        }
+        final shouldAsk = prevFsiGranted || !fsiAnswered;
+        if (shouldAsk && mounted && !_fsiDialogShowing) {
+          _fsiDialogShowing = true;
+          await Future.delayed(const Duration(milliseconds: 600));
+          if (!mounted) { _fsiDialogShowing = false; return; }
+          final ar = _isArabic;
+          final allow = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (ctx) => AlertDialog(
+              title: Text(ar ? 'إشعارات الشاشة الكاملة للمكالمات' : 'Full-Screen Call Alerts'),
+              content: Text(ar
+                  ? 'لإظهار المكالمات الواردة مباشرة فوق شاشة القفل، يرجى السماح بإشعارات الشاشة الكاملة.'
+                  : 'To show incoming calls directly over the lock screen, please allow full-screen notifications.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: Text(ar ? 'رفض' : 'Deny'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text(ar ? 'سماح' : 'Allow'),
+                ),
+              ],
+            ),
+          );
+          _fsiDialogShowing = false;
+          await p.setBool('fsi_prompt_answered', true);
+          if (allow == true) {
+            await _nativeCh.invokeMethod('requestFullScreenIntent');
+          }
+        }
+      }
+
+      final prevCoreGranted = p.getBool('core_perms_granted') ?? false;
+      final notifGranted = await Permission.notification.isGranted;
+      if (notifGranted) {
+        if (!prevCoreGranted) await p.setBool('core_perms_granted', true);
+      } else if (prevCoreGranted) {
+        await p.setBool('core_perms_granted', false);
+        await [Permission.notification, Permission.microphone, Permission.camera, Permission.photos].request();
+      }
+    } catch (_) {}
+  }
+
   Future<void> _runImmediateStartupSync() async {
     await _refreshBatteryBgState();
+    unawaited(_checkSystemPermissionsAndPrompts());
     unawaited(_startIrohInternetEngine());
     unawaited(_flushPendingMessages());
     unawaited(_flushPendingReactions());
@@ -933,9 +997,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final p = await SharedPreferences.getInstance();
       final savedPref = p.getBool('user_bg_enabled') ?? false;
       final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
-      final finalState = sysOk || savedPref;
       if (sysOk && !savedPref) await p.setBool('user_bg_enabled', true);
-      if (mounted) setState(() => _bgUnrestricted = finalState);
+      if (!sysOk && savedPref) await p.setBool('user_bg_enabled', false);
+      if (mounted) setState(() => _bgUnrestricted = sysOk);
       if (sysOk && _pendingFullScreenCheck) {
         _pendingFullScreenCheck = false;
         await _nativeCh.invokeMethod('requestFullScreenIntent');
@@ -1957,7 +2021,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       );
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         try {
-          await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall', {'callerName': peer.name, 'inApp': WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed});
+          await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall', {'callerName': peer.name, 'inApp': _appIsInForeground});
         } catch (_) {}
       });
     } else {
@@ -2792,7 +2856,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v3.9.4 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.9.4 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v3.9.5 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.9.5 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2812,8 +2876,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 3.9.4)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 3.9.4)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 3.9.5)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.9.5)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
