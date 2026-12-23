@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 84")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.8"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 89")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.1"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -73,6 +73,21 @@ s = s.replace(
     1,
 )
 s = s.replace("<activity ", '<activity android:showWhenLocked="true" android:turnScreenOn="true" ', 1)
+s = s.replace("</activity>", '''            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>''', 1)
 
 services_xml = """            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -444,6 +459,19 @@ class MainActivity: FlutterActivity() {
                     } catch (_: Exception) {}
                     result.success(true)
                 }
+                "vibratePulse" -> {
+                    try {
+                        val ms = (call.argument<Int>("ms") ?: 70).toLong()
+                        val vib = getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            vib.vibrate(android.os.VibrationEffect.createOneShot(ms, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            vib.vibrate(ms)
+                        }
+                    } catch (_: Exception) {}
+                    result.success(true)
+                }
                 "startSystemRingtone" -> {
                     try {
                         if (ringtone == null) {
@@ -454,12 +482,21 @@ class MainActivity: FlutterActivity() {
                             ringtone?.isLooping = true
                         }
                         if (ringtone?.isPlaying == false) ringtone?.play()
+                        val vib = getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            vib.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 800, 1000), 0))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            vib.vibrate(longArrayOf(0, 800, 1000), 0)
+                        }
                     } catch (_: Exception) {}
                     result.success(true)
                 }
                 "stopSystemRingtone" -> {
                     try {
                         ringtone?.stop()
+                        val vib = getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
+                        vib.cancel()
                         val nm = getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
                         nm.cancel(8810)
                     } catch (_: Exception) {}
@@ -587,8 +624,9 @@ class MainActivity: FlutterActivity() {
                             val f = File(call.argument<String>("path") ?: "")
                             if (f.exists()) {
                                 val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
-                                val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                                startActivity(Intent.createChooser(i, "Share QR"))
+                                val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); clipData = android.content.ClipData.newRawUri("QR", uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                val chooser = Intent.createChooser(i, "Share QR").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                startActivity(chooser)
                             }
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }
@@ -598,9 +636,56 @@ class MainActivity: FlutterActivity() {
             }
     }
 
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+            (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (ringtone?.isPlaying == true) {
+                try {
+                    ringtone?.stop()
+                    val vib = getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
+                    vib.cancel()
+                } catch (_: Exception) {}
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun handleIncomingShareIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND) {
+            val txt = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+            val streamUri = if (android.os.Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            var copiedPath = ""
+            var fileName = ""
+            if (streamUri != null) {
+                try {
+                    val mime = contentResolver.getType(streamUri) ?: "application/octet-stream"
+                    val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "bin"
+                    fileName = "shared_${System.currentTimeMillis()}.$ext"
+                    val outFile = java.io.File(cacheDir, fileName)
+                    contentResolver.openInputStream(streamUri)?.use { inp ->
+                        outFile.outputStream().use { out -> inp.copyTo(out) }
+                    }
+                    copiedPath = outFile.absolutePath
+                } catch (_: Exception) {}
+            }
+            if (txt.isNotEmpty() || copiedPath.isNotEmpty()) {
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    linkChannel?.invokeMethod("onSharedPayload", mapOf("text" to txt, "path" to copiedPath, "name" to fileName))
+                }, 450)
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingShareIntent(intent)
         intent.dataString?.let { linkChannel?.invokeMethod("onLink", it) }
     }
 }

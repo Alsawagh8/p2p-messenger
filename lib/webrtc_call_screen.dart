@@ -134,10 +134,6 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       try {
         await const MethodChannel('p2p_direct/deeplink').invokeMethod('startSystemRingtone');
       } catch (_) {}
-      HapticFeedback.heavyImpact();
-      _ringTimer = Timer.periodic(const Duration(milliseconds: 2200), (_) {
-        if (!_disposed && !_connected) HapticFeedback.heavyImpact();
-      });
       return;
     }
     try {
@@ -377,6 +373,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void _markConnected() {
     if (_connected || _disposed) return;
     WebRtcCallBus.instance.wasAnswered = true;
+    unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': 110}));
     unawaited(_stopTones());
     Helper.setSpeakerphoneOn(_speakerOn);
     Future.delayed(const Duration(milliseconds: 600), () {
