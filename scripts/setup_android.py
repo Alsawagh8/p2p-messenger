@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 81")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.5"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 82")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.6"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -347,14 +347,29 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        try {
+            val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        SilentSyncRunner.runAsync(applicationContext)
+                    }
+                })
+            }
+        } catch (_: Throwable) {}
         Thread {
             try {
-                val ds = java.net.DatagramSocket(45888)
-                ds.broadcast = true
+                val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+                val mLock = wm.createMulticastLock("Direct::WakeMulticast")
+                mLock.setReferenceCounted(false)
+                mLock.acquire()
+                val ms = java.net.MulticastSocket(45888)
+                ms.reuseAddress = true
+                ms.joinGroup(java.net.InetAddress.getByName("239.255.77.88"))
                 val buf = ByteArray(256)
                 while (true) {
                     val pkt = java.net.DatagramPacket(buf, buf.size)
-                    ds.receive(pkt)
+                    ms.receive(pkt)
                     val msg = String(pkt.data, 0, pkt.length)
                     if (msg.startsWith("DIRECT_WAKE|")) {
                         SilentSyncRunner.runAsync(applicationContext)
@@ -401,7 +416,7 @@ class MainActivity: FlutterActivity() {
                         if (ringtone?.isPlaying == false) ringtone?.play()
                         val inApp = call.argument<Boolean>("inApp") ?: false
                         val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
-                        if (!inApp || km.isKeyguardLocked) {
+                        if (!inApp) {
                             SilentSyncRunner.showIncomingCallWake(this, callerName)
                         }
                     } catch (_: Exception) {}
@@ -464,6 +479,31 @@ class MainActivity: FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "p2p_direct/native")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "emitHardwareWakeBeacon" -> {
+                        Thread {
+                            try {
+                                val bm = getSystemService(android.content.Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager
+                                val adv = bm.adapter?.bluetoothLeAdvertiser
+                                if (adv != null) {
+                                    val settings = android.bluetooth.le.AdvertiseSettings.Builder()
+                                        .setAdvertiseMode(android.bluetooth.le.AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                                        .setConnectable(false)
+                                        .setTimeout(1200)
+                                        .setTxPowerLevel(android.bluetooth.le.AdvertiseSettings.AdvertiseTxPowerLevel_HIGH)
+                                        .build()
+                                    val data = android.bluetooth.le.AdvertiseData.Builder()
+                                        .setIncludeDeviceName(false)
+                                        .addManufacturerData(0x0D1E, "DWK".toByteArray())
+                                        .build()
+                                    val cb = object : android.bluetooth.le.AdvertiseCallback() {}
+                                    adv.startAdvertising(settings, data, cb)
+                                    Thread.sleep(1300)
+                                    adv.stopAdvertising(cb)
+                                }
+                            } catch (_: Throwable) {}
+                        }.start()
+                        result.success(true)
+                    }
                     "isBatteryUnrestricted" -> {
                         try {
                             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
