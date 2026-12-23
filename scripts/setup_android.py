@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 75")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.8.9"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 76")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "3.9.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -442,6 +442,14 @@ class MainActivity: FlutterActivity() {
                             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
                             result.success(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) pm.isIgnoringBatteryOptimizations(packageName) else true)
                         } catch (_: Exception) { result.success(false) }
+                    }
+                    "openAppBatterySettings" -> {
+                        try {
+                            val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName"))
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(i)
+                        } catch (_: Exception) {}
+                        result.success(true)
                     }
                     "requestFullScreenIntent" -> {
                     try {
