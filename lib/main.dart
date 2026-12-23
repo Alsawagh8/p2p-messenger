@@ -893,7 +893,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await _broadcastEncryptedPresence();
     });
     _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
-      if (!_isAppInForeground) return;
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       _flushPendingMessages();
       _flushPendingReactions();
       _purgeExpiredMessages();
@@ -904,14 +904,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   bool _bgUnrestricted = false;
   static const MethodChannel _nativeCh = MethodChannel('p2p_direct/native');
 
+  bool _pendingFullScreenCheck = false;
   Future<void> _refreshBatteryBgState() async {
     try {
-      final p = await SharedPreferences.getInstance();
-      final savedPref = p.getBool('user_bg_enabled') ?? false;
       final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
-      final finalState = sysOk || savedPref;
-      if (sysOk && !savedPref) await p.setBool('user_bg_enabled', true);
-      if (mounted) setState(() => _bgUnrestricted = finalState);
+      if (mounted) setState(() => _bgUnrestricted = sysOk);
+      if (sysOk && _pendingFullScreenCheck) {
+        _pendingFullScreenCheck = false;
+        await _nativeCh.invokeMethod('requestFullScreenIntent');
+      }
     } catch (_) {}
   }
 
@@ -2725,15 +2726,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               value: _bgUnrestricted,
               activeColor: const Color(0xFF2563EB),
               onChanged: (val) async {
-                final p = await SharedPreferences.getInstance();
-                await p.setBool('user_bg_enabled', val);
-                if (mounted) setState(() => _bgUnrestricted = val);
                 if (val) {
+                  _pendingFullScreenCheck = true;
                   await _nativeCh.invokeMethod('requestUnrestrictedBattery');
-                  await Future.delayed(const Duration(milliseconds: 500));
-                  await _nativeCh.invokeMethod('requestFullScreenIntent');
-                  await Future.delayed(const Duration(milliseconds: 600));
-                  await _refreshBatteryBgState();
+                } else {
+                  _pendingFullScreenCheck = false;
+                  await _nativeCh.invokeMethod('requestUnrestrictedBattery');
                 }
               },
             ),
