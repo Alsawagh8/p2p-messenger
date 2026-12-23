@@ -290,7 +290,18 @@ String _deriveWakeTopic(String nodeId) {
   return 'p2pd_${h1.toRadixString(16).padLeft(8, '0')}${h2.toRadixString(16).padLeft(8, '0')}';
 }
 
+Future<void> _sendLanWifiWakePing(String targetNodeId) async {
+  try {
+    final sock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    sock.broadcastEnabled = true;
+    final payload = utf8.encode('DIRECT_WAKE|$targetNodeId');
+    sock.send(payload, InternetAddress('255.255.255.255'), 45888);
+    sock.close();
+  } catch (_) {}
+}
+
 Future<void> _sendAnonymousWakePing(String targetNodeId) async {
+  unawaited(_sendLanWifiWakePing(targetNodeId));
   try {
     final topic = _deriveWakeTopic(targetNodeId);
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
@@ -1081,6 +1092,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (kind == 'HELLO' || kind == 'PROFILE') {
         await _saveLocalData();
         if (mounted) setState(() {});
+        if (_contacts.containsKey(fromId)) {
+          unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
+        }
         if (isNewPeer && _contacts.containsKey(fromId)) {
           unawaited(_sendHandshakeToPeer(_contacts[fromId]!));
         }
@@ -1178,6 +1192,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           _pendingReactions.removeWhere((r) => r['reactTs'] == ackTs);
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString('pending_reactions', jsonEncode(_pendingReactions));
+        }
+        return;
+      }
+      if (kind == 'DELIVERY_ACK') {
+        final ackMsgId = (decMap['msgId'] ?? '').toString();
+        bool changed = false;
+        for (final m in _messages) {
+          if (m.id == ackMsgId && !m.delivered) {
+            m.delivered = true;
+            changed = true;
+          }
+        }
+        if (changed) {
+          await _saveLocalData();
+          if (mounted) setState(() {});
         }
         return;
       }
@@ -1465,10 +1494,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _messages.add(msg);
     });
     await _saveLocalData();
-    if (await _transmitMessage(peer, msg) && mounted) {
-      setState(() => msg.delivered = true);
-      await _saveLocalData();
-    }
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
+    await _transmitMessage(peer, msg);
   }
 
   String _buildCompactQrPayload() {
@@ -2755,7 +2782,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v3.9.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.9.0 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v3.9.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v3.9.1 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2775,8 +2802,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 3.9.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 3.9.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 3.9.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 3.9.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
