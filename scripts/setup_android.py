@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 90")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.2"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 91")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.3"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -627,6 +627,32 @@ class MainActivity: FlutterActivity() {
                                 val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); clipData = android.content.ClipData.newRawUri("QR", uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK) }
                                 val chooser = Intent.createChooser(i, "Share QR").apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
                                 startActivity(chooser)
+                            }
+                            result.success(true)
+                        } catch (_: Exception) { result.success(false) }
+                    }
+                    "openExternalUrl" -> {
+                        try {
+                            val url = call.argument<String>("url") ?: ""
+                            if (url.isNotEmpty()) {
+                                val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                                startActivity(i)
+                            }
+                            result.success(true)
+                        } catch (_: Exception) { result.success(false) }
+                    }
+                    "openFile" -> {
+                        try {
+                            val f = File(call.argument<String>("path") ?: "")
+                            if (f.exists()) {
+                                val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+                                val ext = f.extension.lowercase()
+                                val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+                                val i = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, mime)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                startActivity(Intent.createChooser(i, f.name).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                             }
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }

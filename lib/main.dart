@@ -2934,7 +2934,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.2 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.2 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.3 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.3 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2954,8 +2954,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.2)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.2)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.3)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.3)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3641,7 +3641,14 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       color: Theme.of(context).brightness == Brightness.dark
                           ? (m.isMe ? const Color(0xFF1E3A8A) : const Color(0xFF1E293B))
                           : (m.isMe ? const Color(0xFFDBEAFE) : Colors.white),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: hasValidAudio
+                          ? BorderRadius.circular(28)
+                          : BorderRadius.only(
+                              topLeft: Radius.circular(m.isMe ? 22 : 6),
+                              topRight: Radius.circular(m.isMe ? 6 : 22),
+                              bottomLeft: const Radius.circular(22),
+                              bottomRight: const Radius.circular(22),
+                            ),
                       border: m.isMe
                           ? null
                           : Border.all(
@@ -3740,22 +3747,37 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ),
                           )
                         else if (m.fileName != null)
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.insert_drive_file_rounded,
-                                size: 20,
-                                color: Color(0xFF2563EB),
+                          GestureDetector(
+                            onTap: () {
+                              if (m.filePath != null && File(m.filePath!).existsSync()) {
+                                const MethodChannel('p2p_direct/native').invokeMethod('openFile', {'path': m.filePath!});
+                              }
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withOpacity(0.05),
+                                borderRadius: BorderRadius.circular(14),
                               ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(m.fileName!,
-                                    style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A))),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.insert_drive_file_rounded,
+                                    size: 24,
+                                    color: Color(0xFF2563EB),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(m.fileName!,
+                                        style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            decoration: TextDecoration.underline,
+                                            color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A))),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         if (m.text.isNotEmpty)
                           Padding(
@@ -3763,9 +3785,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 top: (hasValidImage || hasValidAudio) ? 6 : 0,
                                 left: 4,
                                 right: 4),
-                            child: Text(m.text,
-                                style: TextStyle(
-                                    fontSize: 15.5, color: Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A))),
+                            child: Builder(builder: (_) {
+                              final urlMatch = RegExp(r'(https?:\/\/[^\s]+)').firstMatch(m.text);
+                              final hasUrl = urlMatch != null;
+                              return GestureDetector(
+                                onTap: hasUrl
+                                    ? () => const MethodChannel('p2p_direct/native')
+                                        .invokeMethod('openExternalUrl', {'url': urlMatch.group(0)!})
+                                    : null,
+                                child: Text(
+                                  m.text,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    decoration: hasUrl ? TextDecoration.underline : TextDecoration.none,
+                                    color: hasUrl
+                                        ? const Color(0xFF2563EB)
+                                        : (Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A)),
+                                  ),
+                                ),
+                              );
+                            }),
                           ),
                         const SizedBox(height: 3),
                         Padding(
@@ -3783,11 +3822,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               Icon(
                                 m.delivered
                                     ? Icons.done_all_rounded
-                                    : Icons.schedule_rounded,
-                                size: 15,
+                                    : Icons.done_rounded,
+                                size: 16,
                                 color: m.delivered
                                     ? const Color(0xFF2563EB)
-                                    : Colors.grey,
+                                    : const Color(0xFF64748B),
                               ),
                             ],
                           ],
@@ -3914,12 +3953,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       );
                     },
                   ),
-                  // 2. Camera button (Photo & Video)
-                  IconButton(
-                    icon: const Icon(Icons.camera_alt_rounded,
-                        color: Color(0xFF2563EB), size: 25),
-                    onPressed: _openCameraOptions,
-                  ),
                   // 3. Text input or Recording banner
                   Expanded(
                     child: Stack(
@@ -3962,6 +3995,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             decoration: InputDecoration(
                               hintText: ar ? 'اكتب رسالة...' : 'Type a message...',
                               hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+                              suffixIcon: IconButton(
+                                icon: const Icon(Icons.camera_alt_rounded,
+                                    color: Color(0xFF2563EB), size: 22),
+                                onPressed: _openCameraOptions,
+                              ),
                               border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(24),
                                   borderSide: BorderSide.none),
