@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 94")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.6"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 95")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.7"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -785,29 +785,39 @@ def _in_rr(x, y, x0, y0, x1, y1, r):
     cy = max(y0 + r, min(y, y1 - r))
     return (x - cx)**2 + (y - cy)**2 <= r*r
 
+def _blend_white(bg, a):
+    return (
+        int(bg[0] * (1.0 - a) + 255 * a),
+        int(bg[1] * (1.0 - a) + 255 * a),
+        int(bg[2] * (1.0 - a) + 255 * a),
+        255,
+    )
+
 def _render_app_icon(S):
     buf = bytearray(S * S * 4)
     sc = S / 512.0
+    bg = (4, 120, 87, 255)
     for y in range(S):
         for x in range(S):
             idx = (y * S + x) * 4
             if not _in_rr(x, y, 0, 0, S-1, S-1, int(110*sc)):
                 buf[idx:idx+4] = b"\x00\x00\x00\x00"
                 continue
-            t = (x + y) / (2.0 * S)
-            c = (int(24 + 18*t), int(56 + 48*t), int(148 + 90*t), 255)
+            c = bg
             nx, ny = x / sc, y / sc
             dist = math.hypot(nx - 256, ny - 208)
             if ny < 185 and (90 <= dist <= 104 or 56 <= dist <= 70):
-                c = (186, 230, 253, 255)
+                c = _blend_white(bg, 0.85)
             if _in_rr(nx, ny, 82, 200, 254, 344, 48):
-                c = (255, 255, 255, 255)
                 if (nx - 168)**2 + (ny - 246)**2 <= 21**2 or ((nx - 168)**2 / 42**2 + (ny - 314)**2 / 34**2 <= 1.0 and ny <= 322):
-                    c = (37, 99, 235, 255)
+                    c = bg
+                else:
+                    c = _blend_white(bg, 0.90)
             if _in_rr(nx, ny, 258, 244, 430, 388, 48):
-                c = (219, 234, 254, 255)
                 if (nx - 344)**2 + (ny - 290)**2 <= 21**2 or ((nx - 344)**2 / 42**2 + (ny - 358)**2 / 34**2 <= 1.0 and ny <= 366):
-                    c = (30, 58, 138, 255)
+                    c = bg
+                else:
+                    c = _blend_white(bg, 0.72)
             buf[idx:idx+4] = bytes(c)
     return buf
 
