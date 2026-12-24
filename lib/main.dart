@@ -1,3 +1,5 @@
+import 'package:share_plus/share_plus.dart';
+import 'package:open_filex/open_filex.dart';
 import 'webrtc_call_screen.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -573,6 +575,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+    final link = routeInformation.uri.toString();
+    if (link.startsWith('p2pdirect://')) {
+      unawaited(_processInviteString(link));
+      return true;
+    }
+    return false;
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appIsInForeground = (state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
@@ -1009,7 +1021,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final fsiAllowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+      final fsiAllowed = await Permission.systemAlertWindow.isGranted;
       final prevFsiGranted = p.getBool('fsi_was_granted') ?? false;
       final fsiAnswered = p.getBool('fsi_prompt_answered') ?? false;
 
@@ -1047,7 +1059,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           _fsiDialogShowing = false;
           await p.setBool('fsi_prompt_answered', true);
           if (allow == true) {
-            await _nativeCh.invokeMethod('requestFullScreenIntent');
+            await Permission.systemAlertWindow.request();
+            await openAppSettings();
           }
         }
       }
@@ -1084,7 +1097,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final savedPref = p.getBool('user_bg_enabled') ?? false;
       final sndPref = p.getBool('chat_sounds_enabled') ?? true;
       if (mounted && _chatSoundsEnabled != sndPref) setState(() => _chatSoundsEnabled = sndPref);
-      final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
+      final sysOk = await Permission.ignoreBatteryOptimizations.isGranted;
       if (sysOk && !savedPref) await p.setBool('user_bg_enabled', true);
       if (!sysOk && savedPref) await p.setBool('user_bg_enabled', false);
       if (mounted) setState(() => _bgUnrestricted = sysOk);
@@ -1106,7 +1119,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/direct_my_qr.png');
       await file.writeAsBytes(picData.buffer.asUint8List());
-      await _nativeCh.invokeMethod('shareFile', {'path': file.path});
+      await Share.shareXFiles([XFile(file.path)]);
     } catch (_) {}
   }
 
@@ -3126,13 +3139,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 await p.setBool('user_bg_enabled', val);
                 if (mounted) setState(() => _bgUnrestricted = val);
                 if (val) {
-                  final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
+                  final sysOk = await Permission.ignoreBatteryOptimizations.isGranted;
                   if (!sysOk) {
-                    await _nativeCh.invokeMethod('requestUnrestrictedBattery');
+                    await Permission.ignoreBatteryOptimizations.request();
                   }
                 } else {
                   _pendingFullScreenCheck = false;
-                  await _nativeCh.invokeMethod('openAppBatterySettings');
+                  await openAppSettings();
                 }
               },
             ),
@@ -3144,7 +3157,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.3.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.0 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.3.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.1 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3164,8 +3177,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.3.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.3.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.3.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.3.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3977,7 +3990,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           GestureDetector(
                             onTap: () {
                               if (m.filePath != null && File(m.filePath!).existsSync()) {
-                                const MethodChannel('p2p_direct/native').invokeMethod('openFile', {'path': m.filePath!});
+                                OpenFilex.open(m.filePath!);
                               }
                             },
                             child: Container(
@@ -4787,7 +4800,7 @@ class PeerMediaScreen extends StatelessWidget {
             subtitle: Text('${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
             onTap: () {
               if (f.filePath != null && File(f.filePath!).existsSync()) {
-                const MethodChannel('p2p_direct/native').invokeMethod('openFile', {'path': f.filePath!});
+                OpenFilex.open(f.filePath!);
               }
             },
           ),
