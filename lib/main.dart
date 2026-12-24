@@ -3098,7 +3098,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.9 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.10 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.10 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3118,8 +3118,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.10)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.10)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3780,8 +3780,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
                       color: Theme.of(context).brightness == Brightness.dark
-                          ? (m.isMe ? const Color(0xFF1E3A8A) : const Color(0xFF1E293B))
-                          : (m.isMe ? const Color(0xFFDBEAFE) : Colors.white),
+                          ? (m.isMe ? const Color(0xFF065F46) : const Color(0xFF1F2C34))
+                          : (m.isMe ? const Color(0xFFD1FAE5) : Colors.white),
                       borderRadius: hasValidAudio
                           ? BorderRadius.circular(28)
                           : BorderRadius.only(
