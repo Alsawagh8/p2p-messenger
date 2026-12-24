@@ -988,6 +988,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   bool _irohPollStarted = false;
   bool _bgUnrestricted = false;
+  bool _chatSoundsEnabled = true;
+  final Map<String, String> _typingUsers = {};
+  final Map<String, Timer> _typingTimers = {};
+  final Map<String, int> _unreadCounts = {};
   bool _appIsInForeground = true;
   static const MethodChannel _nativeCh = MethodChannel('p2p_direct/native');
 
@@ -1069,6 +1073,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     try {
       final p = await SharedPreferences.getInstance();
       final savedPref = p.getBool('user_bg_enabled') ?? false;
+      final sndPref = p.getBool('chat_sounds_enabled') ?? true;
+      if (mounted && _chatSoundsEnabled != sndPref) setState(() => _chatSoundsEnabled = sndPref);
       final sysOk = await _nativeCh.invokeMethod<bool>('isBatteryUnrestricted') ?? false;
       if (sysOk && !savedPref) await p.setBool('user_bg_enabled', true);
       if (!sysOk && savedPref) await p.setBool('user_bg_enabled', false);
@@ -1252,6 +1258,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
         return;
       }
+      if (kind == 'TYPING') {
+        final targetChat = (decMap['groupId'] ?? '').toString().isNotEmpty
+            ? (decMap['groupId'] ?? '').toString()
+            : fromId;
+        final typerName = _contacts[fromId]?.name ?? fromName;
+        _typingUsers[targetChat] = typerName;
+        _typingTimers[targetChat]?.cancel();
+        _typingTimers[targetChat] = Timer(const Duration(milliseconds: 3500), () {
+          _typingUsers.remove(targetChat);
+          if (mounted) setState(() {});
+        });
+        if (mounted) setState(() {});
+        return;
+      }
       if (kind == 'GRP_DELETE') {
         final gid = (decMap['groupId'] ?? '').toString();
         if (gid.isNotEmpty && _contacts.containsKey(gid)) {
@@ -1421,6 +1441,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
         }
 
+        _typingUsers.remove(effectiveChatId);
+        _typingTimers[effectiveChatId]?.cancel();
+        if (_activeChatPeerId == effectiveChatId && _appIsInForeground) {
+          _unreadCounts.remove(effectiveChatId);
+          if (_chatSoundsEnabled) {
+            unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'recv'}));
+          }
+        } else {
+          _unreadCounts[effectiveChatId] = (_unreadCounts[effectiveChatId] ?? 0) + 1;
+          if (mounted) setState(() {});
+        }
         if (_activeChatPeerId != effectiveChatId || !_appIsInForeground) {
           String notifBody = plainText;
           if (fileName != null) {
@@ -1625,6 +1656,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _sendMessageToPeer(PeerContact peer, String text,
       {String? fileName, String? filePath}) async {
+    if (_chatSoundsEnabled) {
+      unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'send'}));
+    }
     String? permanentPath = filePath;
     if (filePath != null && File(filePath).existsSync()) {
       try {
@@ -2320,6 +2354,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           onLongPress: () => _confirmDeleteChatItem(peer),
           onTap: () {
             _activeChatPeerId = peer.nodeId;
+            if (_unreadCounts.containsKey(peer.nodeId)) {
+              setState(() => _unreadCounts.remove(peer.nodeId));
+            }
             unawaited(_sendControlSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
             SharedPreferences.getInstance()
                 .then((p) => p.setString('active_chat_peer', peer.nodeId));
@@ -2355,6 +2392,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       }
                     }
                   } : null,
+                  typingUserName: _typingUsers[peer.nodeId],
+                  onTyping: () {
+                    if (peer.nodeId.startsWith('GRP_')) {
+                      for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+                        final mPeer = _contacts[mid];
+                        if (mPeer != null) {
+                          unawaited(_sendControlSignal(mPeer, 'TYPING', {'groupId': peer.nodeId}));
+                        }
+                      }
+                    } else {
+                      unawaited(_sendControlSignal(peer, 'TYPING', {}));
+                    }
+                  },
                   onVoiceCall: () => _startWebRtcCall(peer, false),
                   onVideoCall: () => _startWebRtcCall(peer, true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
@@ -2416,10 +2466,27 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                               timeStr,
                               style: TextStyle(
                                   fontSize: 12,
-                                  color: Theme.of(context).brightness == Brightness.dark
-                                      ? Colors.white60
-                                      : const Color(0xFF78716C)),
+                                  fontWeight: (_unreadCounts[peer.nodeId] ?? 0) > 0 ? FontWeight.bold : FontWeight.normal,
+                                  color: (_unreadCounts[peer.nodeId] ?? 0) > 0
+                                      ? const Color(0xFF008069)
+                                      : (Theme.of(context).brightness == Brightness.dark
+                                          ? Colors.white60
+                                          : const Color(0xFF78716C))),
                             ),
+                          if ((_unreadCounts[peer.nodeId] ?? 0) > 0) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: const BoxDecoration(
+                                color: Color(0xFF008069),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Text(
+                                '${_unreadCounts[peer.nodeId]}',
+                                style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 4),
@@ -2975,6 +3042,27 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 ),
               );
             },
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF2563EB), size: 26)),
+            title: Text(ar ? 'أصوات المحادثات' : 'Chat Sounds', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(ar ? 'نغمة الماريمبا الدافئة عند إرسال واستلام الرسائل داخل الدردشة' : 'Warm Marimba tone when sending and receiving messages in chat'),
+            trailing: Switch(
+              value: _chatSoundsEnabled,
+              activeColor: const Color(0xFF2563EB),
+              onChanged: (val) async {
+                final p = await SharedPreferences.getInstance();
+                await p.setBool('chat_sounds_enabled', val);
+                if (mounted) setState(() => _chatSoundsEnabled = val);
+                if (val) {
+                  unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'send'}));
+                }
+              },
+            ),
           ),
         ),
         const SizedBox(height: 10),
