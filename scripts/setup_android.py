@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 101")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.1.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 102")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.1.1"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -62,6 +62,9 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
     '<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>',
     '<uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>',
+    '<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation"/>',
+    '<uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>',
+    '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30"/>',
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
@@ -331,7 +334,120 @@ class DirectKeepAliveService : Service() {
             .setContentIntent(pi)
             .build()
         startForeground(9201, notif)
+        DirectWakeRadio.startListeners(applicationContext)
         return START_STICKY
+    }
+}
+
+object DirectWakeRadio {
+    private var started = false
+    private val serviceUuid = android.os.ParcelUuid.fromString("0000d1ec-0000-1000-8000-00805f9b34fb")
+
+    private fun tagFor(id: String): ByteArray {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        return md.digest(id.toByteArray(Charsets.UTF_8)).copyOf(8)
+    }
+
+    @Synchronized
+    fun startListeners(ctx: Context) {
+        if (started) return
+        started = true
+        // 1. Wi-Fi UDP Broadcast/Multicast Listener (Port 45889)
+        Thread {
+            var mLock: android.net.wifi.WifiManager.MulticastLock? = null
+            try {
+                val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                mLock = wm?.createMulticastLock("direct_wake_mlock")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+                val sock = java.net.DatagramSocket(45889).apply {
+                    reuseAddress = true
+                    broadcast = true
+                }
+                val buf = ByteArray(256)
+                while (true) {
+                    val pkt = java.net.DatagramPacket(buf, buf.size)
+                    sock.receive(pkt)
+                    val msg = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                    if (msg.startsWith("DIRECT_WAKE:")) {
+                        SilentSyncRunner.runAsync(ctx.applicationContext)
+                    }
+                }
+            } catch (_: Throwable) {
+                started = false
+            } finally {
+                try { mLock?.release() } catch (_: Throwable) {}
+            }
+        }.start()
+
+        // 2. Low-Power BLE Wake Scanner
+        try {
+            val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+            val scanner = bm?.adapter?.bluetoothLeScanner
+            if (scanner != null) {
+                val settings = android.bluetooth.le.ScanSettings.Builder()
+                    .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_POWER)
+                    .build()
+                val filter = android.bluetooth.le.ScanFilter.Builder()
+                    .setServiceUuid(serviceUuid)
+                    .build()
+                scanner.startScan(listOf(filter), settings, object : android.bluetooth.le.ScanCallback() {
+                    override fun onScanResult(callbackType: Int, result: android.bluetooth.le.ScanResult?) {
+                        SilentSyncRunner.runAsync(ctx.applicationContext)
+                    }
+                })
+            }
+        } catch (_: Throwable) {}
+    }
+
+    fun emitWakeBurst(ctx: Context, targetId: String, myId: String) {
+        // 1. Wi-Fi UDP Subnet Broadcast Burst
+        Thread {
+            try {
+                val payload = "DIRECT_WAKE:$targetId:$myId".toByteArray(Charsets.UTF_8)
+                val sock = java.net.DatagramSocket().apply { broadcast = true }
+                val targets = mutableSetOf("255.255.255.255", "224.0.0.251")
+                val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                val ip = wm?.connectionInfo?.ipAddress ?: 0
+                if (ip != 0) {
+                    val bcast = (ip and 0x00FFFFFF) or (0xFF shl 24)
+                    val addr = java.net.InetAddress.getByAddress(byteArrayOf(
+                        (bcast and 0xFF).toByte(),
+                        ((bcast shr 8) and 0xFF).toByte(),
+                        ((bcast shr 16) and 0xFF).toByte(),
+                        ((bcast shr 24) and 0xFF).toByte()
+                    ))
+                    targets.add(addr.hostAddress ?: "")
+                }
+                for (t in targets.filter { it.isNotEmpty() }) {
+                    try {
+                        sock.send(java.net.DatagramPacket(payload, payload.size, java.net.InetAddress.getByName(t), 45889))
+                    } catch (_: Throwable) {}
+                }
+                sock.close()
+            } catch (_: Throwable) {}
+        }.start()
+
+        // 2. Short 3-second BLE Wake Advertise Burst
+        try {
+            val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+            val adv = bm?.adapter?.bluetoothLeAdvertiser
+            if (adv != null) {
+                val settings = android.bluetooth.le.AdvertiseSettings.Builder()
+                    .setAdvertiseMode(android.bluetooth.le.AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                    .setTxPowerLevel(android.bluetooth.le.AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                    .setConnectable(false)
+                    .setTimeout(3000)
+                    .build()
+                val data = android.bluetooth.le.AdvertiseData.Builder()
+                    .setIncludeDeviceName(false)
+                    .addServiceUuid(serviceUuid)
+                    .addServiceData(serviceUuid, tagFor(targetId))
+                    .build()
+                adv.startAdvertising(settings, data, object : android.bluetooth.le.AdvertiseCallback() {})
+            }
+        } catch (_: Throwable) {}
     }
 }
 """
@@ -640,6 +756,15 @@ class MainActivity: FlutterActivity() {
                             }
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }
+                    }
+                    "triggerSmartWakeBeacon" -> {
+                        try {
+                            val targetId = call.argument<String>("targetId") ?: ""
+                            val myId = call.argument<String>("myId") ?: ""
+                            DirectWakeRadio.startListeners(applicationContext)
+                            DirectWakeRadio.emitWakeBurst(applicationContext, targetId, myId)
+                            result.success(true)
+                        } catch (_: Throwable) { result.success(false) }
                     }
                     "playChatTone" -> {
                         val tType = call.argument<String>("type") ?: "send"
