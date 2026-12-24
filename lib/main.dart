@@ -3098,7 +3098,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.12 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.12 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.1.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.1.0 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3118,8 +3118,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.12)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.12)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.1.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.1.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4577,9 +4577,9 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               children: [
                 ListTile(
                   leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB))),
-                  title: Text(isGroup ? (ar ? 'وسائط المجموعة' : 'Group Media') : (ar ? 'الوسائط (الصور والفيديو)' : 'Media (Photos & Videos)'),
+                  title: Text(ar ? 'الصور ومقاطع الفيديو' : 'Photos & Videos',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text(ar ? 'الصور ومقاطع الفيديو ($visualCount)' : 'Photos & videos ($visualCount)'),
+                  subtitle: Text(ar ? 'ألبوم الصور والفيديو ($visualCount)' : 'Photos & videos album ($visualCount)'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => Navigator.push(
                     context,
@@ -4591,7 +4591,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 const Divider(height: 1),
                 ListTile(
                   leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.folder_open_rounded, color: Color(0xFF2563EB))),
-                  title: Text(ar ? 'وسائط الصوت والمستندات' : 'Audio & Documents',
+                  title: Text(ar ? 'الصوت والمستندات' : 'Audio & Documents',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(ar ? 'الصوتيات والملفات و PDF ($docsAudioCount)' : 'Audio, files & PDFs ($docsAudioCount)'),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -4675,140 +4675,132 @@ class PeerMediaScreen extends StatelessWidget {
     this.initialTab = 0,
   });
 
+  Widget _buildFileList(BuildContext context, List<ChatMessage> items, bool ar, String emptyText) {
+    if (items.isEmpty) {
+      return Center(child: Text(emptyText));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: items.length,
+      itemBuilder: (ctx, i) {
+        final f = items[i];
+        final dt = DateTime.fromMillisecondsSinceEpoch(f.timestampMs);
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: const Color(0xFFDBEAFE),
+              child: Icon(
+                f.isAudio ? Icons.mic_rounded : Icons.insert_drive_file_rounded,
+                color: const Color(0xFF2563EB),
+              ),
+            ),
+            title: Text(f.fileName ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text('${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
+            onTap: () {
+              if (f.filePath != null && File(f.filePath!).existsSync()) {
+                const MethodChannel('p2p_direct/native').invokeMethod('openFile', {'path': f.filePath!});
+              }
+            },
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ar = isArabic;
     final peerMsgs = messages.where((m) => m.peerNodeId == peer.nodeId).toList();
-    final photos = peerMsgs
+    final visualItems = peerMsgs
         .where((m) => (m.isImage || m.isVideo) && m.filePath != null && File(m.filePath!).existsSync())
         .toList()
         .reversed
         .toList();
-    final files = peerMsgs
-        .where((m) => !m.isImage && !m.isVideo && m.fileName != null)
+    final audioItems = peerMsgs
+        .where((m) => !m.isImage && !m.isVideo && m.isAudio && m.fileName != null)
         .toList()
         .reversed
         .toList();
-    final hasAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
+    final docItems = peerMsgs
+        .where((m) => !m.isImage && !m.isVideo && !m.isAudio && m.fileName != null)
+        .toList()
+        .reversed
+        .toList();
+
+    if (initialTab == 0) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(ar ? 'الصور ومقاطع الفيديو' : 'Photos & Videos'),
+        ),
+        body: visualItems.isEmpty
+            ? Center(child: Text(ar ? 'لا توجد صور أو مقاطع فيديو بعد' : 'No photos or videos yet'))
+            : GridView.builder(
+                padding: const EdgeInsets.all(10),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 6,
+                  mainAxisSpacing: 6,
+                ),
+                itemCount: visualItems.length,
+                itemBuilder: (ctx, i) {
+                  final p = visualItems[i];
+                  final sender = p.isMe ? (ar ? 'أنت' : 'You') : peer.name;
+                  final sentTime = _format12Hour(p.timestampMs, ar);
+                  return GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => p.isVideo
+                            ? FullscreenVideoPlayer(
+                                videoPath: p.filePath!,
+                                senderName: sender,
+                                sentTime: sentTime,
+                                isArabic: ar,
+                              )
+                            : FullscreenImageViewer(
+                                imagePath: p.filePath!,
+                                senderName: sender,
+                                sentTime: sentTime,
+                                isArabic: ar,
+                              ),
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: p.isVideo
+                          ? Container(
+                              color: const Color(0xFF0F172A),
+                              child: const Center(
+                                child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 42),
+                              ),
+                            )
+                          : Image.file(File(p.filePath!), fit: BoxFit.cover),
+                    ),
+                  );
+                },
+              ),
+      );
+    }
 
     return DefaultTabController(
-      initialIndex: initialTab,
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(peer.name),
+          title: Text(ar ? 'الصوت والمستندات' : 'Audio & Documents'),
           bottom: TabBar(
             labelColor: const Color(0xFF2563EB),
             unselectedLabelColor: const Color(0xFF64748B),
             indicatorColor: const Color(0xFF2563EB),
             tabs: [
-              Tab(text: ar ? 'الصور (${photos.length})' : 'Photos (${photos.length})'),
-              Tab(text: ar ? 'الملفات والصوت (${files.length})' : 'Files & Audio (${files.length})'),
+              Tab(text: ar ? 'الصوت (${audioItems.length})' : 'Audio (${audioItems.length})'),
+              Tab(text: ar ? 'المستندات (${docItems.length})' : 'Documents (${docItems.length})'),
             ],
           ),
         ),
-        body: Column(
+        body: TabBarView(
           children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
-              color: Colors.white,
-              child: Column(
-                children: [
-                  CircleAvatar(
-                    radius: 38,
-                    backgroundColor: const Color(0xFFDBEAFE),
-                    backgroundImage: hasAv ? FileImage(File(peer.avatarPath)) : null,
-                    child: hasAv
-                        ? null
-                        : Text(
-                            peer.name.isNotEmpty ? peer.name[0] : 'P',
-                            style: const TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF1E40AF)),
-                          ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(peer.name,
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  if (peer.status.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(peer.status,
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  photos.isEmpty
-                      ? Center(child: Text(ar ? 'لا توجد صور مشتركة بعد' : 'No shared photos yet'))
-                      : GridView.builder(
-                          padding: const EdgeInsets.all(10),
-                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            crossAxisSpacing: 6,
-                            mainAxisSpacing: 6,
-                          ),
-                          itemCount: photos.length,
-                          itemBuilder: (ctx, i) {
-                            final p = photos[i];
-                            return GestureDetector(
-                              onTap: () => Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => FullscreenImageViewer(
-                                    imagePath: p.filePath!,
-                                    senderName: p.isMe ? (ar ? 'أنت' : 'You') : peer.name,
-                                    sentTime: _format12Hour(p.timestampMs, ar),
-                                    isArabic: ar,
-                                  ),
-                                ),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(10),
-                                child: Image.file(File(p.filePath!), fit: BoxFit.cover),
-                              ),
-                            );
-                          },
-                        ),
-                  files.isEmpty
-                      ? Center(child: Text(ar ? 'لا توجد ملفات مشتركة بعد' : 'No shared files yet'))
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: files.length,
-                          itemBuilder: (ctx, i) {
-                            final f = files[i];
-                            final dt = DateTime.fromMillisecondsSinceEpoch(f.timestampMs);
-                            return Card(
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: const Color(0xFFDBEAFE),
-                                  child: Icon(
-                                    f.isAudio
-                                        ? Icons.mic_rounded
-                                        : Icons.insert_drive_file_rounded,
-                                    color: const Color(0xFF2563EB),
-                                  ),
-                                ),
-                                title: Text(f.fileName ?? '',
-                                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                                subtitle: Text(
-                                    '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
-                                onTap: () {
-                                  if (f.filePath != null && File(f.filePath!).existsSync()) {
-                                    const MethodChannel('p2p_direct/native').invokeMethod('openFile', {'path': f.filePath!});
-                                  }
-                                },
-                              ),
-                            );
-                          },
-                        ),
-                ],
-              ),
-            ),
+            _buildFileList(context, audioItems, ar, ar ? 'لا توجد مقاطع صوتية بعد' : 'No audio files yet'),
+            _buildFileList(context, docItems, ar, ar ? 'لا توجد مستندات بعد' : 'No documents yet'),
           ],
         ),
       ),
