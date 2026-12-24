@@ -3098,7 +3098,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.8 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.8 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.9 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3118,8 +3118,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3347,6 +3347,8 @@ class DirectChatScreen extends StatefulWidget {
   final Future<void> Function(int hours) onSetDisappearHours;
   final VoidCallback? onInviteGroupMembers;
   final Future<void> Function()? onChangeGroupAvatar;
+  final String? typingUserName;
+  final VoidCallback? onTyping;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
       onForwardToPeer;
   final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
@@ -3365,6 +3367,8 @@ class DirectChatScreen extends StatefulWidget {
     required this.onSetDisappearHours,
     this.onInviteGroupMembers,
     this.onChangeGroupAvatar,
+    this.typingUserName,
+    this.onTyping,
     required this.onForwardToPeer,
     required this.onSend,
   });
@@ -3382,6 +3386,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   Timer? _recTimer;
   bool _isRecording = false;
   int _recSeconds = 0;
+  int _lastTypingSentMs = 0;
 
   void _jumpToLatest() {
     if (_scrollCtrl.hasClients) {
@@ -3654,14 +3659,21 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   children: [
                     Text(widget.peer.name, style: const TextStyle(fontSize: 16), overflow: TextOverflow.ellipsis),
               Text(
-                widget.peer.isOnline
-                    ? (ar ? 'متصل الآن • اضغط للوسائط' : 'Online • Tap for Media')
-                    : (ar ? 'غير متصل حالياً • اضغط للوسائط' : 'Offline • Tap for Media'),
+                (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
+                    ? (widget.peer.nodeId.startsWith('GRP_')
+                        ? (ar ? '${widget.typingUserName} يكتب الآن...' : '${widget.typingUserName} is typing...')
+                        : (ar ? 'يكتب الآن...' : 'typing...'))
+                    : (widget.peer.isOnline
+                        ? (ar ? 'متصل الآن • اضغط للمعلومات' : 'Online • Tap for Info')
+                        : (ar ? 'غير متصل حالياً • اضغط للمعلومات' : 'Offline • Tap for Info')),
                 style: TextStyle(
-                    fontSize: 11,
-                    color: widget.peer.isOnline
-                        ? const Color(0xFF2563EB)
-                        : const Color(0xFFD97706)),
+                    fontSize: 11.5,
+                    fontWeight: (widget.typingUserName != null && widget.typingUserName!.isNotEmpty) ? FontWeight.bold : FontWeight.normal,
+                    color: (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
+                        ? const Color(0xFF008069)
+                        : (widget.peer.isOnline
+                            ? const Color(0xFF2563EB)
+                            : const Color(0xFFD97706))),
                     ),
                   ],
                 ),
@@ -4027,6 +4039,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               },
             ),
           ),
+          if (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 14, bottom: 6),
+                child: _TypingDotsBubble(
+                  label: widget.peer.nodeId.startsWith('GRP_') ? widget.typingUserName! : '',
+                ),
+              ),
+            ),
           SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -4160,6 +4182,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             minLines: 1,
                             maxLines: 5,
                             keyboardType: TextInputType.multiline,
+                            onChanged: (txt) {
+                              if (txt.trim().isNotEmpty && widget.onTyping != null) {
+                                final nowMs = DateTime.now().millisecondsSinceEpoch;
+                                if (nowMs - _lastTypingSentMs > 2500) {
+                                  _lastTypingSentMs = nowMs;
+                                  widget.onTyping!();
+                                }
+                              }
+                            },
                             onTap: _jumpToLatest,
                             style: const TextStyle(color: Color(0xFF0F172A)),
                             decoration: InputDecoration(
@@ -4227,6 +4258,78 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             ),
           ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TypingDotsBubble extends StatefulWidget {
+  final String label;
+  const _TypingDotsBubble({this.label = ''});
+
+  @override
+  State<_TypingDotsBubble> createState() => _TypingDotsBubbleState();
+}
+
+class _TypingDotsBubbleState extends State<_TypingDotsBubble> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF1E293B) : Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 6, offset: const Offset(0, 2))],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.label.isNotEmpty) ...[
+            Text(widget.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF008069))),
+            const SizedBox(width: 8),
+          ],
+          AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, __) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(3, (i) {
+                  final phase = (_ctrl.value - i * 0.2) % 1.0;
+                  final scale = 0.65 + 0.45 * (1.0 - (phase - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
+                    child: Transform.scale(
+                      scale: scale,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF008069),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              );
+            },
           ),
         ],
       ),

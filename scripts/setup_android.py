@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 96")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.8"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 97")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.9"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -640,6 +640,55 @@ class MainActivity: FlutterActivity() {
                             }
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }
+                    }
+                    "playChatTone" -> {
+                        val tType = call.argument<String>("type") ?: "send"
+                        Thread {
+                            try {
+                                val sr = 44100
+                                val notes = if (tType == "recv") {
+                                    listOf(Triple(523.0, 0.07, 0.45), Triple(0.0, 0.02, 0.0), Triple(784.0, 0.09, 0.50))
+                                } else {
+                                    listOf(Triple(587.0, 0.065, 0.45))
+                                }
+                                val totalSamples = notes.sumOf { (sr * it.second).toInt() }
+                                val pcm = ShortArray(totalSamples)
+                                var pos = 0
+                                for ((freq, dur, amp) in notes) {
+                                    val n = (sr * dur).toInt()
+                                    for (i in 0 until n) {
+                                        if (freq > 0.0) {
+                                            val env = Math.pow(Math.sin(Math.PI * i / n), 1.5)
+                                            val v = amp * env * Math.sin(2.0 * Math.PI * freq * i / sr)
+                                            pcm[pos] = (v * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+                                        }
+                                        pos++
+                                    }
+                                }
+                                val track = android.media.AudioTrack.Builder()
+                                    .setAudioAttributes(
+                                        android.media.AudioAttributes.Builder()
+                                            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                            .build()
+                                    )
+                                    .setAudioFormat(
+                                        android.media.AudioFormat.Builder()
+                                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                            .setSampleRate(sr)
+                                            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO)
+                                            .build()
+                                    )
+                                    .setBufferSizeInBytes(pcm.size * 2)
+                                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                                    .build()
+                                track.write(pcm, 0, pcm.size)
+                                track.play()
+                                Thread.sleep(260)
+                                track.release()
+                            } catch (_: Throwable) {}
+                        }.start()
+                        result.success(true)
                     }
                     "openFile" -> {
                         try {
