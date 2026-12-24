@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 108")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.5"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 109")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.6"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -1125,11 +1125,75 @@ for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96
     _save_png(f"android/app/src/main/res/{folder}/ic_launcher_round.png", sz, sz, px)
 
 
-import shutil
-for old_v26 in ["android/app/src/main/res/mipmap-anydpi-v26", "android/app/src/main/res/drawable-v24"]:
-    if os.path.exists(old_v26):
-        shutil.rmtree(old_v26, ignore_errors=True)
+os.makedirs("android/app/src/main/res/mipmap-anydpi-v26", exist_ok=True)
+os.makedirs("android/app/src/main/res/drawable", exist_ok=True)
 
-for folder, sz in [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]:
-    os.makedirs(f"android/app/src/main/res/{folder}", exist_ok=True)
-    _save_png(f"android/app/src/main/res/{folder}/ic_launcher.png", sz, sz, _render_app_icon(sz))
+open("android/app/src/main/res/drawable/ic_launcher_bg.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://android.com"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#047857"
+        android:pathData="M0,0h108v108h-108z" />
+</vector>
+''')
+
+open("android/app/src/main/res/drawable/ic_launcher_fg.xml", "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://android.com"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <group
+        android:scaleX="0.68"
+        android:scaleY="0.68"
+        android:translateX="81.92"
+        android:translateY="81.92">
+        <!-- Upper Direct Wave Arcs -->
+        <path
+            android:strokeColor="#E6FFFFFF"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M188,142 A96,96 0 0,1 324,142" />
+        <path
+            android:strokeColor="#E6FFFFFF"
+            android:strokeWidth="15"
+            android:strokeLineCap="round"
+            android:fillColor="#00000000"
+            android:pathData="M212,166 A62,62 0 0,1 300,166" />
+        <!-- Left User Bubble -->
+        <path
+            android:fillColor="#F2FFFFFF"
+            android:pathData="M130,198 L206,198 A48,48 0 0,1 254,246 L254,296 A48,48 0 0,1 206,344 L130,344 A48,48 0 0,1 82,296 L82,246 A48,48 0 0,1 130,198 Z" />
+        <path
+            android:fillColor="#047857"
+            android:pathData="M168,225 A21,21 0 1,1 167.9,225 Z" />
+        <path
+            android:fillColor="#047857"
+            android:pathData="M126,314 A42,34 0 0,1 210,314 Z" />
+        <!-- Right User Bubble -->
+        <path
+            android:fillColor="#CCFFFFFF"
+            android:pathData="M306,242 L382,242 A48,48 0 0,1 430,290 L430,340 A48,48 0 0,1 382,388 L306,388 A48,48 0 0,1 258,340 L258,290 A48,48 0 0,1 306,242 Z" />
+        <path
+            android:fillColor="#047857"
+            android:pathData="M344,269 A21,21 0 1,1 343.9,269 Z" />
+        <path
+            android:fillColor="#047857"
+            android:pathData="M302,358 A42,34 0 0,1 386,358 Z" />
+    </group>
+</vector>
+''')
+
+adaptive_xml = '''<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://android.com">
+    <background android:drawable="@drawable/ic_launcher_bg" />
+    <foreground android:drawable="@drawable/ic_launcher_fg" />
+    <monochrome android:drawable="@drawable/ic_launcher_fg" />
+</adaptive-icon>
+'''
+open("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml", "w", encoding="utf-8").write(adaptive_xml)
+open("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml", "w", encoding="utf-8").write(adaptive_xml)
