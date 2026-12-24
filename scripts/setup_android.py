@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 103")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.0"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 104")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.1"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -619,13 +619,6 @@ class MainActivity: FlutterActivity() {
                             ringtone?.isLooping = true
                         }
                         if (ringtone?.isPlaying == false) ringtone?.play()
-                        val vib = getSystemService(android.content.Context.VIBRATOR_SERVICE) as android.os.Vibrator
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                            vib.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 800, 1000), 0))
-                        } else {
-                            @Suppress("DEPRECATION")
-                            vib.vibrate(longArrayOf(0, 800, 1000), 0)
-                        }
                     } catch (_: Exception) {}
                     result.success(true)
                 }
@@ -777,6 +770,23 @@ class MainActivity: FlutterActivity() {
                             }
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }
+                    }
+                    "startSystemRingback" -> {
+                        try {
+                            toneGen?.stopTone()
+                            toneGen?.release()
+                            toneGen = android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, 75)
+                            toneGen?.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE)
+                        } catch (_: Throwable) {}
+                        result.success(true)
+                    }
+                    "stopSystemRingback" -> {
+                        try {
+                            toneGen?.stopTone()
+                            toneGen?.release()
+                            toneGen = null
+                        } catch (_: Throwable) {}
+                        result.success(true)
                     }
                     "setProximityWakeLock" -> {
                         try {

@@ -134,6 +134,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   Future<void> _startTones() async {
+    if (_disposed || _connected) return;
     if (widget.isIncoming) {
       try {
         await const MethodChannel('p2p_direct/deeplink').invokeMethod('startSystemRingtone');
@@ -141,25 +142,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       return;
     }
     try {
-      await _tonePlayer.setAudioContext(AudioContext(
-        android: AudioContextAndroid(
-          isSpeakerphoneOn: widget.isVideo,
-          stayAwake: true,
-          contentType: AndroidContentType.speech,
-          usageType: AndroidUsageType.voiceCommunication,
-          audioFocus: AndroidAudioFocus.gainTransient,
-        ),
-      ));
-      final wavPath = await _buildToneWav(isIncomingRing: widget.isIncoming);
-      if (_disposed || _connected) return;
-      await _tonePlayer.setReleaseMode(ReleaseMode.stop);
-      await _tonePlayer.play(DeviceFileSource(wavPath), volume: widget.isIncoming ? 1.0 : 0.65);
-      unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': widget.isIncoming ? 280 : 45}));
-      _ringTimer = Timer.periodic(Duration(milliseconds: widget.isIncoming ? 2200 : 3200), (_) async {
-        if (_disposed || _connected) return;
-        await _tonePlayer.play(DeviceFileSource(wavPath), volume: widget.isIncoming ? 1.0 : 0.65);
-        unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': widget.isIncoming ? 280 : 45}));
-      });
+      await const MethodChannel('p2p_direct/native').invokeMethod('startSystemRingback');
     } catch (_) {}
   }
 
@@ -167,6 +150,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _ringTimer?.cancel();
     try {
       await const MethodChannel('p2p_direct/deeplink').invokeMethod('stopSystemRingtone');
+    } catch (_) {}
+    try {
+      await const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingback');
     } catch (_) {}
     try {
       await _tonePlayer.stop();
@@ -385,7 +371,6 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void _markConnected() {
     if (_connected || _disposed) return;
     WebRtcCallBus.instance.wasAnswered = true;
-    unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': 110}));
     unawaited(_stopTones());
     Helper.setSpeakerphoneOn(_speakerOn);
     Future.delayed(const Duration(milliseconds: 600), () {
@@ -537,10 +522,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                       Text(
                         statusText,
                         style: TextStyle(
-                          color: _connected
-                              ? const Color(0xFF4ADE80)
-                              : Colors.white70,
-                          fontSize: 16,
+                          color: _connected ? Colors.white : Colors.white70,
+                          fontWeight: _connected ? FontWeight.w600 : FontWeight.normal,
+                          fontSize: 17,
                         ),
                       ),
                     ],
@@ -552,24 +536,34 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                       ? Row(
                           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            FloatingActionButton.large(
-                              heroTag: 'reject_webrtc',
-                              backgroundColor: Colors.red,
-                              onPressed: () => _hangup(notifyPeer: true),
-                              child: const Icon(Icons.call_end_rounded,
-                                  color: Colors.white, size: 32),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GestureDetector(
+                                  onTap: () => _hangup(notifyPeer: true),
+                                  child: Container(
+                                    width: 72,
+                                    height: 72,
+                                    decoration: const BoxDecoration(
+                                      color: Colors.red,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.call_end_rounded,
+                                        color: Colors.white, size: 32),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(ar ? 'رفض' : 'Decline',
+                                    style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                              ],
                             ),
-                            FloatingActionButton.large(
-                              heroTag: 'accept_webrtc',
-                              backgroundColor: const Color(0xFF22C55E),
-                              onPressed: _answerIncomingCall,
-                              child: Icon(
-                                widget.isVideo
-                                    ? Icons.videocam_rounded
-                                    : Icons.call_rounded,
-                                color: Colors.white,
-                                size: 32,
-                              ),
+                            _SwipeCircleAnswerButton(
+                              isVideo: widget.isVideo,
+                              label: ar ? 'اسحب للأعلى أو اليمين للرد' : 'Swipe up or right to answer',
+                              onAnswer: () {
+                                setState(() => _ringingIncoming = false);
+                                _answerIncomingCall();
+                              },
                             ),
                           ],
                         )
@@ -613,9 +607,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                                       ? Colors.white
                                       : Colors.white24),
                               icon: Icon(
-                                _speakerOn
-                                    ? Icons.volume_up_rounded
-                                    : Icons.hearing_rounded,
+                                Icons.volume_up_rounded,
                                 color: _speakerOn ? Colors.black : Colors.white,
                               ),
                               onPressed: () async {
@@ -642,6 +634,80 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         ),
       ),
       ),
+    );
+  }
+}
+
+class _SwipeCircleAnswerButton extends StatefulWidget {
+  final bool isVideo;
+  final String label;
+  final VoidCallback onAnswer;
+
+  const _SwipeCircleAnswerButton({
+    required this.isVideo,
+    required this.label,
+    required this.onAnswer,
+  });
+
+  @override
+  State<_SwipeCircleAnswerButton> createState() => _SwipeCircleAnswerButtonState();
+}
+
+class _SwipeCircleAnswerButtonState extends State<_SwipeCircleAnswerButton> {
+  double _dx = 0;
+  double _dy = 0;
+  bool _triggered = false;
+
+  void _checkTrigger() {
+    if (_triggered) return;
+    if (_dy < -42 || _dx > 42) {
+      _triggered = true;
+      widget.onAnswer();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onPanUpdate: (d) {
+            setState(() {
+              _dx = (_dx + d.delta.dx).clamp(0.0, 75.0);
+              _dy = (_dy + d.delta.dy).clamp(-75.0, 0.0);
+            });
+            _checkTrigger();
+          },
+          onPanEnd: (_) {
+            if (!_triggered) {
+              setState(() {
+                _dx = 0;
+                _dy = 0;
+              });
+            }
+          },
+          child: Transform.translate(
+            offset: Offset(_dx, _dy),
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: const BoxDecoration(
+                color: Color(0xFF22C55E),
+                shape: BoxShape.circle,
+                boxShadow: [BoxShadow(color: Color(0x6622C55E), blurRadius: 16, spreadRadius: 2)],
+              ),
+              child: Icon(
+                widget.isVideo ? Icons.videocam_rounded : Icons.call_rounded,
+                color: Colors.white,
+                size: 32,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(widget.label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      ],
     );
   }
 }
