@@ -3098,7 +3098,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.11 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.11 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.12 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.12 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3118,8 +3118,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.11)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.11)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.12)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.12)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3613,7 +3613,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     final isDarkChat = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: isDarkChat ? const Color(0xFF0B141A) : const Color(0xFFEFEAE2),
+      backgroundColor: isDarkChat ? const Color(0xFF070D11) : const Color(0xFFE4DDD1),
       appBar: AppBar(
         title: InkWell(
           onTap: () {
@@ -3952,17 +3952,28 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                           fontSize: 13,
                                           fontWeight: FontWeight.bold,
                                           color: m.isMe
-                                              ? const Color(0xFF008069)
-                                              : const [
-                                                  Color(0xFF008069),
-                                                  Color(0xFFB45309),
-                                                  Color(0xFF1D4ED8),
-                                                  Color(0xFFBE123C),
-                                                  Color(0xFF7E22CE),
-                                                  Color(0xFF0F766E),
-                                                  Color(0xFF0369A1),
-                                                  Color(0xFF4D7C0F),
-                                                ][senderHeader.hashCode.abs() % 8],
+                                              ? (Theme.of(context).brightness == Brightness.dark ? Colors.white70 : const Color(0xFF047857))
+                                              : (Theme.of(context).brightness == Brightness.dark
+                                                  ? const [
+                                                      Color(0xFF34D399),
+                                                      Color(0xFFFBBF24),
+                                                      Color(0xFF60A5FA),
+                                                      Color(0xFFFB7185),
+                                                      Color(0xFFC084FC),
+                                                      Color(0xFF2DD4BF),
+                                                      Color(0xFF38BDF8),
+                                                      Color(0xFFA3E635),
+                                                    ][senderHeader.hashCode.abs() % 8]
+                                                  : const [
+                                                      Color(0xFF008069),
+                                                      Color(0xFFB45309),
+                                                      Color(0xFF1D4ED8),
+                                                      Color(0xFFBE123C),
+                                                      Color(0xFF7E22CE),
+                                                      Color(0xFF0F766E),
+                                                      Color(0xFF0369A1),
+                                                      Color(0xFF4D7C0F),
+                                                    ][senderHeader.hashCode.abs() % 8]),
                                         ),
                                       ),
                                     ),
@@ -3976,8 +3987,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       style: TextStyle(
                                         fontSize: 15.5,
                                         decoration: hasUrl ? TextDecoration.underline : TextDecoration.none,
+                                        decorationColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8),
                                         color: hasUrl
-                                            ? const Color(0xFF2563EB)
+                                            ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF60A5FA) : const Color(0xFF1D4ED8))
                                             : (Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A)),
                                       ),
                                     ),
@@ -4345,7 +4357,7 @@ class _DirectChatWallpaperPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = (isDark ? Colors.white : const Color(0xFF8B7E6A)).withOpacity(isDark ? 0.04 : 0.08)
+      ..color = (isDark ? Colors.white : const Color(0xFF786B56)).withOpacity(isDark ? 0.075 : 0.125)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4;
     const step = 88.0;
