@@ -68,12 +68,54 @@ jobs:
           sed -i 's/android:label="p2p_messenger"/android:label="Direct"/g' android/app/src/main/AndroidManifest.xml
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/><uses-permission android:name="android.permission.CAMERA"\/><uses-permission android:name="android.permission.RECORD_AUDIO"\/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"\/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/><uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"\/><uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"\/><uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"\/><application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<activity /<activity android:showWhenLocked="true" android:turnScreenOn="true" /' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode = flutter.versionCode/versionCode = 112/' android/app/build.gradle.kts
-          sed -i 's/versionName = flutter.versionName/versionName = "4.3.2"/' android/app/build.gradle.kts
+          sed -i 's/versionCode = flutter.versionCode/versionCode = 113/' android/app/build.gradle.kts
+          sed -i 's/versionName = flutter.versionName/versionName = "4.3.3"/' android/app/build.gradle.kts
           sed -i 's/android {/android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' android/app/build.gradle.kts
           sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts
           printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
-          rm -rf android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi
+          python3 -c '
+import os, zlib, struct, math
+def save_png(p, w, h, buf):
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    raw = bytearray()
+    for y in range(h): raw.append(0); raw.extend(buf[y*w*4:(y+1)*w*4])
+    def ch(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    open(p, "wb").write(b"\x89PNG\r\n\x1a\n" + ch(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + ch(b"IDAT", zlib.compress(bytes(raw), 6)) + ch(b"IEND", b""))
+def in_rr(x, y, x0, y0, x1, y1, r):
+    cx, cy = max(x0+r, min(x, x1-r)), max(y0+r, min(y, y1-r))
+    return (x-cx)**2 + (y-cy)**2 <= r*r
+def render(S):
+    H = S * 2
+    hi = bytearray(H * H * 4)
+    sc = H / 512.0
+    bg = (4, 120, 87, 255)
+    for y in range(H):
+        for x in range(H):
+            i = (y*H+x)*4
+            if not in_rr(x, y, 0, 0, H-1, H-1, int(110*sc)): continue
+            c = bg
+            nx, ny = x/sc, y/sc
+            d = math.hypot(nx-256, ny-208)
+            if ny < 185 and (90 <= d <= 104 or 56 <= d <= 70): c = (218, 236, 231, 255)
+            if in_rr(nx, ny, 82, 200, 254, 344, 48):
+                c = bg if ((nx-168)**2+(ny-246)**2 <= 21**2 or ((nx-168)**2/42**2+(ny-314)**2/34**2 <= 1.0 and ny <= 322)) else (230, 242, 238, 255)
+            if in_rr(nx, ny, 258, 244, 430, 388, 48):
+                c = bg if ((nx-344)**2+(ny-290)**2 <= 21**2 or ((nx-344)**2/42**2+(ny-358)**2/34**2 <= 1.0 and ny <= 366)) else (185, 220, 210, 255)
+            hi[i:i+4] = bytes(c)
+    out = bytearray(S * S * 4)
+    for y in range(S):
+        for x in range(S):
+            r = g = b = a = 0
+            for dy in (0, 1):
+                for dx in (0, 1):
+                    j = ((y*2+dy)*H + (x*2+dx))*4
+                    r += hi[j]; g += hi[j+1]; b += hi[j+2]; a += hi[j+3]
+            k = (y*S+x)*4
+            out[k:k+4] = bytes((r//4, g//4, b//4, a//4))
+    return out
+for f, sz in [("mipmap-mdpi",48),("mipmap-hdpi",72),("mipmap-xhdpi",96),("mipmap-xxhdpi",144),("mipmap-xxxhdpi",192)]:
+    save_png(f"android/app/src/main/res/{f}/ic_launcher.png", sz, sz, render(sz))
+'
           mkdir -p android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/drawable
           printf '<?xml version="1.0" encoding="utf-8"?><vector xmlns:android="http://android.com" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#047857" android:pathData="M0,0h108v108h-108z"/></vector>' > android/app/src/main/res/drawable/ic_launcher_bg.xml
           printf '<?xml version="1.0" encoding="utf-8"?><vector xmlns:android="http://android.com" android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512"><group android:scaleX="0.68" android:scaleY="0.68" android:translateX="81.92" android:translateY="81.92"><path android:strokeColor="#E6FFFFFF" android:strokeWidth="15" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M188,142 A96,96 0 0,1 324,142"/><path android:strokeColor="#E6FFFFFF" android:strokeWidth="15" android:strokeLineCap="round" android:fillColor="#00000000" android:pathData="M212,166 A62,62 0 0,1 300,166"/><path android:fillColor="#F2FFFFFF" android:pathData="M130,198 L206,198 A48,48 0 0,1 254,246 L254,296 A48,48 0 0,1 206,344 L130,344 A48,48 0 0,1 82,296 L82,246 A48,48 0 0,1 130,198 Z"/><path android:fillColor="#047857" android:pathData="M168,225 A21,21 0 1,1 167.9,225 Z"/><path android:fillColor="#047857" android:pathData="M126,314 A42,34 0 0,1 210,314 Z"/><path android:fillColor="#CCFFFFFF" android:pathData="M306,242 L382,242 A48,48 0 0,1 430,290 L430,340 A48,48 0 0,1 382,388 L306,388 A48,48 0 0,1 258,340 L258,290 A48,48 0 0,1 306,242 Z"/><path android:fillColor="#047857" android:pathData="M344,269 A21,21 0 1,1 343.9,269 Z"/><path android:fillColor="#047857" android:pathData="M302,358 A42,34 0 0,1 386,358 Z"/></group></vector>' > android/app/src/main/res/drawable/ic_launcher_fg.xml
