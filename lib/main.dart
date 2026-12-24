@@ -2375,7 +2375,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   onSetDisappearHours: (hrs) => _setDisappearTimer(peer, hrs),
                   onInviteGroupMembers: (peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId) ? () => _inviteMoreToGroup(peer) : null,
                   onChangeGroupAvatar: peer.nodeId.startsWith('GRP_') ? () async {
-                    final img = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 512);
+                    final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 512);
                     if (img == null) return;
                     final dir = await getApplicationDocumentsDirectory();
                     final saved = File('${dir.path}/grp_av_${peer.nodeId}_${DateTime.now().millisecondsSinceEpoch}.jpg');
@@ -3098,7 +3098,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.10 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.10 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.11 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.11 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3118,8 +3118,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.10)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.10)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.11)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.11)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3387,6 +3387,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   bool _isRecording = false;
   int _recSeconds = 0;
   int _lastTypingSentMs = 0;
+  late int _currentDisappearHours = widget.disappearHours;
 
   void _jumpToLatest() {
     if (_scrollCtrl.hasClients) {
