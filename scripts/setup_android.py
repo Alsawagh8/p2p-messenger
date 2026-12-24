@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 105")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.2"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 106")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.3"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -586,16 +586,7 @@ class MainActivity: FlutterActivity() {
                         )
                         wl.acquire(10000L)
                         val callerName = call.argument<String>("callerName") ?: "Direct"
-                        if (ringtone == null) {
-                            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                            ringtone = RingtoneManager.getRingtone(applicationContext, uri)
-                        }
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                            ringtone?.isLooping = true
-                        }
-                        if (ringtone?.isPlaying == false) ringtone?.play()
                         val inApp = call.argument<Boolean>("inApp") ?: false
-                        val km = getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
                         if (!inApp) {
                             SilentSyncRunner.showIncomingCallWake(this, callerName)
                         }
@@ -799,6 +790,53 @@ class MainActivity: FlutterActivity() {
                             toneGen = null
                         } catch (_: Throwable) {}
                         result.success(true)
+                    }
+                    "cancelIncomingCallNotification" -> {
+                        try {
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                            nm.cancel(8810)
+                            for (id in 8800..9300) {
+                                nm.cancel(id)
+                            }
+                        } catch (_: Throwable) {}
+                        result.success(true)
+                    }
+                    "setSystemCallAudioRoute" -> {
+                        try {
+                            val speaker = call.argument<Boolean>("speaker") ?: false
+                            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                            am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                val targetType = if (speaker) {
+                                    android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                                } else {
+                                    android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                                }
+                                val dev = am.availableCommunicationDevices.firstOrNull { it.type == targetType }
+                                if (dev != null) {
+                                    am.setCommunicationDevice(dev)
+                                } else {
+                                    @Suppress("DEPRECATION")
+                                    am.isSpeakerphoneOn = speaker
+                                }
+                            } else {
+                                @Suppress("DEPRECATION")
+                                am.isSpeakerphoneOn = speaker
+                            }
+                            result.success(true)
+                        } catch (_: Throwable) { result.success(false) }
+                    }
+                    "resetSystemCallAudioRoute" -> {
+                        try {
+                            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                am.clearCommunicationDevice()
+                            }
+                            @Suppress("DEPRECATION")
+                            am.isSpeakerphoneOn = false
+                            am.mode = android.media.AudioManager.MODE_NORMAL
+                            result.success(true)
+                        } catch (_: Throwable) { result.success(false) }
                     }
                     "setProximityWakeLock" -> {
                         try {

@@ -73,6 +73,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     super.initState();
     WebRtcCallBus.instance.isScreenOpen = true;
     WebRtcCallBus.instance.wasAnswered = false;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('cancelIncomingCallNotification'));
     WebRtcCallBus.instance.lastCallIsVideo = widget.isVideo;
     unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
     unawaited(WakelockPlus.enable());
@@ -283,15 +284,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _attachLocalMedia({required bool enableVideo}) async {
     _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-        'googEchoCancellation': true,
-        'googNoiseSuppression': true,
-        'googAutoGainControl': true,
-        'googHighpassFilter': true,
-      },
+      'audio': true,
       'video': enableVideo
           ? {
               'facingMode': 'user',
@@ -336,7 +329,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         }
       } catch (_) {}
     }
-    await Helper.setSpeakerphoneOn(_speakerOn);
+    await const MethodChannel('p2p_direct/native').invokeMethod('setSystemCallAudioRoute', {'speaker': _speakerOn});
     if (mounted) setState(() {});
   }
 
@@ -371,11 +364,10 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void _markConnected() {
     if (_connected || _disposed) return;
     WebRtcCallBus.instance.wasAnswered = true;
-    unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': 140}));
     unawaited(_stopTones());
-    Helper.setSpeakerphoneOn(_speakerOn);
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setSystemCallAudioRoute', {'speaker': _speakerOn}));
     Future.delayed(const Duration(milliseconds: 600), () {
-      if (!_disposed) Helper.setSpeakerphoneOn(_speakerOn);
+      if (!_disposed) unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setSystemCallAudioRoute', {'speaker': _speakerOn}));
     });
     if (mounted) {
       setState(() {
@@ -403,6 +395,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('resetSystemCallAudioRoute'));
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setProximityWakeLock', {'enable': false}));
     unawaited(SystemChrome.setPreferredOrientations([
       DeviceOrientation.portraitUp,
@@ -613,9 +606,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                               ),
                               onPressed: () async {
                                 setState(() => _speakerOn = !_speakerOn);
-                                await Helper.setSpeakerphoneOn(_speakerOn);
+                                await const MethodChannel('p2p_direct/native').invokeMethod('setSystemCallAudioRoute', {'speaker': _speakerOn});
                                 Future.delayed(const Duration(milliseconds: 300), () {
-                                  if (!_disposed) Helper.setSpeakerphoneOn(_speakerOn);
+                                  if (!_disposed) unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setSystemCallAudioRoute', {'speaker': _speakerOn}));
                                 });
                               },
                             ),
