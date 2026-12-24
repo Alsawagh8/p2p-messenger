@@ -1458,7 +1458,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (_activeChatPeerId == effectiveChatId && _appIsInForeground) {
           _unreadCounts.remove(effectiveChatId);
           if (_chatSoundsEnabled) {
-            unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'recv'}));
           }
         } else {
           _unreadCounts[effectiveChatId] = (_unreadCounts[effectiveChatId] ?? 0) + 1;
@@ -1668,7 +1667,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _sendMessageToPeer(PeerContact peer, String text,
       {String? fileName, String? filePath}) async {
-    unawaited(_nativeCh.invokeMethod('triggerSmartWakeBeacon', {'targetId': peer.nodeId, 'myId': _myNodeId}));
     String? permanentPath = filePath;
     if (filePath != null && File(filePath).existsSync()) {
       try {
@@ -1697,7 +1695,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     unawaited(_sendAnonymousWakePing(peer.nodeId));
     final sentOk = await _transmitMessage(peer, msg);
     if (sentOk && _chatSoundsEnabled) {
-      unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'send'}));
     }
   }
 
@@ -2221,7 +2218,25 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         try {
-          await const MethodChannel('p2p_direct/deeplink').invokeMethod('wakeScreenForCall', {'callerName': peer.name, 'inApp': _appIsInForeground});
+          if (!_appIsInForeground) {
+            await _notifications.show(
+              8810,
+              peer.name,
+              ar ? 'مكالمة واردة • Incoming Call' : 'Incoming Call',
+              const NotificationDetails(
+                android: AndroidNotificationDetails(
+                  'direct_calls_default',
+                  'Incoming Calls',
+                  importance: Importance.max,
+                  priority: Priority.max,
+                  category: AndroidNotificationCategory.call,
+                  fullScreenIntent: true,
+                  playSound: true,
+                  enableVibration: true,
+                ),
+              ),
+            );
+          }
         } catch (_) {}
       });
     } else {
@@ -3091,8 +3106,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 await p.setBool('chat_sounds_enabled', val);
                 if (mounted) setState(() => _chatSoundsEnabled = val);
                 if (val) {
-                  unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'send'}));
-                }
+                            }
               },
             ),
           ),
@@ -3130,7 +3144,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.2.6 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.2.6 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.3.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.0 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3150,8 +3164,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.2.6)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.2.6)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.3.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.3.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
