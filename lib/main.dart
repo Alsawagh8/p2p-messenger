@@ -249,7 +249,15 @@ class ChatMessage {
     return n.endsWith('.mp4') ||
         n.endsWith('.mov') ||
         n.endsWith('.mkv') ||
-        n.endsWith('.webm');
+        n.endsWith('.webm') ||
+        n.endsWith('.avi') ||
+        n.endsWith('.3gp') ||
+        n.endsWith('.m4v') ||
+        n.endsWith('.flv') ||
+        n.endsWith('.wmv') ||
+        n.endsWith('.ts') ||
+        n.endsWith('.mpeg') ||
+        n.endsWith('.mpg');
   }
 
   Map<String, dynamic> toJson() => {
@@ -529,6 +537,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   int _myProfileVer = 0;
   final Map<String, int> _peerProfileVers = {};
   final Map<String, int> _lastReactionTs = {};
+  final Set<String> _deletedMsgIds = {};
   final List<Map<String, dynamic>> _pendingReactions = [];
   String _localIp = '';
   String? _activeChatPeerId;
@@ -1342,6 +1351,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (kind == 'DEL_MSG') {
         final targetId = (decMap['targetMsgId'] ?? '').toString();
         if (targetId.isNotEmpty) {
+          _deletedMsgIds.add(targetId);
           _removeMessageAndFileById(targetId);
           await _saveLocalData();
           if (mounted) setState(() {});
@@ -1426,7 +1436,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ? '$senderLabel\n$plainText'
           : plainText;
 
-      if (!_messages.any((m) => m.id == msgId)) {
+      if (!_deletedMsgIds.contains(msgId) && !_messages.any((m) => m.id == msgId)) {
         _messages.add(ChatMessage(
           id: msgId,
           peerNodeId: effectiveChatId,
@@ -3120,7 +3130,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.2.4 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.2.4 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.2.5 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.2.5 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3140,8 +3150,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.2.4)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.2.4)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.2.5)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.2.5)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3984,7 +3994,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           ),
                         if (m.text.isNotEmpty)
                           Builder(builder: (_) {
-                            final hasMediaTop = hasValidImage || hasValidAudio || m.isVideo || m.fileName != null;
+                            final hasMediaTop = hasValidImage || m.isImage || hasValidAudio || m.isVideo || m.fileName != null;
                             final isGroupChat = widget.peer.nodeId.startsWith('GRP_');
                             final isGroupIncoming = isGroupChat && !m.isMe && m.text.contains('\n');
                             final rawHeader = isGroupChat
@@ -5022,6 +5032,30 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                     ),
                   )
                 : const I18n(),
+            dialogConfigs: DialogConfigs(
+              widgets: DialogWidgetsConfigs(
+                loadingDialog: (message, configs) => Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF18181B),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const CircularProgressIndicator(color: Color(0xFF10B981)),
+                        const SizedBox(height: 14),
+                        Text(
+                          ar ? 'جارٍ حفظ التعديلات...' : message,
+                          style: const TextStyle(color: Colors.white, fontSize: 15, decoration: TextDecoration.none),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             imageGeneration: const ImageGenerationConfigs(
               outputFormat: OutputFormat.jpg,
               jpegQuality: 88,
