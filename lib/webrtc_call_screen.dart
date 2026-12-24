@@ -11,6 +11,9 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 class WebRtcCallBus {
+  static String? pendingAction;
+  VoidCallback? onAnswerFromBanner;
+  VoidCallback? onDeclineFromBanner;
   WebRtcCallBus._();
   static final WebRtcCallBus instance = WebRtcCallBus._();
   bool isScreenOpen = false;
@@ -73,6 +76,28 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     super.initState();
     WebRtcCallBus.instance.isScreenOpen = true;
     WebRtcCallBus.instance.wasAnswered = false;
+    WebRtcCallBus.instance.onAnswerFromBanner = () {
+      if (!_disposed && _ringingIncoming) {
+        setState(() => _ringingIncoming = false);
+        _answerIncomingCall();
+      }
+    };
+    WebRtcCallBus.instance.onDeclineFromBanner = () {
+      if (!_disposed) {
+        _hangup(notifyPeer: true);
+      }
+    };
+    if (WebRtcCallBus.pendingAction == 'answer') {
+      WebRtcCallBus.pendingAction = null;
+      Future.delayed(const Duration(milliseconds: 350), () {
+        WebRtcCallBus.instance.onAnswerFromBanner?.call();
+      });
+    } else if (WebRtcCallBus.pendingAction == 'decline') {
+      WebRtcCallBus.pendingAction = null;
+      Future.delayed(const Duration(milliseconds: 120), () {
+        WebRtcCallBus.instance.onDeclineFromBanner?.call();
+      });
+    }
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('cancelIncomingCallNotification'));
     WebRtcCallBus.instance.lastCallIsVideo = widget.isVideo;
     unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
@@ -384,6 +409,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void _hangup({bool notifyPeer = true}) {
     if (_disposed) return;
     _disposed = true;
+    WebRtcCallBus.instance.onAnswerFromBanner = null;
+    WebRtcCallBus.instance.onDeclineFromBanner = null;
     unawaited(_stopTones());
     _callTimer?.cancel();
     if (notifyPeer) {

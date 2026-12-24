@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 106")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.3"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 107")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.4"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -220,6 +220,19 @@ object SilentSyncRunner {
     fun showIncomingCallWake(appCtx: Context, callerName: String) {
         try {
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            val km = appCtx.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
+            val pm = appCtx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            val isLockedOrOff = km.isKeyguardLocked || !pm.isInteractive
+
+            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            if (isLockedOrOff) {
+                nm.cancel(8810)
+                if (launchIntent != null) appCtx.startActivity(launchIntent)
+                return
+            }
+
             val chId = "p2p_incoming_calls_v6"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val ch = NotificationChannel(chId, "Incoming Calls", NotificationManager.IMPORTANCE_HIGH)
@@ -229,20 +242,29 @@ object SilentSyncRunner {
                 ch.setSound(null, null)
                 nm.createNotificationChannel(ch)
             }
-            val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+
+            val answerIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                data = android.net.Uri.parse("p2pdirect://call/answer")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             }
-            val pi = PendingIntent.getActivity(appCtx, 8810, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val declineIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
+                data = android.net.Uri.parse("p2pdirect://call/decline")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+
+            val contentPi = PendingIntent.getActivity(appCtx, 8810, launchIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val answerPi = PendingIntent.getActivity(appCtx, 8811, answerIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val declinePi = PendingIntent.getActivity(appCtx, 8812, declineIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
             val caller = androidx.core.app.Person.Builder().setName(callerName).setImportant(true).build()
             val notif = NotificationCompat.Builder(appCtx, chId)
                 .setSmallIcon(android.R.drawable.sym_call_incoming)
                 .setContentTitle(callerName)
                 .setContentText("مكالمة واردة • Incoming Call")
-                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, pi, pi))
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setFullScreenIntent(pi, true)
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, declinePi, answerPi))
+                .setContentIntent(contentPi)
                 .setOngoing(true)
                 .setAutoCancel(true)
                 .build()
