@@ -63,7 +63,7 @@ jobs:
           sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts || true
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts || true
           printf '\nflutter.compileSdkVersion=36\nflutter.targetSdkVersion=36\nflutter.minSdkVersion=24\n' >> android/local.properties
-          sed -i 's/subprojects {/subprojects {\n    afterEvaluate {\n        if (plugins.hasPlugin("com.android.library")) {\n            extensions.configure<com.android.build.gradle.LibraryExtension>("android") { compileSdk = 36 }\n        }\n    }/' android/build.gradle.kts
+          find ~/.pub-cache -name "build.gradle" -exec sed -i 's/compileSdkVersion 31/compileSdkVersion 36/g; s/compileSdk = 31/compileSdk = 36/g' {} + 2>/dev/null || true
           sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "28.2.13676358"/' android/app/build.gradle.kts || true
           sed -i 's/android:label="p2p_messenger"/android:label="Direct"/g' android/app/src/main/AndroidManifest.xml
           sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/><uses-permission android:name="android.permission.CAMERA"\/><uses-permission android:name="android.permission.RECORD_AUDIO"\/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"\/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/><uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"\/><uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"\/><application/' android/app/src/main/AndroidManifest.xml
