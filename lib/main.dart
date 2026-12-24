@@ -1239,6 +1239,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
+      if (kind == 'GRP_AVATAR') {
+        final gid = (decMap['groupId'] ?? '').toString();
+        final avB64 = (decMap['avatarB64'] ?? '').toString();
+        if (gid.isNotEmpty && avB64.isNotEmpty && _contacts.containsKey(gid)) {
+          final dir = await getApplicationDocumentsDirectory();
+          final avFile = File('${dir.path}/grp_av_${gid}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+          await avFile.writeAsBytes(base64Decode(avB64));
+          _contacts[gid]!.avatarPath = avFile.path;
+          await _saveLocalData();
+          if (mounted) setState(() {});
+        }
+        return;
+      }
       if (kind == 'GRP_DELETE') {
         final gid = (decMap['groupId'] ?? '').toString();
         if (gid.isNotEmpty && _contacts.containsKey(gid)) {
@@ -1408,7 +1421,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
         }
 
-        if (_activeChatPeerId != fromId) {
+        if (_activeChatPeerId != effectiveChatId || !_appIsInForeground) {
           String notifBody = plainText;
           if (fileName != null) {
             final lower = fileName.toLowerCase();
@@ -1423,7 +1436,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             }
           }
           await _showIncomingNotification(
-              fromId, _contacts[fromId]?.name ?? fromName, notifBody);
+              effectiveChatId, _contacts[effectiveChatId]?.name ?? fromName, notifBody);
         }
       }
     } catch (_) {}
@@ -2324,6 +2337,24 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   disappearHours: _disappearHours[peer.nodeId] ?? 0,
                   onSetDisappearHours: (hrs) => _setDisappearTimer(peer, hrs),
                   onInviteGroupMembers: (peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId) ? () => _inviteMoreToGroup(peer) : null,
+                  onChangeGroupAvatar: peer.nodeId.startsWith('GRP_') ? () async {
+                    final img = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 512);
+                    if (img == null) return;
+                    final dir = await getApplicationDocumentsDirectory();
+                    final saved = File('${dir.path}/grp_av_${peer.nodeId}_${DateTime.now().millisecondsSinceEpoch}.jpg');
+                    final bytes = await File(img.path).readAsBytes();
+                    await saved.writeAsBytes(bytes);
+                    peer.avatarPath = saved.path;
+                    await _saveLocalData();
+                    if (mounted) setState(() {});
+                    final b64 = base64Encode(bytes);
+                    for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+                      final mPeer = _contacts[mid];
+                      if (mPeer != null) {
+                        unawaited(_sendControlSignal(mPeer, 'GRP_AVATAR', {'groupId': peer.nodeId, 'avatarB64': b64}));
+                      }
+                    }
+                  } : null,
                   onVoiceCall: () => _startWebRtcCall(peer, false),
                   onVideoCall: () => _startWebRtcCall(peer, true),
                   onForwardToPeer: (targetPeer, fPath, fName) =>
@@ -2979,7 +3010,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.7 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.7 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.8 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.8 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2999,8 +3030,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3227,6 +3258,7 @@ class DirectChatScreen extends StatefulWidget {
   final int disappearHours;
   final Future<void> Function(int hours) onSetDisappearHours;
   final VoidCallback? onInviteGroupMembers;
+  final Future<void> Function()? onChangeGroupAvatar;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
       onForwardToPeer;
   final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
@@ -3244,6 +3276,7 @@ class DirectChatScreen extends StatefulWidget {
     this.disappearHours = 0,
     required this.onSetDisappearHours,
     this.onInviteGroupMembers,
+    this.onChangeGroupAvatar,
     required this.onForwardToPeer,
     required this.onSend,
   });
@@ -3483,101 +3516,35 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         .reversed
         .toList();
 
+    final isDarkChat = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       resizeToAvoidBottomInset: true,
-      backgroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.black : const Color(0xFFF7F8FA),
+      backgroundColor: isDarkChat ? const Color(0xFF0B141A) : const Color(0xFFEFEAE2),
       appBar: AppBar(
         title: InkWell(
           onTap: () {
-            if (widget.peer.nodeId.startsWith('GRP_')) {
-              final memberIds = widget.peer.irohId.split(',').where((e) => e.isNotEmpty).toList();
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-                builder: (ctx) => SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircleAvatar(
-                          radius: 36,
-                          backgroundColor: const Color(0xFFDBEAFE),
-                          backgroundImage: _fastFileExists(widget.peer.avatarPath)
-                              ? FileImage(File(widget.peer.avatarPath))
-                              : null,
-                          child: !_fastFileExists(widget.peer.avatarPath)
-                              ? Text(widget.peer.name.isNotEmpty ? widget.peer.name[0] : 'G',
-                                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)))
-                              : null,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(widget.peer.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        Text(ar ? 'عدد الأعضاء: ${memberIds.length + 1}' : 'Members: ${memberIds.length + 1}',
-                            style: const TextStyle(color: Colors.grey)),
-                        const Divider(height: 24),
-                        ListTile(
-                          leading: const CircleAvatar(child: Icon(Icons.person_rounded)),
-                          title: Text(ar ? 'أنت' : 'You'),
-                          trailing: widget.onInviteGroupMembers != null
-                              ? Chip(label: Text(ar ? '👑 مشرف' : '👑 Admin', style: const TextStyle(fontSize: 12)))
-                              : null,
-                        ),
-                        for (final mid in memberIds)
-                          Builder(builder: (_) {
-                            final mPeer = widget.allPeers.where((p) => p.nodeId == mid).firstOrNull;
-                            return ListTile(
-                              leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
-                              title: Text(mPeer?.name ?? mid),
-                            );
-                          }),
-                        const SizedBox(height: 12),
-                        if (widget.onInviteGroupMembers != null)
-                          SizedBox(
-                            width: double.infinity,
-                            child: FilledButton.icon(
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                widget.onInviteGroupMembers!();
-                              },
-                              icon: const Icon(Icons.person_add_alt_1_rounded),
-                              label: Text(ar ? 'إضافة عضو جديد' : 'Add New Member'),
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => PeerMediaScreen(
-                                      peer: widget.peer, isArabic: ar, messages: widget.messages),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.perm_media_outlined),
-                            label: Text(ar ? 'وسائط المجموعة' : 'Group Media'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-              return;
-            }
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => PeerMediaScreen(
-                    peer: widget.peer, isArabic: ar, messages: widget.messages),
+                builder: (_) => ChatProfileScreen(
+                  peer: widget.peer,
+                  isArabic: ar,
+                  messages: widget.messages,
+                  allPeers: widget.allPeers,
+                  onVoiceCall: widget.onVoiceCall,
+                  onVideoCall: widget.onVideoCall,
+                  disappearHours: _currentDisappearHours,
+                  onSetDisappearHours: (hrs) async {
+                    await widget.onSetDisappearHours(hrs);
+                    if (mounted) setState(() => _currentDisappearHours = hrs);
+                  },
+                  onInviteGroupMembers: widget.onInviteGroupMembers,
+                  onChangeGroupAvatar: widget.onChangeGroupAvatar,
+                ),
               ),
-            );
+            ).then((_) {
+              if (mounted) setState(() {});
+            });
           },
           child: Row(
             children: [
@@ -3672,8 +3639,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _DirectChatWallpaperPainter(isDark: isDarkChat),
+            ),
+          ),
+          Column(
+            children: [
           Expanded(
             child: ListView.builder(
               controller: _scrollCtrl,
@@ -3771,8 +3745,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ),
                           )
                         else if (hasValidAudio)
-                          AudioBubblePlayer(
-                              filePath: m.filePath!, isMe: m.isMe, isArabic: ar)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: AudioBubblePlayer(
+                                filePath: m.filePath!, isMe: m.isMe, isArabic: ar),
+                          )
                         else if (m.isVideo && fileExists)
                           GestureDetector(
                             onTap: () => Navigator.push(
@@ -3853,8 +3830,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 left: 4,
                                 right: 4),
                             child: Builder(builder: (_) {
-                              final isGroupIncoming = widget.peer.nodeId.startsWith('GRP_') && !m.isMe && m.text.contains('\n');
-                              final senderHeader = isGroupIncoming ? m.text.split('\n').first : '';
+                              final isGroupChat = widget.peer.nodeId.startsWith('GRP_');
+                              final isGroupIncoming = isGroupChat && !m.isMe && m.text.contains('\n');
+                              final senderHeader = isGroupChat
+                                  ? (m.isMe ? (ar ? 'أنت' : 'You') : (isGroupIncoming ? m.text.split('\n').first : ''))
+                                  : '';
                               final bodyText = isGroupIncoming ? m.text.substring(senderHeader.length + 1) : m.text;
                               final urlMatch = RegExp(r'(https?:\/\/[^\s]+)').firstMatch(bodyText);
                               final hasUrl = urlMatch != null;
@@ -3868,16 +3848,20 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       child: Text(
                                         senderHeader,
                                         style: TextStyle(
-                                          fontSize: 12.5,
+                                          fontSize: 13,
                                           fontWeight: FontWeight.bold,
-                                          color: const [
-                                            Color(0xFF3B6E8C),
-                                            Color(0xFF6D597A),
-                                            Color(0xFF5C7A52),
-                                            Color(0xFF8C5A4F),
-                                            Color(0xFF4F6D7A),
-                                            Color(0xFF7A6352),
-                                          ][senderHeader.hashCode.abs() % 6],
+                                          color: m.isMe
+                                              ? const Color(0xFF008069)
+                                              : const [
+                                                  Color(0xFF008069),
+                                                  Color(0xFFB45309),
+                                                  Color(0xFF1D4ED8),
+                                                  Color(0xFFBE123C),
+                                                  Color(0xFF7E22CE),
+                                                  Color(0xFF0F766E),
+                                                  Color(0xFF0369A1),
+                                                  Color(0xFF4D7C0F),
+                                                ][senderHeader.hashCode.abs() % 8],
                                         ),
                                       ),
                                     ),
@@ -4154,6 +4138,319 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               ),
             ),
           ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DirectChatWallpaperPainter extends CustomPainter {
+  final bool isDark;
+  _DirectChatWallpaperPainter({required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = (isDark ? Colors.white : const Color(0xFF8B7E6A)).withOpacity(isDark ? 0.04 : 0.08)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    const step = 88.0;
+    for (double y = 24; y < size.height; y += step) {
+      for (double x = 20; x < size.width; x += step) {
+        final idx = ((x ~/ step) + (y ~/ step)) % 4;
+        if (idx == 0) {
+          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, 26, 18), const Radius.circular(6)), p);
+          canvas.drawLine(Offset(x + 6, y + 7), Offset(x + 20, y + 7), p);
+          canvas.drawLine(Offset(x + 6, y + 12), Offset(x + 15, y + 12), p);
+        } else if (idx == 1) {
+          canvas.drawCircle(Offset(x + 14, y + 14), 10, p);
+          canvas.drawArc(Rect.fromCircle(center: Offset(x + 14, y + 14), radius: 16), -0.8, 1.6, false, p);
+        } else if (idx == 2) {
+          canvas.drawPath(
+            Path()
+              ..moveTo(x + 6, y + 6)
+              ..quadraticBezierTo(x + 10, y + 22, x + 22, y + 20),
+            p,
+          );
+          canvas.drawCircle(Offset(x + 6, y + 6), 3.5, p);
+          canvas.drawCircle(Offset(x + 22, y + 20), 3.5, p);
+        } else {
+          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x + 4, y + 8, 20, 14), const Radius.circular(4)), p);
+          canvas.drawPath(Path()..moveTo(x + 10, y + 8)..lineTo(x + 10, y + 4)..lineTo(x + 18, y + 4)..lineTo(x + 18, y + 8), p);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DirectChatWallpaperPainter oldDelegate) => oldDelegate.isDark != isDark;
+}
+
+class ChatProfileScreen extends StatefulWidget {
+  final PeerContact peer;
+  final bool isArabic;
+  final List<ChatMessage> messages;
+  final List<PeerContact> allPeers;
+  final VoidCallback onVoiceCall;
+  final VoidCallback onVideoCall;
+  final int disappearHours;
+  final Future<void> Function(int hours) onSetDisappearHours;
+  final VoidCallback? onInviteGroupMembers;
+  final Future<void> Function()? onChangeGroupAvatar;
+
+  const ChatProfileScreen({
+    super.key,
+    required this.peer,
+    required this.isArabic,
+    required this.messages,
+    required this.allPeers,
+    required this.onVoiceCall,
+    required this.onVideoCall,
+    required this.disappearHours,
+    required this.onSetDisappearHours,
+    this.onInviteGroupMembers,
+    this.onChangeGroupAvatar,
+  });
+
+  @override
+  State<ChatProfileScreen> createState() => _ChatProfileScreenState();
+}
+
+class _ChatProfileScreenState extends State<ChatProfileScreen> {
+  late int _hours;
+
+  @override
+  void initState() {
+    super.initState();
+    _hours = widget.disappearHours;
+  }
+
+  void _showDisappearOptions() {
+    final ar = widget.isArabic;
+    final opts = <MapEntry<int, String>>[
+      MapEntry(0, ar ? 'إيقاف' : 'Off'),
+      MapEntry(1, ar ? 'ساعة واحدة' : '1 Hour'),
+      MapEntry(24, ar ? '24 ساعة' : '24 Hours'),
+      MapEntry(168, ar ? '7 أيام' : '7 Days'),
+    ];
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(ar ? 'الرسائل ذاتية الاختفاء' : 'Disappearing Messages',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            ),
+            for (final o in opts)
+              ListTile(
+                leading: Icon(
+                  _hours == o.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                  color: const Color(0xFF2563EB),
+                ),
+                title: Text(o.value, style: const TextStyle(fontWeight: FontWeight.w600)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await widget.onSetDisappearHours(o.key);
+                  if (mounted) setState(() => _hours = o.key);
+                },
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ar = widget.isArabic;
+    final isGroup = widget.peer.nodeId.startsWith('GRP_');
+    final memberIds = isGroup ? widget.peer.irohId.split(',').where((e) => e.isNotEmpty).toList() : <String>[];
+    final hasAv = widget.peer.avatarPath.isNotEmpty && File(widget.peer.avatarPath).existsSync();
+    final peerMsgs = widget.messages.where((m) => m.peerNodeId == widget.peer.nodeId).toList();
+    final visualCount = peerMsgs.where((m) => (m.isImage || m.isVideo) && m.filePath != null && File(m.filePath!).existsSync()).length;
+    final docsAudioCount = peerMsgs.where((m) => !m.isImage && !m.isVideo && m.fileName != null).length;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isGroup ? (ar ? 'معلومات المجموعة' : 'Group Info') : (ar ? 'معلومات جهة الاتصال' : 'Contact Info')),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+              child: Column(
+                children: [
+                  GestureDetector(
+                    onTap: widget.onChangeGroupAvatar != null
+                        ? () async {
+                            await widget.onChangeGroupAvatar!();
+                            if (mounted) setState(() {});
+                          }
+                        : null,
+                    child: Stack(
+                      alignment: Alignment.bottomRight,
+                      children: [
+                        CircleAvatar(
+                          radius: 46,
+                          backgroundColor: const Color(0xFFDBEAFE),
+                          backgroundImage: hasAv ? FileImage(File(widget.peer.avatarPath)) : null,
+                          child: hasAv
+                              ? null
+                              : Text(
+                                  widget.peer.name.isNotEmpty ? widget.peer.name[0].toUpperCase() : 'G',
+                                  style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)),
+                                ),
+                        ),
+                        if (widget.onChangeGroupAvatar != null)
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: const BoxDecoration(color: Color(0xFF2563EB), shape: BoxShape.circle),
+                            child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 16),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(widget.peer.name, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 4),
+                  Text(
+                    isGroup
+                        ? (ar ? 'مجموعة • ${memberIds.length + 1} أعضاء' : 'Group • ${memberIds.length + 1} members')
+                        : (widget.peer.status.isNotEmpty ? widget.peer.status : (ar ? 'متصل مباشر' : 'Direct Contact')),
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(context);
+                            widget.onVoiceCall();
+                          },
+                          icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
+                          label: Text(ar ? 'مكالمة صوتية' : 'Voice Call', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(context);
+                            widget.onVideoCall();
+                          },
+                          icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+                          label: Text(ar ? 'مكالمة فيديو' : 'Video Call', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB))),
+                  title: Text(isGroup ? (ar ? 'وسائط المجموعة' : 'Group Media') : (ar ? 'الوسائط (الصور والفيديو)' : 'Media (Photos & Videos)'),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(ar ? 'الصور ومقاطع الفيديو ($visualCount)' : 'Photos & videos ($visualCount)'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PeerMediaScreen(peer: widget.peer, isArabic: ar, messages: widget.messages, initialTab: 0),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.folder_open_rounded, color: Color(0xFF2563EB))),
+                  title: Text(ar ? 'وسائط الصوت والمستندات' : 'Audio & Documents',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(ar ? 'الصوتيات والملفات و PDF ($docsAudioCount)' : 'Audio, files & PDFs ($docsAudioCount)'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PeerMediaScreen(peer: widget.peer, isArabic: ar, messages: widget.messages, initialTab: 1),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.timer_outlined, color: Color(0xFF2563EB))),
+                  title: Text(ar ? 'رسائل ذاتية الاختفاء' : 'Disappearing Messages',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(_hours == 0
+                      ? (ar ? 'إيقاف' : 'Off')
+                      : (_hours == 1 ? (ar ? 'ساعة واحدة' : '1 Hour') : (_hours == 24 ? (ar ? '24 ساعة' : '24 Hours') : (ar ? '7 أيام' : '7 Days')))),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _showDisappearOptions,
+                ),
+              ],
+            ),
+          ),
+          if (isGroup) ...[
+            const SizedBox(height: 12),
+            Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    title: Text(ar ? 'أعضاء المجموعة (${memberIds.length + 1})' : 'Group Members (${memberIds.length + 1})',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    trailing: widget.onInviteGroupMembers != null
+                        ? TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(context);
+                              widget.onInviteGroupMembers!();
+                            },
+                            icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                            label: Text(ar ? 'إضافة عضو' : 'Add'),
+                          )
+                        : null,
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const CircleAvatar(child: Icon(Icons.person_rounded)),
+                    title: Text(ar ? 'أنت' : 'You'),
+                    trailing: widget.onInviteGroupMembers != null
+                        ? Chip(label: Text(ar ? '👑 مشرف' : '👑 Admin', style: const TextStyle(fontSize: 12)))
+                        : null,
+                  ),
+                  for (final mid in memberIds)
+                    Builder(builder: (_) {
+                      final mPeer = widget.allPeers.where((p) => p.nodeId == mid).firstOrNull;
+                      return ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
+                        title: Text(mPeer?.name ?? mid),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -4164,12 +4461,14 @@ class PeerMediaScreen extends StatelessWidget {
   final PeerContact peer;
   final bool isArabic;
   final List<ChatMessage> messages;
+  final int initialTab;
 
   const PeerMediaScreen({
     super.key,
     required this.peer,
     required this.isArabic,
     required this.messages,
+    this.initialTab = 0,
   });
 
   @override
@@ -4177,18 +4476,19 @@ class PeerMediaScreen extends StatelessWidget {
     final ar = isArabic;
     final peerMsgs = messages.where((m) => m.peerNodeId == peer.nodeId).toList();
     final photos = peerMsgs
-        .where((m) => m.isImage && m.filePath != null && File(m.filePath!).existsSync())
+        .where((m) => (m.isImage || m.isVideo) && m.filePath != null && File(m.filePath!).existsSync())
         .toList()
         .reversed
         .toList();
     final files = peerMsgs
-        .where((m) => !m.isImage && m.fileName != null)
+        .where((m) => !m.isImage && !m.isVideo && m.fileName != null)
         .toList()
         .reversed
         .toList();
     final hasAv = peer.avatarPath.isNotEmpty && File(peer.avatarPath).existsSync();
 
     return DefaultTabController(
+      initialIndex: initialTab,
       length: 2,
       child: Scaffold(
         appBar: AppBar(
@@ -4293,6 +4593,11 @@ class PeerMediaScreen extends StatelessWidget {
                                     style: const TextStyle(fontWeight: FontWeight.bold)),
                                 subtitle: Text(
                                     '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}'),
+                                onTap: () {
+                                  if (f.filePath != null && File(f.filePath!).existsSync()) {
+                                    const MethodChannel('p2p_direct/native').invokeMethod('openFile', {'path': f.filePath!});
+                                  }
+                                },
                               ),
                             );
                           },
