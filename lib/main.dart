@@ -1733,25 +1733,65 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.person_add_rounded, color: Color(0xFF2563EB)),
                 ),
-                title: Text(ar ? 'مسح باركود بالكاميرا' : 'Scan QR with Camera',
+                title: Text(ar ? 'جهة اتصال جديدة' : 'New Contact',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _openQrScanner();
+                  showModalBottomSheet(
+                    context: context,
+                    backgroundColor: Colors.white,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+                    ),
+                    builder: (c2) => SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ListTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: Color(0xFFDBEAFE),
+                                child: Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF2563EB)),
+                              ),
+                              title: Text(ar ? 'مسح باركود صديق' : 'Scan Friend QR',
+                                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                              onTap: () {
+                                Navigator.pop(c2);
+                                _openQrScanner();
+                              },
+                            ),
+                            ListTile(
+                              leading: const CircleAvatar(
+                                backgroundColor: Color(0xFFDBEAFE),
+                                child: Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB)),
+                              ),
+                              title: Text(ar ? 'إظهار باركودي' : 'Show My QR Code',
+                                  style: const TextStyle(fontWeight: FontWeight.bold)),
+                              onTap: () {
+                                Navigator.pop(c2);
+                                setState(() => _tabIndex = 2);
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
                 },
               ),
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.group_add_rounded, color: Color(0xFF2563EB)),
                 ),
-                title: Text(ar ? 'إظهار باركودي' : 'Show My QR Code',
+                title: Text(ar ? 'إنشاء مجموعة' : 'Create Group',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () {
                   Navigator.pop(ctx);
-                  setState(() => _tabIndex = 1);
+                  _showCreateGroupDialog();
                 },
               ),
               ListTile(
@@ -1759,7 +1799,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   backgroundColor: Color(0xFFDBEAFE),
                   child: Icon(Icons.paste_rounded, color: Color(0xFF2563EB)),
                 ),
-                title: Text(ar ? 'لصق رابط أو كود دعوة' : 'Paste Invite Link',
+                title: Text(ar ? 'لصق رابط الدعوة' : 'Paste Invite Link',
                     style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -1863,14 +1903,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             ],
           ),
           actions: [
-            IconButton(icon: const Icon(Icons.group_add_rounded), tooltip: ar ? 'إنشاء مجموعة' : 'Create Group', onPressed: _showCreateGroupDialog),
             IconButton(icon: const Icon(Icons.qr_code_scanner_rounded), tooltip: ar ? 'مسح باركود صديق' : 'Scan Friend QR', onPressed: _openQrScanner),
-            IconButton(icon: const Icon(Icons.paste_rounded), tooltip: ar ? 'لصق رابط' : 'Paste Link', onPressed: _showPasteCodeDialog),
           ],
         ),
         body: IndexedStack(index: _tabIndex, children: [_buildChatsTab(), _buildCallsTab(), _buildIdentityTab()]),
         floatingActionButton: _tabIndex == 0
-            ? FloatingActionButton.extended(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white, onPressed: _showNewChatSheet, icon: const Icon(Icons.edit_square), label: Text(ar ? 'دردشة جديدة' : 'New Chat'))
+            ? FloatingActionButton(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white, onPressed: _showNewChatSheet, child: const Icon(Icons.add_rounded, size: 28))
             : null,
         bottomNavigationBar: NavigationBar(
           indicatorColor: const Color(0xFFDBEAFE),
@@ -2941,7 +2979,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.5 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.5 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.6 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.6 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2961,8 +2999,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.5)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.5)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.6)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.6)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
