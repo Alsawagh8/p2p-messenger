@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 92")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.4"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 93")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.0.5"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -654,6 +654,39 @@ class MainActivity: FlutterActivity() {
                                 }
                                 startActivity(Intent.createChooser(i, f.name).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
                             }
+                            result.success(true)
+                        } catch (_: Exception) { result.success(false) }
+                    }
+                    "showNativeMessageNotification" -> {
+                        try {
+                            val nid = call.argument<Int>("id") ?: 9901
+                            val title = call.argument<String>("title") ?: "Direct"
+                            val body = call.argument<String>("body") ?: ""
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                            val chId = "direct_native_msg_v1"
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val ch = android.app.NotificationChannel(chId, "Direct Messages", android.app.NotificationManager.IMPORTANCE_HIGH).apply {
+                                    enableVibration(true)
+                                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                                }
+                                nm.createNotificationChannel(ch)
+                            }
+                            val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            }
+                            val pi = android.app.PendingIntent.getActivity(this, nid, launch, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                            val notif = androidx.core.app.NotificationCompat.Builder(this, chId)
+                                .setSmallIcon(android.R.drawable.sym_action_chat)
+                                .setContentTitle(title)
+                                .setContentText(body)
+                                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MAX)
+                                .setCategory(androidx.core.app.NotificationCompat.CATEGORY_MESSAGE)
+                                .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
+                                .setDefaults(androidx.core.app.NotificationCompat.DEFAULT_ALL)
+                                .setContentIntent(pi)
+                                .setAutoCancel(true)
+                                .build()
+                            nm.notify(nid, notif)
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }
                     }

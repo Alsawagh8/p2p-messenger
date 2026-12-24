@@ -731,6 +731,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _showIncomingNotification(
       String peerNodeId, String senderName, String body) async {
+    try {
+      await _nativeCh.invokeMethod('showNativeMessageNotification', {
+        'id': _peerNotifId(peerNodeId),
+        'title': senderName,
+        'body': body,
+      });
+    } catch (_) {}
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         'p2p_messages_channel',
@@ -2934,7 +2941,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.0.4 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.4 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.0.5 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.0.5 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -2954,8 +2961,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.0.4)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.0.4)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.0.5)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.0.5)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3114,9 +3121,9 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
     final maxMs = _dur.inMilliseconds > 0 ? _dur.inMilliseconds.toDouble() : 1.0;
     final valMs = _pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
     return SizedBox(
-      height: 36,
+      width: 245,
+      height: 32,
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
           GestureDetector(
             onTap: () async {
@@ -3127,8 +3134,8 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               }
             },
             child: Container(
-              width: 34,
-              height: 34,
+              width: 32,
+              height: 32,
               decoration: const BoxDecoration(
                 color: Color(0xFF2563EB),
                 shape: BoxShape.circle,
@@ -3136,18 +3143,17 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               child: Icon(
                 _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 color: Colors.white,
-                size: 22,
+                size: 20,
               ),
             ),
           ),
           const SizedBox(width: 6),
-          SizedBox(
-            width: 155,
+          Expanded(
             child: SliderTheme(
               data: SliderTheme.of(context).copyWith(
                 trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 10),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                overlayShape: SliderComponentShape.noOverlay,
               ),
               child: Slider(
                 value: valMs,
@@ -3160,7 +3166,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               ),
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
           Text(
             '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
             style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
@@ -3656,7 +3662,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     padding: (hasValidImage || m.isVideo)
                         ? const EdgeInsets.all(3)
                         : (hasValidAudio
-                            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6)
+                            ? const EdgeInsets.fromLTRB(10, 8, 10, 5)
                             : const EdgeInsets.all(10)),
                     constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
@@ -3823,10 +3829,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       padding: const EdgeInsets.only(bottom: 3),
                                       child: Text(
                                         senderHeader,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.bold,
-                                          color: Color(0xFF059669),
+                                          color: const [
+                                            Color(0xFF3B6E8C),
+                                            Color(0xFF6D597A),
+                                            Color(0xFF5C7A52),
+                                            Color(0xFF8C5A4F),
+                                            Color(0xFF4F6D7A),
+                                            Color(0xFF7A6352),
+                                          ][senderHeader.hashCode.abs() % 6],
                                         ),
                                       ),
                                     ),
@@ -3850,7 +3863,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               );
                             }),
                           ),
-                        const SizedBox(height: 3),
+                        SizedBox(height: hasValidAudio ? 1 : 3),
                         Padding(
                           padding: (hasValidImage || m.isVideo)
                               ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
