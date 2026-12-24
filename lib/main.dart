@@ -5046,28 +5046,6 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                     ),
                   )
                 : const I18n(),
-            dialogConfigs: DialogConfigs(
-              loadingDialog: (message, configs) => Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF18181B),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const CircularProgressIndicator(color: Color(0xFF10B981)),
-                      const SizedBox(height: 14),
-                      Text(
-                        ar ? 'جارٍ حفظ التعديلات...' : message,
-                        style: const TextStyle(color: Colors.white, fontSize: 15, decoration: TextDecoration.none),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
             imageGeneration: const ImageGenerationConfigs(
               outputFormat: OutputFormat.jpg,
               jpegQuality: 88,

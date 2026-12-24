@@ -20,6 +20,7 @@ class WebRtcCallBus {
   bool isScreenOpen = false;
   bool wasAnswered = false;
   bool lastCallIsVideo = false;
+  String? lastOfferId;
 
   void dispatch(String peerNodeId, String kind, Map<String, dynamic> payload) {
     listener?.call(peerNodeId, kind, payload);
