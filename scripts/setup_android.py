@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 102")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.1.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 103")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.0"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -247,9 +247,15 @@ object SilentSyncRunner {
     private fun showWakeNotification(appCtx: Context) {
         try {
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val chId = "direct_bg_msg_v1"
+            val chId = "direct_bg_msg_v2"
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.createNotificationChannel(NotificationChannel(chId, "Direct Messages", NotificationManager.IMPORTANCE_HIGH))
+                val ch = NotificationChannel(chId, "Direct Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 220, 120, 220)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    setBypassDnd(true)
+                }
+                nm.createNotificationChannel(ch)
             }
             val launchIntent = appCtx.packageManager.getLaunchIntentForPackage(appCtx.packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -259,7 +265,9 @@ object SilentSyncRunner {
                 .setSmallIcon(android.R.drawable.stat_notify_chat)
                 .setContentTitle("Direct")
                 .setContentText("لديك رسالة واردة جديدة • New incoming message")
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setDefaults(android.app.Notification.DEFAULT_ALL)
+                .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
                 .build()
@@ -352,6 +360,15 @@ object DirectWakeRadio {
     fun startListeners(ctx: Context) {
         if (started) return
         started = true
+        // 0. 45-second NAT Keep-Alive & Sync Loop so home Wi-Fi routers never drop UDP mapping after 15 mins
+        Thread {
+            while (true) {
+                try {
+                    Thread.sleep(45_000L)
+                    SilentSyncRunner.runAsync(ctx.applicationContext)
+                } catch (_: Throwable) {}
+            }
+        }.start()
         // 1. Wi-Fi UDP Broadcast/Multicast Listener (Port 45889)
         Thread {
             var mLock: android.net.wifi.WifiManager.MulticastLock? = null
@@ -475,6 +492,7 @@ class MainActivity: FlutterActivity() {
     private var linkChannel: MethodChannel? = null
     private var ringtone: Ringtone? = null
     private var toneGen: android.media.ToneGenerator? = null
+    private var proximityLock: PowerManager.WakeLock? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -483,6 +501,9 @@ class MainActivity: FlutterActivity() {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
                 cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: android.net.Network) {
+                        SilentSyncRunner.runAsync(applicationContext)
+                    }
+                    override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
                         SilentSyncRunner.runAsync(applicationContext)
                     }
                 })
@@ -756,6 +777,27 @@ class MainActivity: FlutterActivity() {
                             }
                             result.success(true)
                         } catch (_: Exception) { result.success(false) }
+                    }
+                    "setProximityWakeLock" -> {
+                        try {
+                            val enable = call.argument<Boolean>("enable") ?: false
+                            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                            val tag = "Direct:ProximityLock"
+                            val existing = proximityLock
+                            if (enable) {
+                                if (existing == null || !existing.isHeld) {
+                                    val wl = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, tag)
+                                    wl.acquire(60 * 60 * 1000L)
+                                    proximityLock = wl
+                                }
+                            } else {
+                                if (existing != null && existing.isHeld) {
+                                    existing.release()
+                                }
+                                proximityLock = null
+                            }
+                            result.success(true)
+                        } catch (_: Throwable) { result.success(false) }
                     }
                     "triggerSmartWakeBeacon" -> {
                         try {

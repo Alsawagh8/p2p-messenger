@@ -1259,13 +1259,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return;
       }
       if (kind == 'TYPING') {
+        if (fromId == _myNodeId) return;
         final targetChat = (decMap['groupId'] ?? '').toString().isNotEmpty
             ? (decMap['groupId'] ?? '').toString()
             : fromId;
         final typerName = _contacts[fromId]?.name ?? fromName;
         _typingUsers[targetChat] = typerName;
         _typingTimers[targetChat]?.cancel();
-        _typingTimers[targetChat] = Timer(const Duration(milliseconds: 3500), () {
+        _typingTimers[targetChat] = Timer(const Duration(milliseconds: 2800), () {
           _typingUsers.remove(targetChat);
           if (mounted) setState(() {});
         });
@@ -1656,9 +1657,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _sendMessageToPeer(PeerContact peer, String text,
       {String? fileName, String? filePath}) async {
-    if (_chatSoundsEnabled) {
-      unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'send'}));
-    }
     unawaited(_nativeCh.invokeMethod('triggerSmartWakeBeacon', {'targetId': peer.nodeId, 'myId': _myNodeId}));
     String? permanentPath = filePath;
     if (filePath != null && File(filePath).existsSync()) {
@@ -1686,7 +1684,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     });
     await _saveLocalData();
     unawaited(_sendAnonymousWakePing(peer.nodeId));
-    await _transmitMessage(peer, msg);
+    final sentOk = await _transmitMessage(peer, msg);
+    if (sentOk && _chatSoundsEnabled) {
+      unawaited(_nativeCh.invokeMethod('playChatTone', {'type': 'send'}));
+    }
   }
 
   String _buildCompactQrPayload() {
@@ -3100,7 +3101,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.1.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.1.1 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.2.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.2.0 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3120,8 +3121,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.1.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.1.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.2.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.2.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3661,23 +3662,42 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(widget.peer.name, style: const TextStyle(fontSize: 16), overflow: TextOverflow.ellipsis),
-              Text(
-                (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
-                    ? (widget.peer.nodeId.startsWith('GRP_')
-                        ? (ar ? '${widget.typingUserName} يكتب الآن...' : '${widget.typingUserName} is typing...')
-                        : (ar ? 'يكتب الآن...' : 'typing...'))
-                    : (widget.peer.isOnline
-                        ? (ar ? 'متصل الآن • اضغط للمعلومات' : 'Online • Tap for Info')
-                        : (ar ? 'غير متصل حالياً • اضغط للمعلومات' : 'Offline • Tap for Info')),
-                style: TextStyle(
+              Builder(builder: (_) {
+                final isGrpHdr = widget.peer.nodeId.startsWith('GRP_');
+                final isTypingNow = widget.typingUserName != null && widget.typingUserName!.isNotEmpty;
+                String subLine;
+                if (isTypingNow) {
+                  subLine = isGrpHdr
+                      ? (ar ? '${widget.typingUserName} يكتب الآن...' : '${widget.typingUserName} is typing...')
+                      : (ar ? 'يكتب الآن...' : 'typing...');
+                } else if (isGrpHdr) {
+                  final ids = widget.peer.irohId.split(',').where((e) => e.isNotEmpty).toList();
+                  final names = <String>[ar ? 'أنت' : 'You'];
+                  for (final id in ids) {
+                    final found = widget.allPeers.where((p) => p.nodeId == id).firstOrNull;
+                    if (found != null && found.name.isNotEmpty) names.add(found.name);
+                  }
+                  subLine = names.join(ar ? '، ' : ', ');
+                } else {
+                  subLine = widget.peer.isOnline
+                      ? (ar ? 'متصل الآن • اضغط للمعلومات' : 'Online • Tap for Info')
+                      : (ar ? 'غير متصل حالياً • اضغط للمعلومات' : 'Offline • Tap for Info');
+                }
+                return Text(
+                  subLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
                     fontSize: 11.5,
-                    fontWeight: (widget.typingUserName != null && widget.typingUserName!.isNotEmpty) ? FontWeight.bold : FontWeight.normal,
-                    color: (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
+                    fontWeight: isTypingNow ? FontWeight.bold : FontWeight.normal,
+                    color: isTypingNow
                         ? const Color(0xFF008069)
-                        : (widget.peer.isOnline
-                            ? const Color(0xFF2563EB)
-                            : const Color(0xFFD97706))),
-                    ),
+                        : (isGrpHdr
+                            ? const Color(0xFF64748B)
+                            : (widget.peer.isOnline ? const Color(0xFF2563EB) : const Color(0xFFD97706))),
+                  ),
+                );
+              }),
                   ],
                 ),
               ),
@@ -3804,6 +3824,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
+                        if (widget.peer.nodeId.startsWith('GRP_') && (hasValidImage || hasValidAudio || m.isVideo || m.fileName != null))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4, left: 4, right: 4),
+                            child: Text(
+                              m.isMe
+                                  ? (ar ? 'أنت' : 'You')
+                                  : (m.text.contains('\n') ? m.text.split('\n').first : (m.text.isNotEmpty ? m.text : widget.peer.name)),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                                color: m.isMe
+                                    ? (Theme.of(context).brightness == Brightness.dark ? Colors.white70 : const Color(0xFF047857))
+                                    : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF34D399) : const Color(0xFF008069)),
+                              ),
+                            ),
+                          ),
                         if (hasValidImage)
                           GestureDetector(
                             onTap: () => Navigator.push(

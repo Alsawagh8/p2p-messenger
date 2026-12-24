@@ -74,7 +74,11 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.isScreenOpen = true;
     WebRtcCallBus.instance.wasAnswered = false;
     WebRtcCallBus.instance.lastCallIsVideo = widget.isVideo;
+    unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
     unawaited(WakelockPlus.enable());
+    if (!widget.isVideo) {
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setProximityWakeLock', {'enable': true}));
+    }
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
     _startTones();
@@ -150,11 +154,11 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       if (_disposed || _connected) return;
       await _tonePlayer.setReleaseMode(ReleaseMode.stop);
       await _tonePlayer.play(DeviceFileSource(wavPath), volume: widget.isIncoming ? 1.0 : 0.65);
-      if (widget.isIncoming) HapticFeedback.heavyImpact();
+      unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': widget.isIncoming ? 280 : 45}));
       _ringTimer = Timer.periodic(Duration(milliseconds: widget.isIncoming ? 2200 : 3200), (_) async {
         if (_disposed || _connected) return;
         await _tonePlayer.play(DeviceFileSource(wavPath), volume: widget.isIncoming ? 1.0 : 0.65);
-        if (widget.isIncoming) HapticFeedback.heavyImpact();
+        unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': widget.isIncoming ? 280 : 45}));
       });
     } catch (_) {}
   }
@@ -293,7 +297,15 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _attachLocalMedia({required bool enableVideo}) async {
     _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+        'googEchoCancellation': true,
+        'googNoiseSuppression': true,
+        'googAutoGainControl': true,
+        'googHighpassFilter': true,
+      },
       'video': enableVideo
           ? {
               'facingMode': 'user',
@@ -405,6 +417,13 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   @override
   void dispose() {
     _disposed = true;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setProximityWakeLock', {'enable': false}));
+    unawaited(SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]));
     WebRtcCallBus.instance.isScreenOpen = false;
     WebRtcCallBus.instance.listener = null;
     _ringTimer?.cancel();
@@ -443,7 +462,18 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                 : (ar ? 'مكالمة صوتية واردة...' : 'Incoming voice call...'))
             : (ar ? 'جاري الاتصال...' : 'Calling...'));
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(ar ? 'المكالمة ما زالت جارية — اضغط زر الإنهاء الأحمر للإغلاق' : 'Call is active — tap the red end button to hang up'),
+          ),
+        );
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF0F172A),
       body: SafeArea(
         child: Stack(
@@ -610,6 +640,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
