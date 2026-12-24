@@ -3102,7 +3102,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.2.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.2.1 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.2.2 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.2.2 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3122,8 +3122,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.2.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.2.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.2.2)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.2.2)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3541,9 +3541,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   void _openCameraOptions() {
     final ar = widget.isArabic;
+    final isDarkCam = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: isDarkCam ? const Color(0xFF18181B) : Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -3964,18 +3965,24 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ),
                           ),
                         if (m.text.isNotEmpty)
-                          Padding(
-                            padding: EdgeInsets.only(
-                                top: (hasValidImage || hasValidAudio) ? 6 : 0,
-                                left: 4,
-                                right: 4),
-                            child: Builder(builder: (_) {
-                              final isGroupChat = widget.peer.nodeId.startsWith('GRP_');
-                              final isGroupIncoming = isGroupChat && !m.isMe && m.text.contains('\n');
-                              final senderHeader = isGroupChat
-                                  ? (m.isMe ? (ar ? 'أنت' : 'You') : (isGroupIncoming ? m.text.split('\n').first : ''))
-                                  : '';
-                              final bodyText = isGroupIncoming ? m.text.substring(senderHeader.length + 1) : m.text;
+                          Builder(builder: (_) {
+                            final hasMediaTop = hasValidImage || hasValidAudio || m.isVideo || m.fileName != null;
+                            final isGroupChat = widget.peer.nodeId.startsWith('GRP_');
+                            final isGroupIncoming = isGroupChat && !m.isMe && m.text.contains('\n');
+                            final rawHeader = isGroupChat
+                                ? (m.isMe ? (ar ? 'أنت' : 'You') : (isGroupIncoming ? m.text.split('\n').first : ''))
+                                : '';
+                            final bodyText = isGroupIncoming ? m.text.substring(rawHeader.length + 1) : m.text;
+                            final senderHeader = hasMediaTop ? '' : rawHeader;
+                            if (hasMediaTop && bodyText.trim().isEmpty) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: EdgeInsets.only(
+                                  top: (hasValidImage || hasValidAudio) ? 6 : 0,
+                                  left: 4,
+                                  right: 4),
+                              child: Builder(builder: (_) {
                               final urlMatch = RegExp(r'(https?:\/\/[^\s]+)').firstMatch(bodyText);
                               final hasUrl = urlMatch != null;
                               return Column(
@@ -4036,7 +4043,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 ],
                               );
                             }),
-                          ),
+                            );
+                          }),
                         SizedBox(height: hasValidAudio ? 1 : 3),
                         Padding(
                           padding: (hasValidImage || m.isVideo)

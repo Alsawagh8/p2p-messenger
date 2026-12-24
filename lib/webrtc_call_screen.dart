@@ -371,6 +371,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   void _markConnected() {
     if (_connected || _disposed) return;
     WebRtcCallBus.instance.wasAnswered = true;
+    unawaited(const MethodChannel('p2p_direct/deeplink').invokeMethod('vibratePulse', {'ms': 140}));
     unawaited(_stopTones());
     Helper.setSpeakerphoneOn(_speakerOn);
     Future.delayed(const Duration(milliseconds: 600), () {

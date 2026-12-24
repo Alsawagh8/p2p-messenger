@@ -20,8 +20,8 @@ if "compileSdkVersion(36)" not in rgs:
 
 gp = "android/app/build.gradle.kts"
 gs = open(gp, "r", encoding="utf-8").read()
-gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 104")
-gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.1"')
+gs = gs.replace("versionCode = flutter.versionCode", "versionCode = 105")
+gs = gs.replace("versionName = flutter.versionName", 'versionName = "4.2.2"')
 if "isCoreLibraryDesugaringEnabled" not in gs:
     gs = gs.replace(
         "compileOptions {",
@@ -66,6 +66,8 @@ perms = "\n    ".join([
     '<uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>',
     '<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30"/>',
     '<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>',
+    '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>',
     '<uses-permission android:name="android.permission.VIBRATE"/>',
     '<uses-permission android:name="android.permission.WRITE_SETTINGS" tools:node="remove"/>',
     '<uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>',
@@ -99,6 +101,10 @@ services_xml = """            <intent-filter>
                 <data android:scheme="p2pdirect" android:host="connect" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".DirectKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
         <receiver android:name=".WakeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.USER_PRESENT" />
@@ -364,7 +370,7 @@ object DirectWakeRadio {
         Thread {
             while (true) {
                 try {
-                    Thread.sleep(45_000L)
+                    Thread.sleep(90_000L)
                     SilentSyncRunner.runAsync(ctx.applicationContext)
                 } catch (_: Throwable) {}
             }
@@ -614,6 +620,12 @@ class MainActivity: FlutterActivity() {
                         if (ringtone == null) {
                             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                             ringtone = RingtoneManager.getRingtone(applicationContext, uri)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                                ringtone?.audioAttributes = android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                            }
                         }
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                             ringtone?.isLooping = true
