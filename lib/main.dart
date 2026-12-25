@@ -742,7 +742,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _initNotifications() async {
     const initSettings = InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'));
-    await _notifications.initialize(initSettings);
+    await _notifications.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (resp) {
+        if (resp.actionId == 'decline_call') {
+          _notifications.cancel(8810);
+          WebRtcCallBus.instance.pushSignal({'kind': 'CALL_END'});
+        } else if (resp.actionId == 'answer_call') {
+          _notifications.cancel(8810);
+          WebRtcCallBus.instance.pushSignal({'kind': 'CALL_ACCEPT_FROM_NOTIF'});
+        }
+      },
+    );
     await _notifications
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
@@ -790,7 +801,19 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
         ongoing: true,
-        autoCancel: true,
+        autoCancel: false,
+        actions: <AndroidNotificationAction>[
+          AndroidNotificationAction(
+            'answer_call',
+            'رد • Answer',
+            showsUserInterface: true,
+          ),
+          AndroidNotificationAction(
+            'decline_call',
+            'رفض • Decline',
+            cancelNotification: true,
+          ),
+        ],
       ),
     );
     final body = widget.isArabic
@@ -1027,9 +1050,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final fsiConfirmed = p.getBool('fsi_confirmed_v3') ?? false;
-      final fsiDeclined = p.getBool('fsi_declined_v3') ?? false;
-      if (!fsiConfirmed && !fsiDeclined && mounted && !_fsiDialogShowing) {
+      final fsiDone = p.getBool('fsi_choice_permanent_v1') ?? false;
+      if (!fsiDone && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1054,9 +1076,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         );
         _fsiDialogShowing = false;
         if (allow == false) {
-          await p.setBool('fsi_declined_v3', true);
+          await p.setBool('fsi_choice_permanent_v1', true);
         } else if (allow == true && Platform.isAndroid) {
-          await p.setBool('fsi_confirmed_v3', true);
+          await p.setBool('fsi_choice_permanent_v1', true);
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
             data: 'package:io.github.alsawagh8.p2p_messenger',
@@ -1146,7 +1168,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       int bgTick = 0;
       Timer.periodic(const Duration(seconds: 1), (_) async {
         if (!_appIsInForeground) {
-          bgTick = (bgTick + 1) % 6;
+          bgTick = (bgTick + 1) % 2;
           if (bgTick != 0) return;
         }
         if (!await inboxDir.exists()) return;
@@ -3147,7 +3169,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.4.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.1 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.4.2 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.2 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3167,8 +3189,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.4.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.4.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.4.2)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.4.2)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
