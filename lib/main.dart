@@ -1083,7 +1083,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final fsiSaved = p.getBool('fsi_prompt_v5') ?? false;
+      final fsiSaved = p.getBool('fsi_perm_v6_done') ?? false;
       if (!fsiSaved && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
@@ -1108,7 +1108,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setBool('fsi_prompt_v5', true);
+        await p.setBool('fsi_perm_v6_done', true);
         if (allow == true && Platform.isAndroid) {
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
@@ -2254,20 +2254,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
       final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      final sentMs = (data['sentMs'] as num?)?.toInt() ?? 0;
-      final ageMs = sentMs > 0 ? (DateTime.now().millisecondsSinceEpoch - sentMs) : 0;
-      if (ageMs > 60000) {
-        _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, isMissed: true, timestampMs: sentMs > 0 ? sentMs : DateTime.now().millisecondsSinceEpoch));
-        if (mounted && _tabIndex != 1) setState(() => _missedCallsCount++);
-        unawaited(_saveLocalData());
-        unawaited(_notifications.show(
-          8800 + (peer.nodeId.hashCode.abs() % 500),
-          peer.name,
-          isVidLog ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call') : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
-          NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
-        ));
-        return;
-      }
       _currentCallIsIncoming = true;
       _incomingCallerPeer = peer;
       _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: DateTime.now().millisecondsSinceEpoch));
@@ -2372,19 +2358,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _sendControlSignal(
       PeerContact peer, String signalKind, Map<String, dynamic> payload) async {
-    if (signalKind == 'CALL_OFFER' && peer.irohId.isNotEmpty) {
-      final knockEnv = jsonEncode({
-        'kind': 'WAKE_KNOCK',
-        'msgId': 'wk_${DateTime.now().microsecondsSinceEpoch}',
-        'fromNodeId': _myNodeId,
-        'fromName': _myName,
-        'fromPublicKey': _myPublicKey,
-        'fromIrohId': _myIrohId,
-        'packet': '{}',
-      });
-      unawaited(compute(_bgSendIrohEnvelope, [peer.irohId, knockEnv]));
-      await Future.delayed(const Duration(milliseconds: 550));
-    }
     final cipherJson =
         _crypto.encryptText(_mySecretKey, peer.publicKeyB64, jsonEncode(payload));
     final env = jsonEncode({
@@ -3226,7 +3199,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.4.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.9 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.5.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.0 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3246,8 +3219,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.4.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.4.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.5.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.5.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
