@@ -1100,7 +1100,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (allow == false) {
           await p.setBool('fsi_user_declined_v4', true);
         } else if (allow == true && Platform.isAndroid) {
-          await FlutterCallkitIncoming.requestFullScreenIntent();
+          const intent = AndroidIntent(
+            action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
+            data: 'package:io.github.alsawagh8.p2p_messenger',
+          );
+          await intent.launch();
         }
       }
 
