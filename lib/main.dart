@@ -589,46 +589,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appIsInForeground = (state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.resumed) {
-      if (_pendingFullScreenCheck && mounted && !_fsiDialogShowing) {
-        _pendingFullScreenCheck = false;
-        Future.delayed(const Duration(milliseconds: 350), () async {
-          if (!mounted || _fsiDialogShowing) return;
-          _fsiDialogShowing = true;
-          final ar = widget.isArabic;
-          final done = await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (ctx) => AlertDialog(
-              title: Text(ar ? 'تأكيد تفعيل الإذن' : 'Confirm Permission'),
-              content: Text(ar
-                  ? 'هل قمت بتشغيل مفتاح السماح بإشعارات الشاشة الكاملة بجانب Direct؟'
-                  : 'Did you turn on the full-screen notifications switch next to Direct?'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: Text(ar ? 'فتح الإعدادات مجدداً' : 'Open Settings Again'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: Text(ar ? 'نعم، تم التفعيل' : 'Yes, Enabled'),
-                ),
-              ],
-            ),
-          );
-          _fsiDialogShowing = false;
-          if (done == true) {
-            final p = await SharedPreferences.getInstance();
-            await p.setBool('fsi_confirmed_v3', true);
-          } else if (done == false && Platform.isAndroid) {
-            _pendingFullScreenCheck = true;
-            const intent = AndroidIntent(
-              action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
-              data: 'package:io.github.alsawagh8.p2p_messenger',
-            );
-            await intent.launch();
-          }
-        });
-      }
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -814,14 +774,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _showIncomingCallNotification(String callerName, bool isVideo) async {
-    const details = NotificationDetails(
+    final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'p2p_calls_channel_v1',
+        'p2p_calls_ringtone_v2',
         'Direct Incoming Calls',
         importance: Importance.max,
         priority: Priority.max,
-        playSound: false,
+        playSound: true,
+        sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         enableVibration: true,
+        vibrationPattern: Int64List.fromList([0, 1000, 800, 1000, 800]),
+        additionalFlags: Int32List.fromList([4]),
         fullScreenIntent: true,
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
@@ -1091,7 +1055,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (allow == false) {
           await p.setBool('fsi_declined_v3', true);
         } else if (allow == true && Platform.isAndroid) {
-          _pendingFullScreenCheck = true;
+          await p.setBool('fsi_confirmed_v3', true);
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
             data: 'package:io.github.alsawagh8.p2p_messenger',
@@ -2264,29 +2228,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (!_appIsInForeground) {
         unawaited(_showIncomingCallNotification(peer.name, isVideo));
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        try {
-          if (!_appIsInForeground) {
-            await _notifications.show(
-              8810,
-              peer.name,
-              ar ? 'مكالمة واردة • Incoming Call' : 'Incoming Call',
-              const NotificationDetails(
-                android: AndroidNotificationDetails(
-                  'direct_calls_default',
-                  'Incoming Calls',
-                  importance: Importance.max,
-                  priority: Priority.max,
-                  category: AndroidNotificationCategory.call,
-                  fullScreenIntent: true,
-                  playSound: true,
-                  enableVibration: true,
-                ),
-              ),
-            );
-          }
-        } catch (_) {}
-      });
     } else {
       if (kind == 'CALL_END') {
         unawaited(_notifications.cancel(8810));
@@ -3192,7 +3133,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.3.7 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.7 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.3.8 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.8 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3212,8 +3153,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.3.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.3.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.3.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.3.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
