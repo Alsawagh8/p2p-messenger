@@ -2225,9 +2225,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         ),
       ).then((_) => _notifications.cancel(8810));
-      if (!_appIsInForeground) {
-        unawaited(_showIncomingCallNotification(peer.name, isVideo));
-      }
+      unawaited(_showIncomingCallNotification(peer.name, isVideo));
     } else {
       if (kind == 'CALL_END') {
         unawaited(_notifications.cancel(8810));
@@ -3133,7 +3131,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.3.8 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.8 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.3.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.3.9 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3153,8 +3151,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.3.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.3.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.3.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.3.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
