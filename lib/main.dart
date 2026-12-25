@@ -1,5 +1,3 @@
-import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
-import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:open_filex/open_filex.dart';
@@ -741,10 +739,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } catch (_) {}
   }
 
-  String? _activeSystemCallUuid;
-  PeerContact? _activeSystemCallPeer;
-  bool _activeSystemCallIsVideo = false;
-  String _activeSystemCallSdp = '';
+  int _missedCallsCount = 0;
 
   Future<void> _initNotifications() async {
     const initSettings = InitializationSettings(
@@ -754,48 +749,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
         ?.requestNotificationsPermission();
-
-    FlutterCallkitIncoming.onEvent.listen((CallEvent? event) {
-      if (event == null) return;
-      if (event.event == Event.actionCallAccept) {
-        final peer = _activeSystemCallPeer;
-        final isVideo = _activeSystemCallIsVideo;
-        final sdp = _activeSystemCallSdp;
-        if (peer != null && mounted && !WebRtcCallBus.instance.isScreenOpen) {
-          WebRtcCallBus.pendingAction = 'answer';
-          Navigator.of(context, rootNavigator: true).push(
-            MaterialPageRoute(
-              builder: (_) => WebRtcCallScreen(
-                peerNodeId: peer.nodeId,
-                peerName: peer.name,
-                peerAvatarPath: peer.avatarPath,
-                isIncoming: true,
-                isVideo: isVideo,
-                remoteOfferSdp: sdp,
-                isArabic: widget.isArabic,
-                onSendSignal: (k, p) {
-                  if (k == 'CALL_END') {
-                    unawaited(FlutterCallkitIncoming.endAllCalls());
-                  }
-                  return _sendControlSignal(peer, k, p);
-                },
-              ),
-            ),
-          ).then((_) => FlutterCallkitIncoming.endAllCalls());
-        } else {
-          WebRtcCallBus.pendingAction = 'answer';
-          WebRtcCallBus.instance.onAnswerFromBanner?.call();
-        }
-      } else if (event.event == Event.actionCallDecline || event.event == Event.actionCallTimeout) {
-        final peer = _activeSystemCallPeer;
-        if (peer != null) {
-          unawaited(_sendControlSignal(peer, 'CALL_END', {'reason': 'declined'}));
-        }
-        WebRtcCallBus.pendingAction = 'decline';
-        WebRtcCallBus.instance.onDeclineFromBanner?.call();
-        unawaited(FlutterCallkitIncoming.endAllCalls());
-      }
-    });
   }
 
   int _peerNotifId(String peerNodeId) => peerNodeId.hashCode & 0x7fffffff;
@@ -815,32 +768,28 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     await _notifications.show(_peerNotifId(peerNodeId), senderName, body, details);
   }
 
-  Future<void> _showSystemIncomingCall(PeerContact peer, bool isVideo, String sdp) async {
-    try { await FlutterCallkitIncoming.endAllCalls(); } catch (_) {}
-    final uuid = '${DateTime.now().millisecondsSinceEpoch}';
-    _activeSystemCallUuid = uuid;
-    _activeSystemCallPeer = peer;
-    _activeSystemCallIsVideo = isVideo;
-    _activeSystemCallSdp = sdp;
-    final ar = widget.isArabic;
-    final params = CallKitParams(
-      id: uuid,
-      nameCaller: peer.name,
-      appName: 'Direct',
-      handle: peer.name,
-      type: isVideo ? 1 : 0,
-      duration: 30000,
-      textAccept: ar ? 'رد' : 'Answer',
-      textDecline: ar ? 'رفض' : 'Decline',
-      android: const AndroidParams(
-        isCustomNotification: false,
-        isShowLogo: false,
-        backgroundColor: '#047857',
-        actionColor: '#16A34A',
-        isShowFullLockedScreen: true,
+  Future<void> _showIncomingCallNotification(String callerName, bool isVideo) async {
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        'p2p_calls_ringtone_v2',
+        'Direct Incoming Calls',
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        sound: UriAndroidNotificationSound('content://settings/system/ringtone'),
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        enableVibration: true,
+        fullScreenIntent: true,
+        category: AndroidNotificationCategory.call,
+        visibility: NotificationVisibility.public,
+        ongoing: true,
+        autoCancel: false,
       ),
     );
-    await FlutterCallkitIncoming.showCallkitIncoming(params);
+    final body = widget.isArabic
+        ? (isVideo ? '📹 مكالمة فيديو واردة...' : '📞 مكالمة صوتية واردة...')
+        : (isVideo ? '📹 Incoming video call...' : '📞 Incoming voice call...');
+    await _notifications.show(8810, callerName, body, details);
   }
 
   Future<void> _initNode() async {
@@ -1071,9 +1020,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final canFsi = await FlutterCallkitIncoming.canUseFullScreenIntent() ?? true;
-      final fsiDeclined = p.getBool('fsi_user_declined_v4') ?? false;
-      if (!canFsi && !fsiDeclined && mounted && !_fsiDialogShowing) {
+      final fsiSaved = p.getBool('fsi_final_saved_v1') ?? false;
+      if (!fsiSaved && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1097,9 +1045,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        if (allow == false) {
-          await p.setBool('fsi_user_declined_v4', true);
-        } else if (allow == true && Platform.isAndroid) {
+        await p.setBool('fsi_final_saved_v1', true);
+        if (allow == true && Platform.isAndroid) {
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
             data: 'package:io.github.alsawagh8.p2p_messenger',
@@ -2045,10 +1992,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         bottomNavigationBar: NavigationBar(
           indicatorColor: const Color(0xFFDBEAFE),
           selectedIndex: _tabIndex,
-          onDestinationSelected: (i) => setState(() => _tabIndex = i),
+          onDestinationSelected: (i) => setState(() {
+            _tabIndex = i;
+            if (i == 1) _missedCallsCount = 0;
+          }),
           destinations: [
             NavigationDestination(icon: const Icon(Icons.chat_bubble_outline_rounded), selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)), label: ar ? 'الدردشة' : 'Chat'),
-            NavigationDestination(icon: const Icon(Icons.call_outlined), selectedIcon: const Icon(Icons.call_rounded, color: Color(0xFF1E40AF)), label: ar ? 'المكالمات' : 'Calls'),
+            NavigationDestination(
+              icon: Badge(isLabelVisible: _missedCallsCount > 0, label: Text('$_missedCallsCount'), child: const Icon(Icons.call_outlined)),
+              selectedIcon: Badge(isLabelVisible: _missedCallsCount > 0, label: Text('$_missedCallsCount'), child: const Icon(Icons.call_rounded, color: Color(0xFF1E40AF))),
+              label: ar ? 'المكالمات' : 'Calls',
+            ),
             NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings_rounded, color: Color(0xFF1E40AF)), label: ar ? 'الإعدادات' : 'Settings'),
           ],
         ),
@@ -2233,6 +2187,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final ageMs = sentMs > 0 ? (DateTime.now().millisecondsSinceEpoch - sentMs) : 0;
       if (ageMs > 32000) {
         _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, isMissed: true, timestampMs: sentMs > 0 ? sentMs : DateTime.now().millisecondsSinceEpoch));
+        if (mounted && _tabIndex != 1) setState(() => _missedCallsCount++);
         unawaited(_saveLocalData());
         unawaited(_notifications.show(
           8800 + (peer.nodeId.hashCode.abs() % 500),
@@ -2250,54 +2205,66 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute(
-            builder: (_) => WebRtcCallScreen(
-              peerNodeId: peer.nodeId,
-              peerName: peer.name,
-              peerAvatarPath: peer.avatarPath,
-              isIncoming: true,
-              isVideo: isVideo,
-              remoteOfferSdp: sdp,
-              isArabic: ar,
-              onSendSignal: (k, p) {
-                if (k == 'CALL_ANSWER' || k == 'CALL_END') {
-                  unawaited(FlutterCallkitIncoming.endAllCalls());
-                }
-                return _sendControlSignal(peer, k, p);
-              },
-            ),
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(
+          builder: (_) => WebRtcCallScreen(
+            peerNodeId: peer.nodeId,
+            peerName: peer.name,
+            peerAvatarPath: peer.avatarPath,
+            isIncoming: true,
+            isVideo: isVideo,
+            remoteOfferSdp: sdp,
+            isArabic: ar,
+            onSendSignal: (k, p) {
+              if (k == 'CALL_ANSWER' || k == 'CALL_END') {
+                unawaited(_notifications.cancel(8810));
+              }
+              return _sendControlSignal(peer, k, p);
+            },
           ),
-        ).then((_) => FlutterCallkitIncoming.endAllCalls());
-      } else {
-        unawaited(_showSystemIncomingCall(peer, isVideo, sdp));
-      }
+        ),
+      ).then((_) {
+        WebRtcCallBus.instance.lastOfferId = null;
+        unawaited(_notifications.cancel(8810));
+      });
+      unawaited(_showIncomingCallNotification(peer.name, isVideo));
     } else {
       if (kind == 'CALL_END') {
         WebRtcCallBus.instance.lastOfferId = null;
-        unawaited(FlutterCallkitIncoming.endAllCalls());
         unawaited(_notifications.cancel(8810));
-      }
-      if (kind == 'CALL_END' && WebRtcCallBus.instance.isScreenOpen && !WebRtcCallBus.instance.wasAnswered) {
-        final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming);
-        final wasVid = idx != -1 ? _callLogs[idx].isVideo : WebRtcCallBus.instance.lastCallIsVideo;
-        if (idx != -1) {
-          _callLogs[idx].isMissed = true;
-          unawaited(_saveLocalData());
-          if (mounted) setState(() {});
+        if (!WebRtcCallBus.instance.wasAnswered) {
+          final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming && !c.isMissed);
+          final wasVid = idx != -1 ? _callLogs[idx].isVideo : WebRtcCallBus.instance.lastCallIsVideo;
+          if (idx != -1) {
+            _callLogs[idx].isMissed = true;
+            unawaited(_saveLocalData());
+          }
+          if (mounted) {
+            setState(() {
+              if (_tabIndex != 1) _missedCallsCount++;
+            });
+          }
+          unawaited(_notifications.show(
+            8800 + (peer.nodeId.hashCode.abs() % 500),
+            peer.name,
+            wasVid
+                ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call')
+                : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'p2p_missed_calls',
+                ar ? 'المكالمات الفائتة' : 'Missed Calls',
+                importance: Importance.high,
+                priority: Priority.high,
+                playSound: true,
+                enableVibration: true,
+                autoCancel: true,
+              ),
+            ),
+          ));
         }
-        unawaited(_notifications.show(
-          8800 + (peer.nodeId.hashCode.abs() % 500),
-          peer.name,
-          wasVid
-              ? (ar ? '📹 مكالمة فيديو فائتة' : '📹 Missed video call')
-              : (ar ? '📞 مكالمة صوتية فائتة' : '📞 Missed voice call'),
-          NotificationDetails(android: AndroidNotificationDetails('p2p_missed_calls', ar ? 'المكالمات الفائتة' : 'Missed Calls', importance: Importance.high, priority: Priority.high, autoCancel: true)),
-        ));
       }
-      if (kind == 'CALL_END' || kind == 'CALL_ANSWER') {
-        unawaited(_notifications.cancel(8800 + (peer.nodeId.hashCode.abs() % 500)));
+      if (kind == 'CALL_ANSWER') {
         unawaited(_notifications.cancel(8810));
       }
       WebRtcCallBus.instance.dispatch(fromId, kind, data);
@@ -3180,7 +3147,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.4.4 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.4 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.4.5 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.5 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3200,8 +3167,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.4.4)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.4.4)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.4.5)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.4.5)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
