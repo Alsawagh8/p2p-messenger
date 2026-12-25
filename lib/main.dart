@@ -588,6 +588,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appIsInForeground = (state == AppLifecycleState.resumed);
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      unawaited(_startIrohInternetEngine());
+    }
     if (state == AppLifecycleState.resumed) {
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
@@ -751,7 +754,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       initSettings,
       onDidReceiveNotificationResponse: (resp) {
         if (resp.actionId == 'decline_call') {
-          _notifications.cancel(8810);
+          _stopIncomingCallRingLoop();
           final caller = _incomingCallerPeer;
           if (caller != null) {
             unawaited(_sendControlSignal(caller, 'CALL_END', {'reason': 'declined'}));
@@ -759,7 +762,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           WebRtcCallBus.pendingAction = 'decline';
           WebRtcCallBus.instance.onDeclineFromBanner?.call();
         } else if (resp.actionId == 'answer_call') {
-          _notifications.cancel(8810);
+          _stopIncomingCallRingLoop();
           WebRtcCallBus.pendingAction = 'answer';
           WebRtcCallBus.instance.onAnswerFromBanner?.call();
         }
@@ -795,7 +798,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     await _notifications.show(_peerNotifId(peerNodeId), senderName, body, details);
   }
 
+  Timer? _incomingRingLoopTimer;
+
+  void _stopIncomingCallRingLoop() {
+    _incomingRingLoopTimer?.cancel();
+    _incomingRingLoopTimer = null;
+    _stopIncomingCallRingLoop();
+  }
+
   Future<void> _showIncomingCallNotification(String callerName, bool isVideo) async {
+    _stopIncomingCallRingLoop();
     final ar = widget.isArabic;
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
@@ -807,6 +819,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
         audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         enableVibration: true,
+        onlyAlertOnce: false,
         fullScreenIntent: true,
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
@@ -832,6 +845,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ? (isVideo ? '📹 مكالمة فيديو واردة...' : '📞 مكالمة صوتية واردة...')
         : (isVideo ? '📹 Incoming video call...' : '📞 Incoming voice call...');
     await _notifications.show(8810, callerName, body, details);
+    int rings = 0;
+    _incomingRingLoopTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+      rings++;
+      if (!mounted || !_currentCallIsIncoming || WebRtcCallBus.instance.wasAnswered || rings >= 12) {
+        _stopIncomingCallRingLoop();
+        return;
+      }
+      await _notifications.show(8810, callerName, body, details);
+    });
   }
 
   Future<void> _initNode() async {
@@ -1755,7 +1777,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<bool> _processInviteString(String raw) async {
     final trimmed = raw.trim();
     if (trimmed == 'p2pdirect://call/answer') {
-      unawaited(_notifications.cancel(8810));
+      _stopIncomingCallRingLoop();
       if (WebRtcCallBus.instance.onAnswerFromBanner != null) {
         WebRtcCallBus.instance.onAnswerFromBanner!();
       } else {
@@ -1764,7 +1786,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       return true;
     }
     if (trimmed == 'p2pdirect://call/decline') {
-      unawaited(_notifications.cancel(8810));
+      _stopIncomingCallRingLoop();
       if (WebRtcCallBus.instance.onDeclineFromBanner != null) {
         WebRtcCallBus.instance.onDeclineFromBanner!();
       } else {
@@ -2252,7 +2274,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(_saveLocalData());
       if (WebRtcCallBus.instance.isScreenOpen) return;
       final sdp = (data['sdp'] ?? '').toString();
-      unawaited(_notifications.cancel(8810));
+      _stopIncomingCallRingLoop();
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
       Navigator.of(context, rootNavigator: true).push(
@@ -2267,7 +2289,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             isArabic: ar,
             onSendSignal: (k, p) {
               if (k == 'CALL_ANSWER' || k == 'CALL_END') {
-                unawaited(_notifications.cancel(8810));
+                _stopIncomingCallRingLoop();
               }
               return _sendControlSignal(peer, k, p);
             },
@@ -2276,13 +2298,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       ).then((_) {
         WebRtcCallBus.instance.isScreenOpen = false;
         WebRtcCallBus.instance.lastOfferId = null;
-        unawaited(_notifications.cancel(8810));
+        _stopIncomingCallRingLoop();
+        unawaited(_startIrohInternetEngine());
       });
       unawaited(_showIncomingCallNotification(peer.name, isVideo));
     } else {
       if (kind == 'CALL_END') {
         WebRtcCallBus.instance.lastOfferId = null;
-        unawaited(_notifications.cancel(8810));
+        _stopIncomingCallRingLoop();
+        unawaited(_startIrohInternetEngine());
         if (_currentCallIsIncoming && !WebRtcCallBus.instance.wasAnswered) {
           final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming && !c.isMissed);
           final wasVid = idx != -1 ? _callLogs[idx].isVideo : WebRtcCallBus.instance.lastCallIsVideo;
@@ -2319,7 +2343,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _currentCallIsIncoming = false;
       }
       if (kind == 'CALL_ANSWER') {
-        unawaited(_notifications.cancel(8810));
+        _stopIncomingCallRingLoop();
       }
       WebRtcCallBus.instance.dispatch(fromId, kind, data);
     }
@@ -3202,7 +3226,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.4.8 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.8 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.4.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.9 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3222,8 +3246,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.4.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.4.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.4.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.4.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
