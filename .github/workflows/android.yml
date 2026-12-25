@@ -66,13 +66,15 @@ jobs:
           find ~/.pub-cache -name "build.gradle" -exec sed -i 's/compileSdkVersion 31/compileSdkVersion 36/g; s/compileSdk = 31/compileSdk = 36/g' {} + 2>/dev/null || true
           sed -i 's/ndkVersion = flutter.ndkVersion/ndkVersion = "28.2.13676358"/' android/app/build.gradle.kts || true
           sed -i 's/android:label="p2p_messenger"/android:label="Direct"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/><uses-permission android:name="android.permission.CAMERA"\/><uses-permission android:name="android.permission.RECORD_AUDIO"\/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"\/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/><uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"\/><uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"\/><application/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/><uses-permission android:name="android.permission.CAMERA"\/><uses-permission android:name="android.permission.RECORD_AUDIO"\/><uses-permission android:name="android.permission.READ_MEDIA_IMAGES"\/><uses-permission android:name="android.permission.READ_MEDIA_VIDEO"\/><uses-permission android:name="android.permission.READ_MEDIA_AUDIO"\/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"\/><uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"\/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"\/><uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"\/><uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"\/><application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<activity/<activity android:showWhenLocked="true" android:turnScreenOn="true"/' android/app/src/main/AndroidManifest.xml
-          sed -i 's/versionCode = flutter.versionCode/versionCode = 133/' android/app/build.gradle.kts
-          sed -i 's/versionName = flutter.versionName/versionName = "4.5.3"/' android/app/build.gradle.kts
-          sed -i 's/android {/android {\n    lint { checkReleaseBuilds = false; abortOnError = false }/' android/app/build.gradle.kts
+          sed -i 's/versionCode = flutter.versionCode/versionCode = 134/' android/app/build.gradle.kts
+          sed -i 's/versionName = flutter.versionName/versionName = "4.5.4"/' android/app/build.gradle.kts
+          sed -i 's/android {/android {\n    lint { checkReleaseBuilds = false; abortOnError = false }
+    buildTypes { release { proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") } }/' android/app/build.gradle.kts
           sed -i 's/compileOptions {/compileOptions {\n        isCoreLibraryDesugaringEnabled = true/' android/app/build.gradle.kts
           printf '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n' >> android/app/build.gradle.kts
+          printf \'-keep class com.google.mlkit.** { *; }\n-keep class androidx.camera.** { *; }\n-dontwarn com.google.mlkit.**\n\' > android/app/proguard-rules.pro
           for f in mipmap-mdpi mipmap-hdpi mipmap-xhdpi mipmap-xxhdpi mipmap-xxxhdpi; do rm -f android/app/src/main/res/$f/ic_launcher*.png; done
           mkdir -p android/app/src/main/res/mipmap-anydpi-v26 android/app/src/main/res/drawable
           printf '<?xml version="1.0" encoding="utf-8"?><vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#047857" android:pathData="M0,0h108v108h-108z"/></vector>' > android/app/src/main/res/drawable/ic_launcher_bg.xml
