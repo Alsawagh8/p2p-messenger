@@ -807,7 +807,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
         audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         enableVibration: true,
-        additionalFlags: Int32List.fromList([4]),
         fullScreenIntent: true,
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
@@ -1038,7 +1037,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } catch (_) {}
 
     _privatePingTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       await _broadcastEncryptedPresence();
     });
     _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
@@ -1063,7 +1061,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final fsiSaved = p.getBool('fsi_final_saved_v1') ?? false;
+      final fsiSaved = p.getBool('fsi_prompt_v5') ?? false;
       if (!fsiSaved && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
@@ -1088,7 +1086,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setBool('fsi_final_saved_v1', true);
+        await p.setBool('fsi_prompt_v5', true);
         if (allow == true && Platform.isAndroid) {
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
@@ -2254,8 +2252,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(_saveLocalData());
       if (WebRtcCallBus.instance.isScreenOpen) return;
       final sdp = (data['sdp'] ?? '').toString();
-      if (sdp.isNotEmpty && WebRtcCallBus.instance.lastOfferId == sdp) return;
-      if (sdp.isNotEmpty) WebRtcCallBus.instance.lastOfferId = sdp;
+      unawaited(_notifications.cancel(8810));
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
       Navigator.of(context, rootNavigator: true).push(
@@ -3204,7 +3201,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.4.6 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.6 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.4.7 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.4.7 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3224,8 +3221,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.4.6)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.4.6)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.4.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.4.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3506,9 +3503,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   void initState() {
     super.initState();
     _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        setState(() {});
-      }
+      if (mounted) setState(() {});
     });
   }
 
