@@ -68,6 +68,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   bool _disposed = false;
   int _seconds = 0;
   Timer? _callTimer;
+  Timer? _ringbackTimer;
 
   @override
   void initState() {
@@ -102,6 +103,14 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       });
     }
 
+    if (!widget.isIncoming) {
+      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 3000), (_) {
+        if (!_disposed && !_connected) {
+          SystemSound.play(SystemSoundType.click);
+        }
+      });
+    }
+
     Future.delayed(const Duration(milliseconds: 220), () {
       if (!_disposed) _initWebRtc();
     });
@@ -119,8 +128,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
     final config = <String, dynamic>{
       'iceServers': [
-        {'urls': 'stun:google.com'},
-        {'urls': 'stun:google.com'},
+        {'urls': 'stun:stun.l.google.com:19302'},
+        {'urls': 'stun:stun1.l.google.com:19302'},
         {
           'urls': 'turn:openrelay.metered.ca:80',
           'username': 'openrelayproject',
@@ -276,6 +285,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   void _markConnected() {
+    _ringbackTimer?.cancel();
     if (_connected || _disposed) return;
     WebRtcCallBus.instance.wasAnswered = true;
     unawaited(Helper.setSpeakerphoneOn(_speakerOn));
@@ -283,6 +293,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       _connected = true;
       _ringingIncoming = false;
     });
+    _ringbackTimer?.cancel();
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && !_disposed) setState(() => _seconds++);

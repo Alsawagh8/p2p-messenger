@@ -1083,9 +1083,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final fsiSaved = p.getBool('fsi_perm_v6_done') ?? false;
-      if (!fsiSaved && mounted && !_fsiDialogShowing) {
+      final allDone = p.getBool('core_and_fsi_perms_v1_done') ?? false;
+      if (!allDone && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
+        await [
+          Permission.camera,
+          Permission.microphone,
+          Permission.photos,
+          Permission.videos,
+          Permission.storage,
+        ].request();
+        if (!mounted) {
+          _fsiDialogShowing = false;
+          return;
+        }
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
           context: context,
@@ -1108,7 +1119,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setBool('fsi_perm_v6_done', true);
+        await p.setBool('core_and_fsi_perms_v1_done', true);
         if (allow == true && Platform.isAndroid) {
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
@@ -2381,9 +2392,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }());
     }
     if (peer.irohId.isNotEmpty) {
-      try {
-        await compute(_bgSendIrohEnvelope, [peer.irohId, env]);
-      } catch (_) {}
+      for (int attempt = 0; attempt < 3; attempt++) {
+        try {
+          final res = await compute(_bgSendIrohEnvelope, [peer.irohId, env]);
+          if (res['ok'] == true) break;
+        } catch (_) {}
+        await Future.delayed(const Duration(milliseconds: 1200));
+      }
     }
   }
 
@@ -3199,7 +3214,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.5.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.0 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.5.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.1 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3219,8 +3234,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.5.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.5.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.5.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.5.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
