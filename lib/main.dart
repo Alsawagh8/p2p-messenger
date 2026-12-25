@@ -1083,16 +1083,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final allDone = p.getBool('core_and_fsi_perms_v1_done') ?? false;
+      final allDone = p.getBool('all_individual_perms_v2_done') ?? false;
       if (!allDone && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
-        await [
-          Permission.camera,
-          Permission.microphone,
-          Permission.photos,
-          Permission.videos,
-          Permission.storage,
-        ].request();
+        await Permission.camera.request();
+        await Permission.microphone.request();
+        await Permission.photos.request();
+        await Permission.videos.request();
+        await Permission.audio.request();
         if (!mounted) {
           _fsiDialogShowing = false;
           return;
@@ -1119,7 +1117,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setBool('core_and_fsi_perms_v1_done', true);
+        await p.setBool('all_individual_perms_v2_done', true);
         if (allow == true && Platform.isAndroid) {
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
@@ -3214,7 +3212,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.5.1 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.1 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.5.2 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.2 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3234,8 +3232,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.5.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.5.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.5.2)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.5.2)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3290,9 +3288,20 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   final MobileScannerController _camCtrl = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
-    autoStart: true,
+    autoStart: false,
   );
   bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      final status = await Permission.camera.request();
+      if (mounted && status.isGranted) {
+        await _camCtrl.start();
+      }
+    });
+  }
 
   @override
   void dispose() {
