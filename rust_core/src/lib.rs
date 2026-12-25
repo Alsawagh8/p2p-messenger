@@ -147,7 +147,7 @@ pub extern "C" fn p2p_start_iroh_node(
                 if IROH_ENDPOINT.set(ep.clone()).is_ok() {
                     let ep_keep = ep.clone();
                     tokio::spawn(async move {
-                        let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+                        let mut interval = tokio::time::interval(std::time::Duration::from_secs(12));
                         loop {
                             interval.tick().await;
                             ep_keep.network_change().await;
@@ -204,8 +204,19 @@ pub extern "C" fn p2p_send_iroh_envelope(
     };
 
     let send_res = runtime().block_on(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(12), async move {
-            let conn = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
+        tokio::time::timeout(std::time::Duration::from_secs(15), async move {
+            let conn = match tokio::time::timeout(
+                std::time::Duration::from_secs(6),
+                ep.connect(peer_id, P2P_ALPN),
+            )
+            .await
+            {
+                Ok(Ok(c)) => c,
+                _ => {
+                    ep.network_change().await;
+                    ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?
+                }
+            };
             let mut send = conn.open_uni().await.map_err(|e| e.to_string())?;
             send.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
             send.finish().map_err(|e| e.to_string())?;
