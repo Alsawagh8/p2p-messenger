@@ -747,10 +747,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       onDidReceiveNotificationResponse: (resp) {
         if (resp.actionId == 'decline_call') {
           _notifications.cancel(8810);
-          WebRtcCallBus.instance.pushSignal({'kind': 'CALL_END'});
+          WebRtcCallBus.pendingAction = 'decline';
+          WebRtcCallBus.instance.onDeclineFromBanner?.call();
         } else if (resp.actionId == 'answer_call') {
           _notifications.cancel(8810);
-          WebRtcCallBus.instance.pushSignal({'kind': 'CALL_ACCEPT_FROM_NOTIF'});
+          WebRtcCallBus.pendingAction = 'answer';
+          WebRtcCallBus.instance.onAnswerFromBanner?.call();
         }
       },
     );
@@ -806,11 +808,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           AndroidNotificationAction(
             'answer_call',
             'رد • Answer',
-            showsUserInterface: true,
+            showsUserInterface: false,
+            cancelNotification: true,
           ),
           AndroidNotificationAction(
             'decline_call',
             'رفض • Decline',
+            showsUserInterface: false,
             cancelNotification: true,
           ),
         ],
