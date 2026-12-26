@@ -54,6 +54,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   FlashMode _flashMode = FlashMode.auto;
   double _minZoom = 1.0;
   double _maxZoom = 1.0;
+  static List<double>? _savedBackStops;
+  static List<double>? _savedFrontStops;
   List<double> _hardwareZoomStops = [];
   final ValueNotifier<double> _zoomNotifier = ValueNotifier<double>(1.0);
   double _baseZoom = 1.0;
@@ -102,11 +104,28 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       _minZoom = await ctrl.getMinZoomLevel();
       _maxZoom = await ctrl.getMaxZoomLevel();
       final isFront = cam.lensDirection == CameraLensDirection.front;
-      try {
-        final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': isFront});
-        _hardwareZoomStops = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
-      } catch (_) {
-        _hardwareZoomStops = [];
+      if (isFront) {
+        if (_savedFrontStops == null) {
+          final fStops = <double>[];
+          if (_minZoom < 0.96) {
+            fStops.add(double.parse(_minZoom.toStringAsFixed(1)));
+            fStops.add(1.0);
+          } else {
+            fStops.add(1.0);
+            if (_maxZoom >= 1.25) fStops.add(1.3);
+          }
+          _savedFrontStops = fStops;
+        }
+        _hardwareZoomStops = _savedFrontStops!;
+      } else {
+        if (_savedBackStops == null) {
+          try {
+            final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': false});
+            final parsed = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
+            if (parsed.isNotEmpty) _savedBackStops = parsed;
+          } catch (_) {}
+        }
+        _hardwareZoomStops = _savedBackStops ?? [];
       }
       if (_maxZoom < _minZoom) _maxZoom = _minZoom;
       _zoomNotifier.value = (_minZoom <= 1.0 && _maxZoom >= 1.0) ? 1.0 : _minZoom;
@@ -159,11 +178,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final ctrl = _controller;
-    if (ctrl == null || !ctrl.value.isInitialized) return;
-    if (state == AppLifecycleState.inactive) {
-      ctrl.dispose();
+    if (state == AppLifecycleState.paused) {
+      _controller = null;
+      ctrl?.dispose();
     } else if (state == AppLifecycleState.resumed) {
-      _startCamera(_camIdx);
+      if (_controller == null || !_controller!.value.isInitialized) {
+        _startCamera(_camIdx);
+      }
     }
   }
 
