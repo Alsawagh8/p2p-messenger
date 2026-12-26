@@ -347,6 +347,7 @@ String _format12Hour(int ms, bool ar) {
 
 
 String? _bootErrorMsg;
+final ValueNotifier<int> _messagesRevision = ValueNotifier<int>(0);
 
 Map<String, dynamic> _bgStartIrohNode(List<String> args) {
   return RustCryptoBridge().startIrohNode(args[0], args[1]);
@@ -1208,7 +1209,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.1.3_179';
+      const currentVerTag = 'v5.1.4_180';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1448,6 +1449,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return;
       }
       if (kind == 'HELLO' || kind == 'PROFILE') {
+        _messagesRevision.value++;
         await _saveLocalData();
         if (mounted) setState(() {});
         if (isNewPeer && _contacts.containsKey(fromId)) {
@@ -1694,6 +1696,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             m.delivered = true;
             changed = true;
           }
+        }
+        if (changed) {
+          _messagesRevision.value++;
         }
         if (changed) {
           await _saveLocalData();
@@ -3632,7 +3637,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.1.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.1.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3651,7 +3656,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.1.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.1.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3922,6 +3927,10 @@ class DirectChatScreen extends StatefulWidget {
 }
 
 class _DirectChatScreenState extends State<DirectChatScreen> {
+  void _onMessagesRevisionChanged() {
+    if (mounted) setState(() {});
+  }
+
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final _recorder = AudioRecorder();
@@ -3950,6 +3959,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   @override
   void dispose() {
+    _messagesRevision.removeListener(_onMessagesRevisionChanged);
     _refreshTimer?.cancel();
     _recTimer?.cancel();
     _recorder.dispose();
