@@ -214,7 +214,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     };
 
     if (!widget.isIncoming) {
-      await _attachLocalMedia(enableVideo: widget.isVideo);
+      try {
+        await _attachLocalMedia(enableVideo: widget.isVideo);
+      } catch (_) {}
       final offer = await _pc!.createOffer();
       await _pc!.setLocalDescription(offer);
       final offerPayload = {
