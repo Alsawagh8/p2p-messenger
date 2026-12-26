@@ -2870,7 +2870,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         child: QrImageView(data: qrData, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                       ),
                       const SizedBox(height: 14),
-                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: _adaptiveInk(context), fontWeight: FontWeight.bold)),
+                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: TextStyle(fontFamily: 'monospace', fontSize: 15, color: _adaptiveInk(context), fontWeight: FontWeight.bold)),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,

@@ -133,7 +133,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
           // If device has 5x/10x periscope (flagship), include 2x intermediate; if 3-lens 30x phone, keep exact physical stops
           if ((bStops.contains(5.0) || bStops.contains(10.0)) && !bStops.contains(2.0)) {
             final idx1 = bStops.indexOf(1.0);
-            if (idx1 >= 0) bStops.add(idx1 + 1, 2.0);
+            if (idx1 >= 0) bStops.insert(idx1 + 1, 2.0);
           }
           _savedBackStops = bStops;
         }
