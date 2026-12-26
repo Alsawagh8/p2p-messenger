@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
+import 'package:google_mlkit_selfie_segmentation/google_mlkit_selfie_segmentation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:video_player/video_player.dart';
@@ -14,15 +14,10 @@ class ProCameraResult {
   final String fileName;
   final String caption;
   final bool isVideo;
-  ProCameraResult({
-    required this.filePath,
-    required this.fileName,
-    required this.caption,
-    required this.isVideo,
-  });
+  ProCameraResult({required this.filePath, required this.fileName, required this.caption, required this.isVideo});
 }
 
-enum _DualMode { off, pip, splitHorizontal, splitVertical }
+enum _DualMode { off, circleBottomRight, circleTopRight, splitHorizontal, splitVertical }
 
 class _CamFilter {
   final Color badgeColor;
@@ -40,31 +35,32 @@ const List<_CamFilter> _proFilters = [
   _CamFilter(Color(0xFFA855F7), [1.12,0.06,0.06,0,14, 0.04,1.12,0.06,0,14, 0.04,0.06,1.16,0,16, 0,0,0,1,0]),
 ];
 
-class _CamEffectItem {
+class _CamCreativeOption {
   final String ar;
   final String en;
   final IconData icon;
-  final Color color;
-  const _CamEffectItem(this.ar, this.en, this.icon, this.color);
+  final List<Color> colors;
+  const _CamCreativeOption(this.ar, this.en, this.icon, this.colors);
 }
 
-const List<_CamEffectItem> _camEffects = [
-  _CamEffectItem('بدون', 'None', Icons.block_rounded, Color(0xFF94A3B8)),
-  _CamEffectItem('سينمائي', 'Cinema', Icons.movie_filter_rounded, Color(0xFF1E293B)),
-  _CamEffectItem('هالة', 'Halo', Icons.wb_sunny_rounded, Color(0xFFF59E0B)),
-  _CamEffectItem('غروب', 'Sunset', Icons.gradient_rounded, Color(0xFFF97316)),
-  _CamEffectItem('نيون', 'Neon', Icons.bolt_rounded, Color(0xFF8B5CF6)),
-  _CamEffectItem('تظليل', 'Vignette', Icons.vignette_rounded, Color(0xFF334155)),
-  _CamEffectItem('نجوم', 'Sparkle', Icons.auto_awesome_rounded, Color(0xFFEC4899)),
+const List<_CamCreativeOption> _snapEffects = [
+  _CamCreativeOption('بدون', 'None', Icons.block_rounded, [Color(0xFF64748B), Color(0xFF475569)]),
+  _CamCreativeOption('بورتريه', 'Portrait', Icons.blur_on_rounded, [Color(0xFF0EA5E9), Color(0xFF2563EB)]),
+  _CamCreativeOption('نظارات', 'Sunglasses', Icons.visibility_rounded, [Color(0xFF1E293B), Color(0xFF0F172A)]),
+  _CamCreativeOption('تاج ملكي', 'Crown', Icons.workspace_premium_rounded, [Color(0xFFF59E0B), Color(0xFFD97706)]),
+  _CamCreativeOption('أذني أرنب', 'Bunny', Icons.cruelty_free_rounded, [Color(0xFFF472B6), Color(0xFFEC4899)]),
+  _CamCreativeOption('قلوب', 'Hearts', Icons.favorite_rounded, [Color(0xFFEF4444), Color(0xFFDC2626)]),
+  _CamCreativeOption('نجوم', 'Sparkles', Icons.auto_awesome_rounded, [Color(0xFFA855F7), Color(0xFF7C3AED)]),
 ];
 
-const List<_CamEffectItem> _camBackgrounds = [
-  _CamEffectItem('بدون', 'None', Icons.crop_free_rounded, Color(0xFF94A3B8)),
-  _CamEffectItem('بولارويد', 'Polaroid', Icons.photo_album_rounded, Color(0xFFF8FAFC)),
-  _CamEffectItem('ليلي', 'Midnight', Icons.nights_stay_rounded, Color(0xFF0F172A)),
-  _CamEffectItem('باستيل', 'Pastel', Icons.palette_rounded, Color(0xFF60A5FA)),
-  _CamEffectItem('ذهبي', 'Gold', Icons.workspace_premium_rounded, Color(0xFFD97706)),
-  _CamEffectItem('بطاقة', 'Card', Icons.style_rounded, Color(0xFFE2E8F0)),
+const List<_CamCreativeOption> _proBackgrounds = [
+  _CamCreativeOption('بدون', 'None', Icons.crop_free_rounded, [Color(0xFF64748B), Color(0xFF475569)]),
+  _CamCreativeOption('بورتريه ضبابي', 'Blur BG', Icons.lens_blur_rounded, [Color(0xFF38BDF8), Color(0xFF0284C7)]),
+  _CamCreativeOption('بحر وشاطئ', 'Beach', Icons.beach_access_rounded, [Color(0xFF0284C7), Color(0xFFFDE047)]),
+  _CamCreativeOption('مدينة ليلية', 'City Night', Icons.location_city_rounded, [Color(0xFF090D16), Color(0xFF312E81)]),
+  _CamCreativeOption('جبال وطبيعة', 'Mountains', Icons.landscape_rounded, [Color(0xFF065F46), Color(0xFF34D399)]),
+  _CamCreativeOption('غروب الشمس', 'Sunset', Icons.wb_twilight_rounded, [Color(0xFFEA580C), Color(0xFFBE185D)]),
+  _CamCreativeOption('استوديو حديث', 'Studio', Icons.apartment_rounded, [Color(0xFF334155), Color(0xFF94A3B8)]),
 ];
 
 class ProCameraScreen extends StatefulWidget {
@@ -77,7 +73,6 @@ class ProCameraScreen extends StatefulWidget {
 }
 
 class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingObserver {
-  final GlobalKey _composeKey = GlobalKey();
   List<CameraDescription> _cameras = [];
   CameraController? _controller;
   CameraController? _secondaryController;
@@ -100,6 +95,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   int _effectIndex = 0;
   int _bgIndex = 0;
   _DualMode _dualMode = _DualMode.off;
+  bool _showDualDialog = false;
   bool _capturingDual = false;
   Offset? _focusPoint;
   Timer? _focusHideTimer;
@@ -176,20 +172,15 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         return;
       }
       setState(() => _secondaryController = secCtrl);
-    } catch (_) {
-      // Hardware allows single active stream at a time; Dual-Snap sequential capture will handle it seamlessly
-    }
+    } catch (_) {}
   }
 
-  Future<void> _cycleDualMode() async {
-    if (_cameras.length < 2 || _isRecording) return;
-    final next = _dualMode == _DualMode.off
-        ? _DualMode.pip
-        : (_dualMode == _DualMode.pip
-            ? _DualMode.splitHorizontal
-            : (_dualMode == _DualMode.splitHorizontal ? _DualMode.splitVertical : _DualMode.off));
-    setState(() => _dualMode = next);
-    if (next == _DualMode.off) {
+  Future<void> _selectDualMode(_DualMode mode) async {
+    setState(() {
+      _dualMode = mode;
+      _showDualDialog = false;
+    });
+    if (mode == _DualMode.off) {
       final s = _secondaryController;
       _secondaryController = null;
       await s?.dispose();
@@ -213,9 +204,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       _zoomBusy = false;
       final q = _queuedZoom;
       _queuedZoom = null;
-      if (q != null && (q - clamped).abs() > 0.005) {
-        _setZoomInstant(q);
-      }
+      if (q != null && (q - clamped).abs() > 0.005) _setZoomInstant(q);
     });
   }
 
@@ -264,6 +253,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 
   Future<void> _onTapFocus(TapDownDetails details, BoxConstraints box) async {
+    if (_showDualDialog) {
+      setState(() => _showDualDialog = false);
+      return;
+    }
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) return;
     final dx = (details.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
@@ -278,6 +271,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       await ctrl.setExposurePoint(Offset(dx, dy));
     } catch (_) {}
   }
+
   Future<String> _composeDualImages(String mainPath, String secPath) async {
     final b1 = await File(mainPath).readAsBytes();
     final b2 = await File(secPath).readAsBytes();
@@ -289,16 +283,17 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final canvas = Canvas(rec);
     final paint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
 
-    if (_dualMode == _DualMode.pip) {
+    if (_dualMode == _DualMode.circleBottomRight || _dualMode == _DualMode.circleTopRight) {
       canvas.drawImage(img1.image, Offset.zero, paint);
-      final pipW = w * 0.32;
-      final pipH = h * 0.30;
-      final rect = RRect.fromRectAndRadius(Rect.fromLTWH(w - pipW - w * 0.05, h * 0.08, pipW, pipH), const Radius.circular(28));
+      final d = w * 0.34;
+      final cx = w - d / 2 - w * 0.06;
+      final cy = _dualMode == _DualMode.circleBottomRight ? (h - d / 2 - h * 0.14) : (d / 2 + h * 0.10);
+      final oval = Rect.fromCircle(center: Offset(cx, cy), radius: d / 2);
       canvas.save();
-      canvas.clipRRect(rect);
-      canvas.drawImageRect(img2.image, Rect.fromLTWH(0, 0, img2.image.width.toDouble(), img2.image.height.toDouble()), rect.outerRect, paint);
+      canvas.clipPath(Path()..addOval(oval));
+      canvas.drawImageRect(img2.image, Rect.fromLTWH(0, 0, img2.image.width.toDouble(), img2.image.height.toDouble()), oval, paint);
       canvas.restore();
-      canvas.drawRRect(rect, Paint()..style = PaintingStyle.stroke..strokeWidth = 6..color = Colors.white);
+      canvas.drawOval(oval, Paint()..style = PaintingStyle.stroke..strokeWidth = 6..color = Colors.white);
     } else if (_dualMode == _DualMode.splitHorizontal) {
       canvas.save();
       canvas.clipRect(Rect.fromLTWH(0, 0, w, h / 2));
@@ -328,83 +323,155 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     return f.path;
   }
 
-  Future<String> _applyFilterEffectAndBg(String rawPath) async {
+  void _paintRealisticSceneBackground(Canvas canvas, double w, double h, int idx) {
+    if (idx == 2) {
+      // Beach & Sea
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.58), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h * 0.58), [const Color(0xFF0284C7), const Color(0xFF7DD3FC)]));
+      canvas.drawCircle(Offset(w * 0.78, h * 0.18), w * 0.09, Paint()..color = const Color(0xFFFEF08A));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.56, w, h * 0.22), Paint()..shader = ui.Gradient.linear(Offset(0, h * 0.56), Offset(0, h * 0.78), [const Color(0xFF0369A1), const Color(0xFF2DD4BF)]));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.76, w, h * 0.24), Paint()..shader = ui.Gradient.linear(Offset(0, h * 0.76), Offset(0, h), [const Color(0xFFFDE68A), const Color(0xFFD97706)]));
+    } else if (idx == 3) {
+      // City Night
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0xFF020617), const Color(0xFF1E1B4B)]));
+      final bPaint = Paint()..color = const Color(0xFF0F172A);
+      final winPaint = Paint()..color = const Color(0xFFFACC15);
+      final heights = [0.45, 0.62, 0.38, 0.70, 0.52, 0.65, 0.42];
+      final bw = w / heights.length;
+      for (int i = 0; i < heights.length; i++) {
+        final bh = h * heights[i];
+        canvas.drawRect(Rect.fromLTWH(i * bw + 4, h - bh, bw - 8, bh), bPaint);
+        for (double wy = h - bh + 24; wy < h - 30; wy += 36) {
+          canvas.drawRect(Rect.fromLTWH(i * bw + 16, wy, 10, 14), winPaint);
+          canvas.drawRect(Rect.fromLTWH(i * bw + bw - 28, wy + 12, 10, 14), winPaint);
+        }
+      }
+    } else if (idx == 4) {
+      // Mountains & Nature
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0xFF38BDF8), const Color(0xFFBAE6FD)]));
+      final m1 = Path()..moveTo(0, h * 0.78)..lineTo(w * 0.28, h * 0.34)..lineTo(w * 0.62, h * 0.78)..close();
+      final m2 = Path()..moveTo(w * 0.35, h * 0.78)..lineTo(w * 0.72, h * 0.28)..lineTo(w, h * 0.78)..close();
+      canvas.drawPath(m1, Paint()..color = const Color(0xFF334155));
+      canvas.drawPath(m2, Paint()..color = const Color(0xFF1E293B));
+      canvas.drawRect(Rect.fromLTWH(0, h * 0.75, w, h * 0.25), Paint()..shader = ui.Gradient.linear(Offset(0, h * 0.75), Offset(0, h), [const Color(0xFF15803D), const Color(0xFF064E3B)]));
+    } else if (idx == 5) {
+      // Sunset Horizon
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0xFF4C1D95), const Color(0xFFDB2777), const Color(0xFFF97316), const Color(0xFFFACC15)]));
+      canvas.drawCircle(Offset(w * 0.5, h * 0.62), w * 0.18, Paint()..color = const Color(0xFFFEF08A));
+    } else {
+      // Modern Studio
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.radial(Offset(w * 0.5, h * 0.42), w * 0.85, [const Color(0xFF64748B), const Color(0xFF1E293B), const Color(0xFF0F172A)]));
+    }
+  }
+
+  Future<String> _processPhotoWithAIAndEffects(String rawPath) async {
     if (_filterIndex == 0 && _effectIndex == 0 && _bgIndex == 0) return rawPath;
     final bytes = await File(rawPath).readAsBytes();
     final src = (await (await ui.instantiateImageCodec(bytes)).getNextFrame()).image;
     final w = src.width.toDouble();
     final h = src.height.toDouble();
+
+    // Run real ML Kit Selfie Segmentation when Portrait Bokeh or AI Background is selected
+    SegmentationMask? segMask;
+    if (_effectIndex == 1 || _bgIndex > 0) {
+      try {
+        final segmenter = SelfieSegmenter(mode: SegmenterMode.single, enableRawSizeMask: true);
+        segMask = await segmenter.processImage(InputImage.fromFilePath(rawPath));
+        await segmenter.close();
+      } catch (_) {}
+    }
+
     final rec = ui.PictureRecorder();
     final canvas = Canvas(rec);
+    final filterPaint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
 
-    // 1. Background layer if selected
-    Rect targetRect = Rect.fromLTWH(0, 0, w, h);
-    if (_bgIndex > 0) {
-      final bgColors = <List<Color>>[
-        [Colors.black, Colors.black],
-        [const Color(0xFFF8FAFC), const Color(0xFFE2E8F0)],
-        [const Color(0xFF090D16), const Color(0xFF1E293B)],
-        [const Color(0xFFBAE6FD), const Color(0xFFFBCFE8)],
-        [const Color(0xFF1C1917), const Color(0xFF78350F)],
-        [const Color(0xFFFFFFFF), const Color(0xFFF1F5F9)],
-      ][_bgIndex];
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, w, h),
-        Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(w, h), bgColors),
-      );
-      final padX = w * 0.08;
-      final padTop = h * 0.08;
-      final padBottom = _bgIndex == 1 ? h * 0.18 : h * 0.08;
-      targetRect = Rect.fromLTWH(padX, padTop, w - padX * 2, h - padTop - padBottom);
-      canvas.save();
-      canvas.clipRRect(RRect.fromRectAndRadius(targetRect, Radius.circular(_bgIndex == 1 ? 8 : 36)));
-    }
-
-    // 2. Main filtered photo
-    final paint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
-    canvas.drawImageRect(src, Rect.fromLTWH(0, 0, w, h), targetRect, paint);
-    if (_bgIndex > 0) {
-      canvas.restore();
-      if (_bgIndex == 4) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(targetRect, const Radius.circular(36)),
-          Paint()..style = PaintingStyle.stroke..strokeWidth = 8..color = const Color(0xFFFACC15),
-        );
+    if (segMask != null && (_effectIndex == 1 || _bgIndex > 0)) {
+      // 1. Draw Background (Blurred original for Portrait, or Realistic Scenery for Backgrounds)
+      if (_bgIndex >= 2) {
+        _paintRealisticSceneBackground(canvas, w, h, _bgIndex);
+      } else {
+        final blurPaint = Paint()
+          ..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix)
+          ..imageFilter = ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22);
+        canvas.drawImage(src, Offset.zero, blurPaint);
       }
+
+      // 2. Build person alpha mask from ML Kit confidence values
+      final mw = segMask.width;
+      final mh = segMask.height;
+      final rgba = Uint8List(mw * mh * 4);
+      for (int i = 0; i < mw * mh; i++) {
+        final conf = segMask.confidences[i];
+        final alpha = conf > 0.55 ? 255 : (conf < 0.25 ? 0 : ((conf - 0.25) / 0.30 * 255).round());
+        rgba[i * 4] = 255;
+        rgba[i * 4 + 1] = 255;
+        rgba[i * 4 + 2] = 255;
+        rgba[i * 4 + 3] = alpha;
+      }
+      final maskCompleter = Completer<ui.Image>();
+      ui.decodeImageFromPixels(rgba, mw, mh, ui.PixelFormat.rgba8888, maskCompleter.complete);
+      final maskImg = await maskCompleter.future;
+
+      // 3. Composite sharp foreground person over background
+      canvas.saveLayer(Rect.fromLTWH(0, 0, w, h), Paint());
+      canvas.drawImage(src, Offset.zero, filterPaint);
+      canvas.drawImageRect(
+        maskImg,
+        Rect.fromLTWH(0, 0, mw.toDouble(), mh.toDouble()),
+        Rect.fromLTWH(0, 0, w, h),
+        Paint()..blendMode = BlendMode.dstIn,
+      );
+      canvas.restore();
+    } else {
+      canvas.drawImage(src, Offset.zero, filterPaint);
     }
 
-    // 3. Creative Effect overlay if selected
-    if (_effectIndex == 1) {
-      final barH = h * 0.11;
-      final barPaint = Paint()..color = Colors.black;
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, barH), barPaint);
-      canvas.drawRect(Rect.fromLTWH(0, h - barH, w, barH), barPaint);
-    } else if (_effectIndex == 2) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, w, h),
-        Paint()..shader = ui.Gradient.radial(Offset(w / 2, h / 2), w * 0.75, [Colors.transparent, const Color(0x55F59E0B)]),
-      );
+    // 4. Snapchat-style AR overlays
+    if (_effectIndex == 2) {
+      // Sunglasses
+      final gPaint = Paint()..color = const Color(0xEE0F172A);
+      final rim = Paint()..style = PaintingStyle.stroke..strokeWidth = 8..color = const Color(0xFFFACC15);
+      final r1 = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.24, h * 0.36, w * 0.22, h * 0.09), const Radius.circular(18));
+      final r2 = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.54, h * 0.36, w * 0.22, h * 0.09), const Radius.circular(18));
+      canvas.drawRRect(r1, gPaint); canvas.drawRRect(r1, rim);
+      canvas.drawRRect(r2, gPaint); canvas.drawRRect(r2, rim);
+      canvas.drawLine(Offset(w * 0.46, h * 0.39), Offset(w * 0.54, h * 0.39), rim);
     } else if (_effectIndex == 3) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, w, h),
-        Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0x44F97316), const Color(0x33EC4899)]),
-      );
+      // Royal Crown
+      final crown = Path()
+        ..moveTo(w * 0.32, h * 0.24)
+        ..lineTo(w * 0.36, h * 0.14)
+        ..lineTo(w * 0.44, h * 0.20)
+        ..lineTo(w * 0.50, h * 0.12)
+        ..lineTo(w * 0.56, h * 0.20)
+        ..lineTo(w * 0.64, h * 0.14)
+        ..lineTo(w * 0.68, h * 0.24)
+        ..close();
+      canvas.drawPath(crown, Paint()..color = const Color(0xFFFACC15));
+      canvas.drawPath(crown, Paint()..style = PaintingStyle.stroke..strokeWidth = 5..color = const Color(0xFFB45309));
     } else if (_effectIndex == 4) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(16, 16, w - 32, h - 32), const Radius.circular(28)),
-        Paint()..style = PaintingStyle.stroke..strokeWidth = 14..color = const Color(0xFFA855F7),
-      );
+      // Bunny Ears
+      final earOuter = Paint()..color = Colors.white;
+      final earInner = Paint()..color = const Color(0xFFF472B6);
+      canvas.drawOval(Rect.fromLTWH(w * 0.33, h * 0.08, w * 0.11, h * 0.22), earOuter);
+      canvas.drawOval(Rect.fromLTWH(w * 0.355, h * 0.11, w * 0.06, h * 0.16), earInner);
+      canvas.drawOval(Rect.fromLTWH(w * 0.56, h * 0.08, w * 0.11, h * 0.22), earOuter);
+      canvas.drawOval(Rect.fromLTWH(w * 0.585, h * 0.11, w * 0.06, h * 0.16), earInner);
     } else if (_effectIndex == 5) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, w, h),
-        Paint()..shader = ui.Gradient.radial(Offset(w / 2, h / 2), w * 0.65, [Colors.transparent, Colors.black.withValues(alpha: 0.65)]),
-      );
+      // Floating Hearts
+      final hp = Paint()..color = const Color(0xEEEF4444);
+      for (final pt in [Offset(w * 0.20, h * 0.22), Offset(w * 0.80, h * 0.20), Offset(w * 0.16, h * 0.42), Offset(w * 0.84, h * 0.38)]) {
+        canvas.drawCircle(Offset(pt.dx - 12, pt.dy), 16, hp);
+        canvas.drawCircle(Offset(pt.dx + 12, pt.dy), 16, hp);
+        final tri = Path()..moveTo(pt.dx - 27, pt.dy + 5)..lineTo(pt.dx + 27, pt.dy + 5)..lineTo(pt.dx, pt.dy + 38)..close();
+        canvas.drawPath(tri, hp);
+      }
     } else if (_effectIndex == 6) {
-      final starPaint = Paint()..color = Colors.white.withValues(alpha: 0.85);
-      for (int i = 0; i < 24; i++) {
-        final sx = ((i * 197) % 100) / 100.0 * w;
-        final sy = ((i * 313) % 100) / 100.0 * h;
-        canvas.drawCircle(Offset(sx, sy), (i % 3 + 2) * 3.0, starPaint);
+      // Sparkles
+      final sp = Paint()..color = const Color(0xFFFACC15);
+      for (int i = 0; i < 26; i++) {
+        final sx = ((i * 197) % 90 + 5) / 100.0 * w;
+        final sy = ((i * 313) % 85 + 5) / 100.0 * h;
+        canvas.drawCircle(Offset(sx, sy), (i % 3 + 2) * 3.5, sp);
       }
     }
 
@@ -432,7 +499,6 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       if (_frontFlashOverlay && mounted) setState(() => _frontFlashOverlay = false);
       String workingPath = shot.path;
 
-      // Dual camera capture (either simultaneous or automatic fast Dual-Snap)
       if (_dualMode != _DualMode.off && _cameras.length > 1) {
         if (_secondaryController != null && _secondaryController!.value.isInitialized) {
           final shot2 = await _secondaryController!.takePicture();
@@ -451,7 +517,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         }
       }
 
-      final finalPath = await _applyFilterEffectAndBg(workingPath);
+      final finalPath = await _processPhotoWithAIAndEffects(workingPath);
       if (!mounted) return;
       final res = await Navigator.of(context).push<ProCameraResult>(
         MaterialPageRoute(
@@ -474,6 +540,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
           try { await ctrl.setFlashMode(FlashMode.torch); } catch (_) {}
         }
         await ctrl.startVideoRecording();
+        if (_secondaryController != null && _secondaryController!.value.isInitialized) {
+          try { await _secondaryController!.startVideoRecording(); } catch (_) {}
+        }
         setState(() { _isRecording = true; _recSeconds = 0; });
         _recTimer?.cancel();
         _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -487,6 +556,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       _recTimer?.cancel();
       try {
         final vid = await ctrl.stopVideoRecording();
+        if (_secondaryController != null && _secondaryController!.value.isRecordingVideo) {
+          try { await _secondaryController!.stopVideoRecording(); } catch (_) {}
+        }
         try { await ctrl.setFlashMode(_flashMode == FlashMode.torch ? FlashMode.torch : FlashMode.off); } catch (_) {}
         setState(() => _isRecording = false);
         if (!mounted) return;
@@ -518,68 +590,54 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (_bgIndex > 0)
-            Container(
-              decoration: BoxDecoration(
-                border: Border.all(
-                  color: _bgIndex == 1
-                      ? Colors.white
-                      : (_bgIndex == 2
-                          ? const Color(0xFF0F172A)
-                          : (_bgIndex == 3
-                              ? const Color(0xFFFBCFE8)
-                              : (_bgIndex == 4 ? const Color(0xFFD97706) : const Color(0xFFE2E8F0)))),
-                  width: 22,
+          if (_bgIndex >= 2)
+            Positioned(
+              top: 66, left: 0, right: 0,
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
+                  child: Text(
+                    tr(_proBackgrounds[_bgIndex].ar, _proBackgrounds[_bgIndex].en),
+                    style: const TextStyle(color: Color(0xFFFACC15), fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
             ),
-          if (_effectIndex == 1)
-            Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(height: 54, color: Colors.black),
-                Container(height: 54, color: Colors.black),
-              ],
-            ),
           if (_effectIndex == 2)
-            Container(
-              decoration: const BoxDecoration(
-                gradient: RadialGradient(colors: [Colors.transparent, Color(0x44F59E0B)], radius: 0.9),
+            Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 68, height: 34, decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFACC15), width: 2))),
+                  Container(width: 16, height: 3, color: const Color(0xFFFACC15)),
+                  Container(width: 68, height: 34, decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFACC15), width: 2))),
+                ],
               ),
             ),
           if (_effectIndex == 3)
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [Color(0x33F97316), Color(0x22EC4899)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-              ),
-            ),
+            const Positioned(top: 110, left: 0, right: 0, child: Icon(Icons.workspace_premium_rounded, color: Color(0xFFFACC15), size: 64)),
           if (_effectIndex == 4)
-            Container(
-              margin: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: const Color(0xFFA855F7), width: 3),
-              ),
-            ),
+            const Positioned(top: 105, left: 0, right: 0, child: Icon(Icons.cruelty_free_rounded, color: Colors.white, size: 64)),
           if (_effectIndex == 5)
-            Container(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(colors: [Colors.transparent, Colors.black.withValues(alpha: 0.6)], radius: 0.85),
+            const Positioned(
+              top: 120, left: 36, right: 36,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Icon(Icons.favorite_rounded, color: Colors.redAccent, size: 32),
+                  Icon(Icons.favorite_rounded, color: Colors.pinkAccent, size: 28),
+                ],
               ),
             ),
           if (_effectIndex == 6)
             const Positioned(
-              top: 70, left: 26, right: 26,
+              top: 120, left: 36, right: 36,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Icon(Icons.auto_awesome_rounded, color: Colors.white70, size: 22),
-                  Icon(Icons.star_rounded, color: Color(0xFFFACC15), size: 20),
-                  Icon(Icons.auto_awesome_rounded, color: Colors.white70, size: 22),
+                  Icon(Icons.auto_awesome_rounded, color: Color(0xFFFACC15), size: 30),
+                  Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 26),
                 ],
               ),
             ),
@@ -593,7 +651,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final ctrl = _controller;
     final ready = ctrl != null && ctrl.value.isInitialized;
     final stops = _buildDeviceZoomStops();
-    final activeCreativeList = _creativeTab == 0 ? _camEffects : _camBackgrounds;
+    final activeCreativeList = _creativeTab == 0 ? _snapEffects : _proBackgrounds;
     final activeCreativeIdx = _creativeTab == 0 ? _effectIndex : _bgIndex;
 
     return Scaffold(
@@ -601,425 +659,442 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       body: SafeArea(
         child: GestureDetector(
           onHorizontalDragEnd: (details) {
-            if (_isRecording || _creativeStudioOpen) return;
+            if (_isRecording || _creativeStudioOpen || _showDualDialog) return;
             final vx = details.primaryVelocity ?? 0;
-            if (vx.abs() > 220) {
-              setState(() => _isVideoMode = !_isVideoMode);
-            }
+            if (vx.abs() > 220) setState(() => _isVideoMode = !_isVideoMode);
           },
-          child: RepaintBoundary(
-            key: _composeKey,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // 1. Full-Screen Camera Viewfinder
-                if (ready)
-                  LayoutBuilder(
-                    builder: (ctx, box) {
-                      final previewSize = ctrl.value.previewSize;
-                      final previewW = previewSize != null ? previewSize.height : box.maxWidth;
-                      final previewH = previewSize != null ? previewSize.width : box.maxHeight;
-                      return GestureDetector(
-                        onDoubleTap: _switchCamera,
-                        onTapDown: (d) => _onTapFocus(d, box),
-                        onScaleStart: (_) => _baseZoom = _zoomNotifier.value,
-                        onScaleUpdate: (d) {
-                          if (d.pointerCount >= 2 || (d.scale - 1.0).abs() > 0.01) {
-                            _setZoomInstant(_baseZoom * d.scale);
-                          }
-                        },
-                        child: ClipRect(
-                          child: FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: previewW,
-                              height: previewH,
-                              child: ColorFiltered(
-                                colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix),
-                                child: CameraPreview(ctrl),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. Full-Screen Viewfinder (with live Portrait Bokeh blur if Portrait effect or Blur BG is active)
+              if (ready)
+                LayoutBuilder(
+                  builder: (ctx, box) {
+                    final previewSize = ctrl.value.previewSize;
+                    final previewW = previewSize != null ? previewSize.height : box.maxWidth;
+                    final previewH = previewSize != null ? previewSize.width : box.maxHeight;
+                    final isPortraitBlur = _effectIndex == 1 || _bgIndex == 1;
+                    Widget camWidget = ColorFiltered(
+                      colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix),
+                      child: CameraPreview(ctrl),
+                    );
+                    if (isPortraitBlur) {
+                      camWidget = Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: camWidget),
+                          Center(
+                            child: ClipOval(
+                              child: SizedBox(width: previewW * 0.72, height: previewH * 0.68, child: camWidget),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return GestureDetector(
+                      onDoubleTap: _switchCamera,
+                      onTapDown: (d) => _onTapFocus(d, box),
+                      onScaleStart: (_) => _baseZoom = _zoomNotifier.value,
+                      onScaleUpdate: (d) {
+                        if (d.pointerCount >= 2 || (d.scale - 1.0).abs() > 0.01) {
+                          _setZoomInstant(_baseZoom * d.scale);
+                        }
+                      },
+                      child: ClipRect(
+                        child: FittedBox(
+                          fit: BoxFit.cover,
+                          child: SizedBox(width: previewW, height: previewH, child: camWidget),
+                        ),
+                      ),
+                    );
+                  },
+                )
+              else if (_initError != null)
+                Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_initError!, style: const TextStyle(color: Colors.white70))))
+              else
+                const Center(child: CircularProgressIndicator(color: Colors.white)),
+
+              // Dual Camera Overlay (Works for Video & Photo)
+              if (ready && _dualMode != _DualMode.off)
+                IgnorePointer(
+                  child: (_dualMode == _DualMode.circleBottomRight || _dualMode == _DualMode.circleTopRight)
+                      ? Align(
+                          alignment: _dualMode == _DualMode.circleBottomRight ? Alignment.bottomRight : Alignment.topRight,
+                          child: Container(
+                            width: 118, height: 118,
+                            margin: EdgeInsets.only(
+                              top: _dualMode == _DualMode.circleTopRight ? 68 : 0,
+                              bottom: _dualMode == _DualMode.circleBottomRight ? 165 : 0,
+                              right: 16,
+                            ),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.black87,
+                              border: Border.all(color: Colors.white, width: 2.5),
+                            ),
+                            child: ClipOval(
+                              child: _secondaryController != null && _secondaryController!.value.isInitialized
+                                  ? CameraPreview(_secondaryController!)
+                                  : const Center(child: Icon(Icons.person_rounded, color: Colors.white70, size: 38)),
+                            ),
+                          ),
+                        )
+                      : (_dualMode == _DualMode.splitHorizontal
+                          ? Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Container(
+                                height: MediaQuery.of(context).size.height * 0.44,
+                                decoration: const BoxDecoration(color: Colors.black54, border: Border(top: BorderSide(color: Colors.white, width: 2))),
+                                child: _secondaryController != null && _secondaryController!.value.isInitialized
+                                    ? CameraPreview(_secondaryController!)
+                                    : const Center(child: Icon(Icons.cameraswitch_rounded, color: Colors.white70, size: 42)),
+                              ),
+                            )
+                          : Align(
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                width: MediaQuery.of(context).size.width * 0.5,
+                                decoration: const BoxDecoration(color: Colors.black54, border: Border(left: BorderSide(color: Colors.white, width: 2))),
+                                child: _secondaryController != null && _secondaryController!.value.isInitialized
+                                    ? CameraPreview(_secondaryController!)
+                                    : const Center(child: Icon(Icons.cameraswitch_rounded, color: Colors.white70, size: 42)),
+                              ),
+                            )),
+                ),
+
+              _buildLiveEffectAndBgOverlay(),
+
+              if (_frontFlashOverlay) Container(color: Colors.white.withValues(alpha: 0.92)),
+
+              // Center Popup Dialog for Choosing Dual Camera Layout Mode
+              if (_showDualDialog)
+                Center(
+                  child: Container(
+                    width: 280,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: const Color(0xEE111827),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(color: Colors.white24, width: 1.2),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(tr('وضع الكاميرا المزدوجة', 'Dual Camera Mode'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                        const SizedBox(height: 12),
+                        for (final item in [
+                          [_DualMode.off, Icons.crop_square_rounded, tr('إيقاف', 'Off')],
+                          [_DualMode.circleBottomRight, Icons.lens_rounded, tr('دائرة أسفل اليمين', 'Circle Bottom-Right')],
+                          [_DualMode.circleTopRight, Icons.radio_button_checked_rounded, tr('دائرة أعلى اليمين', 'Circle Top-Right')],
+                          [_DualMode.splitHorizontal, Icons.splitscreen_rounded, tr('انقسام أفقي (أعلى / أسفل)', 'Split Top / Bottom')],
+                          [_DualMode.splitVertical, Icons.vertical_split_rounded, tr('انقسام عمودي (يمين / يسار)', 'Split Left / Right')],
+                        ])
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _selectDualMode(item[0] as _DualMode),
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(vertical: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: _dualMode == item[0] ? const Color(0xFF2563EB).withValues(alpha: 0.35) : Colors.white10,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: _dualMode == item[0] ? const Color(0xFFFACC15) : Colors.transparent, width: 1.5),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(item[1] as IconData, color: _dualMode == item[0] ? const Color(0xFFFACC15) : Colors.white70, size: 22),
+                                  const SizedBox(width: 10),
+                                  Expanded(child: Text(item[2] as String, style: TextStyle(color: Colors.white, fontWeight: _dualMode == item[0] ? FontWeight.bold : FontWeight.normal, fontSize: 13.5))),
+                                  if (_dualMode == item[0]) const Icon(Icons.check_circle_rounded, color: Color(0xFFFACC15), size: 20),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              if (_capturingDual)
+                Container(
+                  color: Colors.black54,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(20)),
+                      child: Text(tr('جارٍ التقاط الكاميرا المزدوجة...', 'Capturing Dual Camera...'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    ),
+                  ),
+                ),
+
+              if (_focusPoint != null)
+                Positioned(
+                  left: _focusPoint!.dx - 32,
+                  top: _focusPoint!.dy - 32,
+                  child: Container(width: 64, height: 64, decoration: BoxDecoration(border: Border.all(color: const Color(0xFFFACC15), width: 2), shape: BoxShape.circle)),
+                ),
+
+              // 2. Clean Top Bar (Filters on left, Dual Camera + Flash)
+              Positioned(
+                top: 8, left: 12, right: 12,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                    if (_isRecording)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(16)),
+                        child: Text('00:${_recSeconds.toString().padLeft(2, '0')}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                      ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(24)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_cameras.length > 1)
+                            IconButton(
+                              icon: Icon(
+                                _dualMode == _DualMode.off ? Icons.picture_in_picture_alt_outlined : Icons.picture_in_picture_alt_rounded,
+                                color: _dualMode == _DualMode.off ? Colors.white : const Color(0xFFFACC15),
+                                size: 22,
+                              ),
+                              onPressed: () => setState(() => _showDualDialog = !_showDualDialog),
+                            ),
+                          IconButton(
+                            icon: Icon(
+                              _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : Icons.flash_on_rounded),
+                              color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
+                              size: 22,
+                            ),
+                            onPressed: _cycleFlash,
+                          ),
+                          IconButton(
+                            icon: Icon(Icons.blur_circular_rounded, color: _showFiltersBar || _filterIndex > 0 ? const Color(0xFFFACC15) : Colors.white, size: 24),
+                            onPressed: () => setState(() => _showFiltersBar = !_showFiltersBar),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // 3. Bottom Controls
+              Positioned(
+                left: 0, right: 0, bottom: 12,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_showFiltersBar)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: SizedBox(
+                          height: 52,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            itemCount: _proFilters.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 12),
+                            itemBuilder: (_, idx) {
+                              final selected = idx == _filterIndex;
+                              final f = _proFilters[idx];
+                              return GestureDetector(
+                                onTap: () => setState(() => _filterIndex = idx),
+                                child: Container(
+                                  width: 46, height: 46,
+                                  padding: const EdgeInsets.all(2.5),
+                                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: selected ? const Color(0xFFFACC15) : Colors.white54, width: selected ? 2.5 : 1.2)),
+                                  child: Container(
+                                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [f.badgeColor, f.badgeColor.withValues(alpha: 0.45)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+
+                    if (_creativeStudioOpen)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: SizedBox(
+                          height: 70,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            itemCount: activeCreativeList.length,
+                            separatorBuilder: (_, __) => const SizedBox(width: 12),
+                            itemBuilder: (_, idx) {
+                              final selected = idx == activeCreativeIdx;
+                              final item = activeCreativeList[idx];
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    if (_creativeTab == 0) {
+                                      _effectIndex = idx;
+                                    } else {
+                                      _bgIndex = idx;
+                                    }
+                                  });
+                                },
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 46, height: 46,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(colors: item.colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                                        border: Border.all(color: selected ? const Color(0xFFFACC15) : Colors.white54, width: selected ? 2.5 : 1.2),
+                                      ),
+                                      child: Icon(item.icon, color: Colors.white, size: 22),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(tr(item.ar, item.en), style: TextStyle(color: selected ? const Color(0xFFFACC15) : Colors.white, fontSize: 10.5, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+
+                    if (ready && stops.isNotEmpty && !_creativeStudioOpen)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _zoomNotifier,
+                            builder: (_, zVal, __) => Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: stops.map((s) {
+                                  final active = (zVal - s).abs() < 0.35;
+                                  final label = s < 1.0 ? '.${(s * 10).round()}' : (active ? '${zVal.toStringAsFixed(zVal == zVal.roundToDouble() ? 0 : 1)}x' : '${s.toInt()}');
+                                  return GestureDetector(
+                                    onTap: () => _setZoomInstant(s),
+                                    child: Container(
+                                      width: 34, height: 34,
+                                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(shape: BoxShape.circle, color: active ? Colors.white24 : Colors.transparent),
+                                      child: Text(label, style: TextStyle(color: active ? const Color(0xFFFACC15) : Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                                    ),
+                                  );
+                                }).toList(),
                               ),
                             ),
                           ),
                         ),
-                      );
-                    },
-                  )
-                else if (_initError != null)
-                  Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_initError!, style: const TextStyle(color: Colors.white70))))
-                else
-                  const Center(child: CircularProgressIndicator(color: Colors.white)),
-
-                // Dual Camera Live Overlay Preview
-                if (ready && _dualMode != _DualMode.off)
-                  IgnorePointer(
-                    child: _dualMode == _DualMode.pip
-                        ? Align(
-                            alignment: Alignment.topRight,
-                            child: Container(
-                              width: 112, height: 152,
-                              margin: const EdgeInsets.only(top: 68, right: 16),
-                              decoration: BoxDecoration(
-                                color: Colors.black87,
-                                borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: Colors.white, width: 2),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(16),
-                                child: _secondaryController != null && _secondaryController!.value.isInitialized
-                                    ? CameraPreview(_secondaryController!)
-                                    : Center(child: Icon(Icons.person_rounded, color: Colors.white70, size: 36)),
-                              ),
-                            ),
-                          )
-                        : (_dualMode == _DualMode.splitHorizontal
-                            ? Align(
-                                alignment: Alignment.bottomCenter,
-                                child: Container(
-                                  height: MediaQuery.of(context).size.height * 0.44,
-                                  decoration: const BoxDecoration(
-                                    color: Colors.black54,
-                                    border: Border(top: BorderSide(color: Colors.white, width: 2)),
-                                  ),
-                                  child: _secondaryController != null && _secondaryController!.value.isInitialized
-                                      ? CameraPreview(_secondaryController!)
-                                      : const Center(child: Icon(Icons.cameraswitch_rounded, color: Colors.white70, size: 42)),
-                                ),
-                              )
-                            : Align(
-                                alignment: Alignment.centerRight,
-                                child: Container(
-                                  width: MediaQuery.of(context).size.width * 0.5,
-                                  decoration: const BoxDecoration(
-                                    color: Colors.black54,
-                                    border: Border(left: BorderSide(color: Colors.white, width: 2)),
-                                  ),
-                                  child: _secondaryController != null && _secondaryController!.value.isInitialized
-                                      ? CameraPreview(_secondaryController!)
-                                      : const Center(child: Icon(Icons.cameraswitch_rounded, color: Colors.white70, size: 42)),
-                                ),
-                              )),
-                  ),
-
-                // Live Effects & Backgrounds Layer
-                _buildLiveEffectAndBgOverlay(),
-
-                if (_frontFlashOverlay) Container(color: Colors.white.withValues(alpha: 0.92)),
-
-                if (_capturingDual)
-                  Container(
-                    color: Colors.black54,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(20)),
-                        child: Text(tr('جارٍ التقاط الكاميرا المزدوجة...', 'Capturing Dual Camera...'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       ),
-                    ),
-                  ),
 
-                if (_focusPoint != null)
-                  Positioned(
-                    left: _focusPoint!.dx - 32,
-                    top: _focusPoint!.dy - 32,
-                    child: Container(
-                      width: 64, height: 64,
-                      decoration: BoxDecoration(border: Border.all(color: const Color(0xFFFACC15), width: 2), shape: BoxShape.circle),
-                    ),
-                  ),
-
-                // 2. Clean Top Bar (No 1080p text; Dual Camera + Flash + Filters on left)
-                Positioned(
-                  top: 8, left: 12, right: 12,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        style: IconButton.styleFrom(backgroundColor: Colors.black45),
-                        icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                      if (_isRecording)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                          decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(16)),
-                          child: Text('00:${_recSeconds.toString().padLeft(2, '0')}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                        ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                        decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(24)),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             if (_cameras.length > 1)
                               IconButton(
-                                icon: Icon(
-                                  _dualMode == _DualMode.off
-                                      ? Icons.picture_in_picture_alt_outlined
-                                      : (_dualMode == _DualMode.pip
-                                          ? Icons.picture_in_picture_alt_rounded
-                                          : (_dualMode == _DualMode.splitHorizontal
-                                              ? Icons.splitscreen_rounded
-                                              : Icons.vertical_split_rounded)),
-                                  color: _dualMode == _DualMode.off ? Colors.white : const Color(0xFFFACC15),
-                                  size: 22,
-                                ),
-                                onPressed: _cycleDualMode,
-                              ),
-                            IconButton(
-                              icon: Icon(
-                                _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : Icons.flash_on_rounded),
-                                color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
-                                size: 22,
-                              ),
-                              onPressed: _cycleFlash,
-                            ),
-                            IconButton(
-                              icon: Icon(Icons.blur_circular_rounded, color: _showFiltersBar || _filterIndex > 0 ? const Color(0xFFFACC15) : Colors.white, size: 24),
-                              onPressed: () => setState(() => _showFiltersBar = !_showFiltersBar),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // 3. Bottom Controls
-                Positioned(
-                  left: 0, right: 0, bottom: 12,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Filter circles bar (when top filter button is toggled)
-                      if (_showFiltersBar)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: SizedBox(
-                            height: 52,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
-                              itemCount: _proFilters.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 12),
-                              itemBuilder: (_, idx) {
-                                final selected = idx == _filterIndex;
-                                final f = _proFilters[idx];
-                                return GestureDetector(
-                                  onTap: () => setState(() => _filterIndex = idx),
-                                  child: Container(
-                                    width: 46, height: 46,
-                                    padding: const EdgeInsets.all(2.5),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: selected ? const Color(0xFFFACC15) : Colors.white54, width: selected ? 2.5 : 1.2),
-                                    ),
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        gradient: LinearGradient(colors: [f.badgeColor, f.badgeColor.withValues(alpha: 0.45)], begin: Alignment.topLeft, end: Alignment.bottomRight),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-
-                      // Creative Studio Carousel (Effects / Backgrounds when bottom-right sparkle icon is tapped)
-                      if (_creativeStudioOpen)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: SizedBox(
-                            height: 70,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
-                              itemCount: activeCreativeList.length,
-                              separatorBuilder: (_, __) => const SizedBox(width: 12),
-                              itemBuilder: (_, idx) {
-                                final selected = idx == activeCreativeIdx;
-                                final item = activeCreativeList[idx];
-                                return GestureDetector(
-                                  onTap: () {
-                                    setState(() {
-                                      if (_creativeTab == 0) {
-                                        _effectIndex = idx;
-                                      } else {
-                                        _bgIndex = idx;
-                                      }
-                                    });
-                                  },
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Container(
-                                        width: 46, height: 46,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: item.color.withValues(alpha: 0.85),
-                                          border: Border.all(color: selected ? const Color(0xFFFACC15) : Colors.white54, width: selected ? 2.5 : 1.2),
-                                        ),
-                                        child: Icon(item.icon, color: idx == 1 && _creativeTab == 1 ? Colors.black87 : Colors.white, size: 22),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(tr(item.ar, item.en), style: TextStyle(color: selected ? const Color(0xFFFACC15) : Colors.white, fontSize: 10.5, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-
-                      // Zoom Stops Pill (only when creative studio is closed)
-                      if (ready && stops.isNotEmpty && !_creativeStudioOpen)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 16),
-                          child: Directionality(
-                            textDirection: TextDirection.ltr,
-                            child: ValueListenableBuilder<double>(
-                              valueListenable: _zoomNotifier,
-                              builder: (_, zVal, __) => Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: stops.map((s) {
-                                    final active = (zVal - s).abs() < 0.35;
-                                    final label = s < 1.0 ? '.${(s * 10).round()}' : (active ? '${zVal.toStringAsFixed(zVal == zVal.roundToDouble() ? 0 : 1)}x' : '${s.toInt()}');
-                                    return GestureDetector(
-                                      onTap: () => _setZoomInstant(s),
-                                      child: Container(
-                                        width: 34, height: 34,
-                                        margin: const EdgeInsets.symmetric(horizontal: 2),
-                                        alignment: Alignment.center,
-                                        decoration: BoxDecoration(shape: BoxShape.circle, color: active ? Colors.white24 : Colors.transparent),
-                                        child: Text(label, style: TextStyle(color: active ? const Color(0xFFFACC15) : Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                      // Shutter Row: [Effects Sparkle Icon on Bottom-Right] - [Shutter] - [Switch Camera]
-                      Directionality(
-                        textDirection: TextDirection.ltr,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              if (_cameras.length > 1)
-                                IconButton(
-                                  style: IconButton.styleFrom(backgroundColor: Colors.black45, padding: const EdgeInsets.all(12)),
-                                  icon: const Icon(Icons.sync_rounded, color: Colors.white, size: 26),
-                                  onPressed: _switchCamera,
-                                )
-                              else
-                                const SizedBox(width: 48),
-                              GestureDetector(
-                                onTap: (_isVideoMode && !_creativeStudioOpen) ? _toggleVideoRecording : _capturePhoto,
+                                style: IconButton.styleFrom(backgroundColor: Colors.black45, padding: const EdgeInsets.all(12)),
+                                icon: const Icon(Icons.sync_rounded, color: Colors.white, size: 26),
+                                onPressed: _switchCamera,
+                              )
+                            else
+                              const SizedBox(width: 48),
+                            GestureDetector(
+                              onTap: _isVideoMode ? _toggleVideoRecording : _capturePhoto,
+                              child: Container(
+                                width: 74, height: 74,
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3.5)),
                                 child: Container(
-                                  width: 74, height: 74,
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 3.5)),
-                                  child: Container(
-                                    decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                                    child: (_isVideoMode && !_creativeStudioOpen)
-                                        ? Center(
-                                            child: AnimatedContainer(
-                                              duration: const Duration(milliseconds: 180),
-                                              width: _isRecording ? 24 : 28,
-                                              height: _isRecording ? 24 : 28,
-                                              decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(_isRecording ? 6 : 20)),
-                                            ),
-                                          )
-                                        : null,
-                                  ),
+                                  decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+                                  child: _isVideoMode
+                                      ? Center(
+                                          child: AnimatedContainer(
+                                            duration: const Duration(milliseconds: 180),
+                                            width: _isRecording ? 24 : 28,
+                                            height: _isRecording ? 24 : 28,
+                                            decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(_isRecording ? 6 : 20)),
+                                          ),
+                                        )
+                                      : null,
                                 ),
                               ),
-                              // Bottom-Right Effects Icon (icon only, no label)
-                              IconButton(
-                                style: IconButton.styleFrom(
-                                  backgroundColor: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? const Color(0xFFFACC15) : Colors.black45,
-                                  padding: const EdgeInsets.all(12),
-                                ),
-                                icon: Icon(
-                                  Icons.auto_awesome_rounded,
-                                  color: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? Colors.black : Colors.white,
-                                  size: 26,
-                                ),
-                                onPressed: () => setState(() => _creativeStudioOpen = !_creativeStudioOpen),
+                            ),
+                            IconButton(
+                              style: IconButton.styleFrom(
+                                backgroundColor: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? const Color(0xFFFACC15) : Colors.black45,
+                                padding: const EdgeInsets.all(12),
                               ),
-                            ],
-                          ),
+                              icon: Icon(
+                                Icons.auto_awesome_rounded,
+                                color: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? Colors.black : Colors.white,
+                                size: 26,
+                              ),
+                              onPressed: () => setState(() => _creativeStudioOpen = !_creativeStudioOpen),
+                            ),
+                          ],
                         ),
                       ),
+                    ),
 
-                      const SizedBox(height: 10),
-
-                      // Bottom Tabs: either [Effects | Backgrounds] when studio is open, or [Photo | Video]
-                      if (_creativeStudioOpen)
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            GestureDetector(
-                              onTap: () => setState(() => _creativeTab = 0),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                                child: Text(
-                                  tr('التأثيرات', 'Effects'),
-                                  style: TextStyle(color: _creativeTab == 0 ? const Color(0xFFFACC15) : Colors.white70, fontWeight: _creativeTab == 0 ? FontWeight.bold : FontWeight.normal, fontSize: 15),
-                                ),
-                              ),
+                    const SizedBox(height: 10),
+                    if (_creativeStudioOpen)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          GestureDetector(
+                            onTap: () => setState(() => _creativeTab = 0),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              child: Text(tr('التأثيرات', 'Effects'), style: TextStyle(color: _creativeTab == 0 ? const Color(0xFFFACC15) : Colors.white70, fontWeight: _creativeTab == 0 ? FontWeight.bold : FontWeight.normal, fontSize: 15)),
                             ),
-                            GestureDetector(
-                              onTap: () => setState(() => _creativeTab = 1),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                                child: Text(
-                                  tr('الخلفيات', 'Backgrounds'),
-                                  style: TextStyle(color: _creativeTab == 1 ? const Color(0xFFFACC15) : Colors.white70, fontWeight: _creativeTab == 1 ? FontWeight.bold : FontWeight.normal, fontSize: 15),
-                                ),
-                              ),
+                          ),
+                          GestureDetector(
+                            onTap: () => setState(() => _creativeTab = 1),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              child: Text(tr('الخلفيات', 'Backgrounds'), style: TextStyle(color: _creativeTab == 1 ? const Color(0xFFFACC15) : Colors.white70, fontWeight: _creativeTab == 1 ? FontWeight.bold : FontWeight.normal, fontSize: 15)),
                             ),
-                          ],
-                        )
-                      else
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            GestureDetector(
-                              onTap: _isRecording ? null : () => setState(() => _isVideoMode = false),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                                child: Text(
-                                  tr('صورة', 'Photo'),
-                                  style: TextStyle(color: !_isVideoMode ? const Color(0xFFFACC15) : Colors.white70, fontWeight: !_isVideoMode ? FontWeight.bold : FontWeight.normal, fontSize: 15),
-                                ),
-                              ),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          GestureDetector(
+                            onTap: _isRecording ? null : () => setState(() => _isVideoMode = false),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              child: Text(tr('صورة', 'Photo'), style: TextStyle(color: !_isVideoMode ? const Color(0xFFFACC15) : Colors.white70, fontWeight: !_isVideoMode ? FontWeight.bold : FontWeight.normal, fontSize: 15)),
                             ),
-                            GestureDetector(
-                              onTap: _isRecording ? null : () => setState(() => _isVideoMode = true),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                                child: Text(
-                                  tr('فيديو', 'Video'),
-                                  style: TextStyle(color: _isVideoMode ? const Color(0xFFFACC15) : Colors.white70, fontWeight: _isVideoMode ? FontWeight.bold : FontWeight.normal, fontSize: 15),
-                                ),
-                              ),
+                          ),
+                          GestureDetector(
+                            onTap: _isRecording ? null : () => setState(() => _isVideoMode = true),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                              child: Text(tr('فيديو', 'Video'), style: TextStyle(color: _isVideoMode ? const Color(0xFFFACC15) : Colors.white70, fontWeight: _isVideoMode ? FontWeight.bold : FontWeight.normal, fontSize: 15)),
                             ),
-                          ],
-                        ),
-                    ],
-                  ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

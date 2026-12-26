@@ -1138,7 +1138,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '156' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '157' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1160,7 +1160,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '156');
+        await p.setString('fsi_prompted_build', '157');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -2894,7 +2894,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), padding: const EdgeInsets.symmetric(vertical: 12)),
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2563EB), padding: const EdgeInsets.symmetric(vertical: 12)),
                           onPressed: () => _shareQrAsImage(qrData),
                           icon: const Icon(Icons.share_rounded, size: 19),
                           label: Text(tr('مشاركة صورة QR عبر واتساب وغيره', 'Share QR Image')),
@@ -3341,7 +3341,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v4.8.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v4.8.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3360,7 +3360,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (4.8.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (4.8.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5530,16 +5530,34 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   late final VideoPlayerController _ctrl;
   bool _ready = false;
   bool _muted = false;
+  bool _showOverlay = true;
+  bool _forcedLandscape = false;
+  Timer? _hideTimer;
+
+  void _resetHideTimer() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _ctrl.value.isPlaying) {
+        setState(() => _showOverlay = false);
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     unawaited(WakelockPlus.enable());
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     _ctrl = VideoPlayerController.file(File(widget.videoPath))
       ..initialize().then((_) {
         if (mounted) {
           setState(() => _ready = true);
           _ctrl.play();
+          _resetHideTimer();
         }
       });
     _ctrl.addListener(() {
@@ -5549,6 +5567,8 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     unawaited(WakelockPlus.disable());
     _ctrl.dispose();
     super.dispose();
@@ -5562,128 +5582,150 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
     final ar = widget.isArabic;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black87,
-        foregroundColor: Colors.white,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() => _showOverlay = !_showOverlay);
+          if (_showOverlay) _resetHideTimer();
+        },
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Text(widget.senderName,
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-            Text(widget.sentTime,
-                style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.download_rounded),
-            tooltip: tr('حفظ في المعرض', 'Save to Gallery'),
-            onPressed: () => _saveMediaToPublicGallery(context, widget.videoPath, true, ar),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: _ready
-              ? Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: SizedBox.expand(
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: SizedBox(
-                            width: _ctrl.value.size.width > 0 ? _ctrl.value.size.width : 1080,
-                            height: _ctrl.value.size.height > 0 ? _ctrl.value.size.height : 1920,
-                            child: VideoPlayer(_ctrl),
+            Center(
+              child: _ready
+                  ? AspectRatio(
+                      aspectRatio: _ctrl.value.aspectRatio > 0 ? _ctrl.value.aspectRatio : 16 / 9,
+                      child: VideoPlayer(_ctrl),
+                    )
+                  : const CircularProgressIndicator(color: Colors.white),
+            ),
+            if (_showOverlay)
+              Positioned(
+                top: 0, left: 0, right: 0,
+                child: Container(
+                  color: Colors.black54,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(widget.senderName, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
+                              Text(widget.sentTime, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                            ],
                           ),
                         ),
-                      ),
+                        IconButton(
+                          icon: const Icon(Icons.screen_rotation_rounded, color: Colors.white),
+                          onPressed: () {
+                            _forcedLandscape = !_forcedLandscape;
+                            SystemChrome.setPreferredOrientations(
+                              _forcedLandscape
+                                  ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
+                                  : [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+                            );
+                            _resetHideTimer();
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.download_rounded, color: Colors.white),
+                          onPressed: () => _saveMediaToPublicGallery(context, widget.videoPath, true, ar),
+                        ),
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Row(
-                        children: [
-                          Text(_fmt(_ctrl.value.position),
-                              style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                              child: VideoProgressIndicator(
-                                _ctrl,
-                                allowScrubbing: true,
-                                colors: const VideoProgressColors(
-                                  playedColor: Color(0xFF0F172A),
-                                  bufferedColor: Colors.white24,
-                                  backgroundColor: Colors.white12,
+                  ),
+                ),
+              ),
+            if (_showOverlay && _ready)
+              Positioned(
+                left: 0, right: 0, bottom: 0,
+                child: Container(
+                  color: Colors.black54,
+                  padding: const EdgeInsets.only(top: 6),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Row(
+                            children: [
+                              Text(_fmt(_ctrl.value.position), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: VideoProgressIndicator(
+                                    _ctrl,
+                                    allowScrubbing: true,
+                                    colors: const VideoProgressColors(
+                                      playedColor: Color(0xFF2563EB),
+                                      bufferedColor: Colors.white24,
+                                      backgroundColor: Colors.white12,
+                                    ),
+                                  ),
                                 ),
                               ),
+                              Text(_fmt(_ctrl.value.duration), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [
+                            IconButton(
+                              iconSize: 30, color: Colors.white,
+                              icon: const Icon(Icons.replay_10_rounded),
+                              onPressed: () {
+                                final t = _ctrl.value.position - const Duration(seconds: 10);
+                                _ctrl.seekTo(t < Duration.zero ? Duration.zero : t);
+                                _resetHideTimer();
+                              },
                             ),
-                          ),
-                          Text(_fmt(_ctrl.value.duration),
-                              style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                        ],
-                      ),
+                            IconButton(
+                              iconSize: 50, color: Colors.white,
+                              icon: Icon(_ctrl.value.isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_fill_rounded),
+                              onPressed: () {
+                                setState(() { _ctrl.value.isPlaying ? _ctrl.pause() : _ctrl.play(); });
+                                _resetHideTimer();
+                              },
+                            ),
+                            IconButton(
+                              iconSize: 30, color: Colors.white,
+                              icon: const Icon(Icons.forward_10_rounded),
+                              onPressed: () {
+                                final t = _ctrl.value.position + const Duration(seconds: 10);
+                                _ctrl.seekTo(t > _ctrl.value.duration ? _ctrl.value.duration : t);
+                                _resetHideTimer();
+                              },
+                            ),
+                            IconButton(
+                              iconSize: 26, color: Colors.white,
+                              icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
+                              onPressed: () {
+                                setState(() { _muted = !_muted; _ctrl.setVolume(_muted ? 0.0 : 1.0); });
+                                _resetHideTimer();
+                              },
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          IconButton(
-                            iconSize: 32,
-                            color: Colors.white,
-                            icon: const Icon(Icons.replay_10_rounded),
-                            onPressed: () {
-                              final target = _ctrl.value.position - const Duration(seconds: 10);
-                              _ctrl.seekTo(target < Duration.zero ? Duration.zero : target);
-                            },
-                          ),
-                          IconButton(
-                            iconSize: 52,
-                            color: Colors.white,
-                            icon: Icon(_ctrl.value.isPlaying
-                                ? Icons.pause_circle_filled_rounded
-                                : Icons.play_circle_fill_rounded),
-                            onPressed: () {
-                              setState(() {
-                                _ctrl.value.isPlaying ? _ctrl.pause() : _ctrl.play();
-                              });
-                            },
-                          ),
-                          IconButton(
-                            iconSize: 32,
-                            color: Colors.white,
-                            icon: const Icon(Icons.forward_10_rounded),
-                            onPressed: () {
-                              final target = _ctrl.value.position + const Duration(seconds: 10);
-                              _ctrl.seekTo(target > _ctrl.value.duration ? _ctrl.value.duration : target);
-                            },
-                          ),
-                          IconButton(
-                            iconSize: 28,
-                            color: Colors.white,
-                            icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
-                            onPressed: () {
-                              setState(() {
-                                _ctrl.setVolume(_muted ? 0.0 : 1.0);
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                )
-              : const CircularProgressIndicator(color: Colors.white),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
 }
-
-
-
 
 class _VideoThumbPreview extends StatefulWidget {
   final String filePath;
