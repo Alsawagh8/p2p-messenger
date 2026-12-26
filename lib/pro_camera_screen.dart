@@ -182,8 +182,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
 
   Future<void> _cycleFlash() async {
     final next = _flashMode == FlashMode.off
-        ? FlashMode.always
-        : (_flashMode == FlashMode.always ? FlashMode.auto : (_flashMode == FlashMode.auto ? FlashMode.torch : FlashMode.off));
+        ? FlashMode.torch
+        : (_flashMode == FlashMode.torch ? FlashMode.auto : FlashMode.off);
     setState(() => _flashMode = next);
     try {
       await _controller?.setFlashMode(next);
@@ -393,7 +393,11 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                         children: [
                           IconButton(
                             icon: Icon(
-                              _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : (_flashMode == FlashMode.torch ? Icons.highlight_rounded : Icons.flash_on_rounded)),
+                              _flashMode == FlashMode.off
+                                  ? Icons.flash_off_rounded
+                                  : (_flashMode == FlashMode.auto
+                                      ? Icons.flash_auto_rounded
+                                      : Icons.flash_on_rounded),
                               color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
                               size: 22,
                             ),
