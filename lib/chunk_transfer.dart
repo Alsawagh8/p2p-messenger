@@ -4,8 +4,8 @@ import 'package:path_provider/path_provider.dart';
 import 'security_upgrade.dart';
 
 class ChunkedFileAssembler {
-  static const int chunkByteSize = 220 * 1024; // 220 KB optimal for 4G/5G cellular packets
-  static const int directInlineLimit = 384 * 1024; // Files <= 384 KB go inline directly
+  static const int chunkByteSize = 512 * 1024; // 220 KB optimal for 4G/5G cellular packets
+  static const int directInlineLimit = 5 * 1024 * 1024; // Files <= 384 KB go inline directly
 
   static Future<String?> storeIncomingChunk({
     required String msgId,
