@@ -1208,7 +1208,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.2.6_191';
+      const currentVerTag = 'v5.2.7_192';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1380,18 +1380,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final packetJson = env['packet'] ?? '';
       if (fromId.isEmpty || fromPub.isEmpty) return;
 
-      final decStr = ForwardSecrecyRatchet.unwrapPlaintext(_mySecretKey, fromPub, _crypto.decryptText(_mySecretKey, fromPub, packetJson));
+      final decStr = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
       final Map<String, dynamic> rawDec = decStr.trimLeft().startsWith('{')
           ? (jsonDecode(decStr) as Map<String, dynamic>)
           : <String, dynamic>{'text': decStr};
       if (rawDec.containsKey('error')) return;
       final decMap = Map<String, dynamic>.from(rawDec);
-      var innerText = decMap['text'];
-      if (innerText is String) {
-        final unwrapped = ForwardSecrecyRatchet.unwrapPlaintext(_mySecretKey, fromPub, innerText);
-        decMap['text'] = unwrapped;
-        innerText = unwrapped;
-      }
+      final innerText = decMap['text'];
       if (innerText is String && innerText.trimLeft().startsWith('{') && innerText.trimRight().endsWith('}')) {
         try {
           final parsedInner = jsonDecode(innerText);
@@ -1929,8 +1924,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       return anyOk;
     }
-    final ratchetedText = ForwardSecrecyRatchet.wrapPlaintext(_mySecretKey, peer.publicKeyB64, msg.text);
-    final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, ratchetedText);
+    final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
 
 
 
@@ -3564,7 +3558,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.2.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.2.7 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3583,7 +3577,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.2.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.2.7)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
