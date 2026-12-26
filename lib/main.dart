@@ -1101,25 +1101,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final baseDone = p.getBool('first_install_perms_done') ?? false;
-      if (!baseDone) {
-        await Permission.camera.request();
-        await Permission.microphone.request();
-        await Permission.photos.request();
-        await Permission.videos.request();
-        await Permission.audio.request();
-        await p.setBool('first_install_perms_done', true);
-      }
-      final info = await PackageInfo.fromPlatform();
-      final permKey = 'fsi_prompt_build_${info.buildNumber}';
-      final allDone = p.getBool(permKey) ?? false;
-      if (!allDone && mounted && !_fsiDialogShowing) {
+      const currentVerTag = 'v5.0.6_174';
+      final shownVer = p.getString('fsi_mandatory_ver') ?? '';
+      if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
-        if (!mounted) {
-          _fsiDialogShowing = false;
-          return;
-        }
-        final ar = widget.isArabic;
         final allow = await showDialog<bool>(
           context: context,
           barrierDismissible: false,
@@ -1139,17 +1124,26 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setBool(permKey, true);
+        await p.setString('fsi_mandatory_ver', currentVerTag);
         if (allow == true && Platform.isAndroid) {
-          await p.setBool('fsi_screen_confirm_v1', true);
-          const intent = AndroidIntent(
-            action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
-            data: 'package:io.github.alsawagh8.p2p_messenger',
-          );
-          await intent.launch();
+          try {
+            const intent = AndroidIntent(
+              action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
+              data: 'package:io.github.alsawagh8.p2p_messenger',
+            );
+            await intent.launch();
+          } catch (_) {}
         }
       }
-
+      final baseDone = p.getBool('first_install_perms_done') ?? false;
+      if (!baseDone) {
+        await p.setBool('first_install_perms_done', true);
+        try { await Permission.camera.request(); } catch (_) {}
+        try { await Permission.microphone.request(); } catch (_) {}
+        try { await Permission.photos.request(); } catch (_) {}
+        try { await Permission.videos.request(); } catch (_) {}
+        try { await Permission.audio.request(); } catch (_) {}
+      }
 
       final prevCoreGranted = p.getBool('core_perms_granted') ?? false;
       final notifGranted = await Permission.notification.isGranted;
@@ -3326,7 +3320,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.0.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.0.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3345,7 +3339,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.0.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.0.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
