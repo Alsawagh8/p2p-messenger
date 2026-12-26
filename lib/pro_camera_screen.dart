@@ -1,3 +1,4 @@
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -109,10 +110,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   bool _frontFlashOverlay = false;
   String? _initError;
 
+  bool _actionLock = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(WakelockPlus.enable());
     _isVideoMode = widget.startInVideoMode;
     _initCameras();
   }
@@ -275,9 +279,14 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 
   Future<void> _switchCamera() async {
-    if (_cameras.length < 2 || _isRecording) return;
-    _camIdx = (_camIdx + 1) % _cameras.length;
-    await _startCamera(_camIdx);
+    if (_cameras.length < 2 || _isRecording || _actionLock) return;
+    _actionLock = true;
+    try {
+      _camIdx = (_camIdx + 1) % _cameras.length;
+      await _startCamera(_camIdx);
+    } finally {
+      _actionLock = false;
+    }
   }
 
   Future<void> _cycleFlash() async {
@@ -523,6 +532,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
 
   @override
   void dispose() {
+    unawaited(WakelockPlus.disable());
     WidgetsBinding.instance.removeObserver(this);
     _recTimer?.cancel();
     _focusHideTimer?.cancel();

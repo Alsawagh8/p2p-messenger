@@ -27,6 +27,7 @@ class LiveArProcessor {
   final SelfieSegmenter _segmenter = SelfieSegmenter(mode: SegmenterMode.stream, enableRawSizeMask: true);
   final FaceDetector _faceDetector = FaceDetector(options: FaceDetectorOptions(enableLandmarks: true, performanceMode: FaceDetectorMode.fast));
   bool _busy = false;
+  int _lastProcessedMs = 0;
   ui.Image? latestMask;
   TrackedFaceData? latestFace;
 
@@ -68,6 +69,9 @@ class LiveArProcessor {
     required VoidCallback onUpdated,
   }) async {
     if (_busy || (!needMask && !needFace)) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastProcessedMs < 85) return;
+    _lastProcessedMs = nowMs;
     _busy = true;
     try {
       final input = _buildInputImage(image, cam);
