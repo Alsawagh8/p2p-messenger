@@ -139,6 +139,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         },
       ],
       'sdpSemantics': 'unified-plan',
+      'bundlePolicy': 'max-bundle',
+      'rtcpMuxPolicy': 'require',
+      'iceCandidatePoolSize': 4,
     };
 
     _pc = await createPeerConnection(config);

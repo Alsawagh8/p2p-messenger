@@ -1,3 +1,5 @@
+import 'security_upgrade.dart';
+import 'chunk_transfer.dart';
 import 'pro_camera_screen.dart';
 import 'app_i18n.dart';
 import 'package:android_intent_plus/android_intent.dart';
@@ -1136,7 +1138,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '154' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '155' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1158,7 +1160,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '154');
+        await p.setString('fsi_prompted_build', '155');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -1298,7 +1300,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final packetJson = env['packet'] ?? '';
       if (fromId.isEmpty || fromPub.isEmpty) return;
 
-      final decStr = _crypto.decryptText(_mySecretKey, fromPub, packetJson);
+      final decStr = ForwardSecrecyRatchet.unwrapPlaintext(_mySecretKey, fromPub, _crypto.decryptText(_mySecretKey, fromPub, packetJson));
       final Map<String, dynamic> rawDec = decStr.trimLeft().startsWith('{')
           ? (jsonDecode(decStr) as Map<String, dynamic>)
           : <String, dynamic>{'text': decStr};
@@ -1536,7 +1538,24 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final fileB64 = env['fileB64'] as String?;
 
       String? savedFilePath;
-      if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
+      if (kind == 'FILE_CHUNK') {
+        final cIdx = (env['chunkIndex'] as num?)?.toInt() ?? 0;
+        final cTot = (env['totalChunks'] as num?)?.toInt() ?? 1;
+        final cHash = env['fileSha256'] as String?;
+        if (fileName == null || fileB64 == null || fileB64.isEmpty) return;
+        final assembled = await ChunkedFileAssembler.storeIncomingChunk(
+          msgId: msgId.toString(),
+          fileName: fileName,
+          chunkIndex: cIdx,
+          totalChunks: cTot,
+          chunkB64: fileB64,
+          expectedSha256: cHash,
+        );
+        if (assembled == null) {
+          return; // Waiting for remaining chunks
+        }
+        savedFilePath = assembled;
+      } else if (fileName != null && fileB64 != null && fileB64.isNotEmpty) {
         final dir = await getApplicationDocumentsDirectory();
         final f = File('${dir.path}/recv_${now}_$fileName');
         await f.writeAsBytes(base64Decode(fileB64));
@@ -1703,8 +1722,58 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       return anyOk;
     }
-    final packetJson =
-        _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
+    final ratchetedText = ForwardSecrecyRatchet.wrapPlaintext(_mySecretKey, peer.publicKeyB64, msg.text);
+    final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, ratchetedText);
+
+    if (msg.filePath != null && File(msg.filePath!).existsSync()) {
+      final rawBytes = await File(msg.filePath!).readAsBytes();
+      if (rawBytes.length > ChunkedFileAssembler.directInlineLimit && peer.irohId.isNotEmpty) {
+        final totalChunks = (rawBytes.length / ChunkedFileAssembler.chunkByteSize).ceil();
+        final fileHash = ForwardSecrecyRatchet.sha256Hex(rawBytes);
+        unawaited(_sendAnonymousWakePing(peer.nodeId));
+        for (int i = 0; i < totalChunks; i++) {
+          final start = i * ChunkedFileAssembler.chunkByteSize;
+          final end = (start + ChunkedFileAssembler.chunkByteSize) > rawBytes.length
+              ? rawBytes.length
+              : (start + ChunkedFileAssembler.chunkByteSize);
+          final chunkEnv = jsonEncode({
+            'kind': 'FILE_CHUNK',
+            'fromNodeId': _myNodeId,
+            'fromName': _myName,
+            'fromPublicKey': _myPublicKey,
+            'fromIrohId': _myIrohId,
+            'msgId': msg.id,
+            'packet': packetJson,
+            'fileName': msg.fileName,
+            'fileB64': base64Encode(rawBytes.sublist(start, end)),
+            'chunkIndex': i,
+            'totalChunks': totalChunks,
+            'fileSha256': fileHash,
+          });
+          bool chunkOk = false;
+          for (int attempt = 0; attempt < 4 && !chunkOk; attempt++) {
+            try {
+              final res = await compute(_bgSendIrohEnvelope, [peer.irohId, chunkEnv]);
+              if (res['ok'] == true) {
+                chunkOk = true;
+              } else {
+                await Future.delayed(Duration(milliseconds: 350 * (attempt + 1)));
+                unawaited(_sendAnonymousWakePing(peer.nodeId));
+              }
+            } catch (_) {
+              await Future.delayed(Duration(milliseconds: 350 * (attempt + 1)));
+            }
+          }
+          if (!chunkOk) {
+            if (mounted) setState(() => _lastSendErr = 'chunk_${i}_failed');
+            return false;
+          }
+        }
+        if (mounted && _lastSendErr.isNotEmpty) setState(() => _lastSendErr = '');
+        return true;
+      }
+    }
+
     String? fileB64;
     if (msg.filePath != null && File(msg.filePath!).existsSync()) {
       fileB64 = base64Encode(await File(msg.filePath!).readAsBytes());
@@ -3272,7 +3341,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v4.7.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v4.8.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3291,7 +3360,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (4.7.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (4.8.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
