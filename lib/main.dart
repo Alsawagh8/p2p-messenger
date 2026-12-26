@@ -800,20 +800,24 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   void _stopIncomingCallRingLoop() {
     unawaited(_notifications.cancel(8810));
+    try {
+      unawaited(_nativeCh.invokeMethod('stopSystemRingtone'));
+    } catch (_) {}
   }
 
   Future<void> _showIncomingCallNotification(String callerName, bool isVideo) async {
     final ar = widget.isArabic;
+    try {
+      unawaited(_nativeCh.invokeMethod('startSystemRingtone'));
+    } catch (_) {}
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'p2p_calls_ring_v7',
+        'p2p_calls_silent_v8',
         'Direct Incoming Calls',
         importance: Importance.max,
         priority: Priority.max,
-        playSound: true,
-        sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
-        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-        enableVibration: true,
+        playSound: false,
+        enableVibration: false,
         fullScreenIntent: true,
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
@@ -1114,7 +1118,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '142' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '143' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1138,7 +1142,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '142');
+        await p.setString('fsi_prompted_build', '143');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -3253,7 +3257,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.6.2 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.6.2 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.6.3 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.6.3 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3273,8 +3277,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.6.2)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.6.2)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.6.3)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.6.3)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),

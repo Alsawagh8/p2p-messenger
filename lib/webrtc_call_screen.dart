@@ -252,6 +252,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   Future<void> _answerIncomingCall() async {
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
     int waitMs = 0;
     while (_pc == null && !_disposed && waitMs < 2500) {
       await Future.delayed(const Duration(milliseconds: 100));
@@ -304,9 +305,13 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _hangup({required bool notifyPeer}) async {
     if (_disposed) return;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
     if (notifyPeer) {
       unawaited(widget.onSendSignal('CALL_END', {}));
     }
+    final wasOut = WebRtcCallBus.instance.openedFromBackground;
+    WebRtcCallBus.instance.openedFromBackground = false;
+    await const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut});
     if (mounted) Navigator.of(context).pop();
   }
 
