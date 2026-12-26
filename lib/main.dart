@@ -1136,7 +1136,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '150' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '151' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1158,7 +1158,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '150');
+        await p.setString('fsi_prompted_build', '151');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -3272,7 +3272,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('Direct v4.7.0 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.7.0 • GNU GPL v3.0 License')),
+            subtitle: Text(tr('Direct v4.7.1 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.7.1 • GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3291,7 +3291,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          tr('Direct (الإصدار 4.7.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.7.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          tr('Direct (الإصدار 4.7.1)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.7.1)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3485,8 +3485,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               child: Slider(
                 value: valMs,
                 max: maxMs,
-                activeThumbColor: const Color(0xFF2563EB),
-              activeTrackColor: const Color(0xFF93C5FD),
+                activeColor: const Color(0xFF0F172A),
                 inactiveColor: const Color(0xFF93C5FD),
                 onChanged: (v) async {
                   await _player.seek(Duration(milliseconds: v.toInt()));
