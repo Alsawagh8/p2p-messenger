@@ -384,3 +384,161 @@ pub extern "system" fn Java_io_github_alsawagh8_p2p_1messenger_SilentSyncRunner_
     std::thread::sleep(std::time::Duration::from_secs(6));
     1
 }
+
+#[no_mangle]
+pub extern "C" fn p2p_track_face_and_mask(
+    y_ptr: *const u8,
+    u_ptr: *const u8,
+    v_ptr: *const u8,
+    width: i32,
+    height: i32,
+    y_stride: i32,
+    uv_stride: i32,
+    uv_pixel_stride: i32,
+    sensor_rot: i32,
+    is_front: i32,
+    out_mask_rgba: *mut u8,
+    mask_w: i32,
+    mask_h: i32,
+) -> *mut c_char {
+    if y_ptr.is_null() || u_ptr.is_null() || v_ptr.is_null() || out_mask_rgba.is_null() || width <= 0 || height <= 0 {
+        return CString::new("{\"found\":false}").unwrap().into_raw();
+    }
+    let mw = mask_w.max(32) as usize;
+    let mh = mask_h.max(32) as usize;
+    let w = width as usize;
+    let h = height as usize;
+    let ys = y_stride as usize;
+    let uvs = uv_stride as usize;
+    let uvps = uv_pixel_stride.max(1) as usize;
+
+    let y_slice = unsafe { std::slice::from_raw_parts(y_ptr, ys * h) };
+    let u_slice = unsafe { std::slice::from_raw_parts(u_ptr, uvs * (h / 2)) };
+    let v_slice = unsafe { std::slice::from_raw_parts(v_ptr, uvs * (h / 2)) };
+    let mask_out = unsafe { std::slice::from_raw_parts_mut(out_mask_rgba, mw * mh * 4) };
+
+    let mut lum_grid = vec![128u8; mw * mh];
+    let mut skin_grid = vec![0u8; mw * mh];
+    let mut min_x = mw;
+    let mut max_x = 0usize;
+    let mut min_y = mh;
+    let mut max_y = 0usize;
+    let mut skin_count = 0usize;
+
+    for dy in 0..mh {
+        for dx in 0..mw {
+            let (nx, ny) = match sensor_rot {
+                90 => (dy as f32 / mh as f32, 1.0 - (dx as f32 / mw as f32)),
+                270 => (1.0 - (dy as f32 / mh as f32), dx as f32 / mw as f32),
+                180 => (1.0 - (dx as f32 / mw as f32), 1.0 - (dy as f32 / mh as f32)),
+                _ => (dx as f32 / mw as f32, dy as f32 / mh as f32),
+            };
+            let sx = ((nx * (w as f32 - 1.0)) as usize).min(w - 1);
+            let sy = ((ny * (h as f32 - 1.0)) as usize).min(h - 1);
+            let y_val = y_slice[sy * ys + sx];
+            let uv_idx = (sy / 2) * uvs + (sx / 2) * uvps;
+            let cb = u_slice.get(uv_idx).copied().unwrap_or(128);
+            let cr = v_slice.get(uv_idx).copied().unwrap_or(128);
+
+            let out_x = if is_front != 0 { mw - 1 - dx } else { dx };
+            let idx = dy * mw + out_x;
+            lum_grid[idx] = y_val;
+
+            let is_skin = y_val > 45 && y_val < 245 && (77..=127).contains(&cb) && (133..=173).contains(&cr);
+            if is_skin {
+                skin_grid[idx] = 255;
+                if dy < (mh * 3) / 4 {
+                    skin_count += 1;
+                    if out_x < min_x { min_x = out_x; }
+                    if out_x > max_x { max_x = out_x; }
+                    if dy < min_y { min_y = dy; }
+                    if dy > max_y { max_y = dy; }
+                }
+            }
+        }
+    }
+
+    let found = skin_count > (mw * mh) / 45 && max_x > min_x + 6 && max_y > min_y + 8;
+    let (fx, fy, fw, fh) = if found {
+        (
+            min_x as f32 / mw as f32,
+            min_y as f32 / mh as f32,
+            (max_x - min_x) as f32 / mw as f32,
+            (max_y - min_y) as f32 / mh as f32,
+        )
+    } else {
+        (0.32, 0.22, 0.36, 0.34)
+    };
+
+    // Detect Left & Right Eye pupils inside upper half of face box
+    let mut lex = fx + fw * 0.32;
+    let mut ley = fy + fh * 0.38;
+    let mut rex = fx + fw * 0.68;
+    let mut rey = fy + fh * 0.38;
+    if found {
+        let x0 = (min_x + (max_x - min_x) / 6).min(mw - 1);
+        let xm = ((min_x + max_x) / 2).min(mw - 1);
+        let x1 = (max_x.saturating_sub((max_x - min_x) / 6)).min(mw - 1);
+        let y0 = (min_y + (max_y - min_y) / 5).min(mh - 1);
+        let y1 = (min_y + ((max_y - min_y) * 55) / 100).min(mh - 1);
+
+        let mut best_l = 255u8;
+        for yy in y0..=y1 {
+            for xx in x0..=xm {
+                let l = lum_grid[yy * mw + xx];
+                if l < best_l {
+                    best_l = l;
+                    lex = xx as f32 / mw as f32;
+                    ley = yy as f32 / mh as f32;
+                }
+            }
+        }
+        let mut best_r = 255u8;
+        for yy in y0..=y1 {
+            for xx in xm..=x1 {
+                let l = lum_grid[yy * mw + xx];
+                if l < best_r {
+                    best_r = l;
+                    rex = xx as f32 / mw as f32;
+                    rey = yy as f32 / mh as f32;
+                }
+            }
+        }
+    }
+
+    // Build smooth Person + Torso foreground alpha mask for Portrait Bokeh & Backgrounds
+    let cx = fx + fw * 0.5;
+    let head_cy = fy + fh * 0.5;
+    let torso_cy = (fy + fh * 1.45).min(0.95);
+    for dy in 0..mh {
+        let ny = dy as f32 / mh as f32;
+        for dx in 0..mw {
+            let nx = dx as f32 / mw as f32;
+            let idx = dy * mw + dx;
+            let d_head = (((nx - cx) / (fw * 0.68)).powi(2) + ((ny - head_cy) / (fh * 0.66)).powi(2)).sqrt();
+            let d_torso = (((nx - cx) / (fw * 1.25)).powi(2) + ((ny - torso_cy) / (fh * 1.15)).powi(2)).sqrt();
+            let d = d_head.min(d_torso);
+            let mut alpha = if d < 0.82 {
+                255.0
+            } else if d < 1.12 {
+                (1.12 - d) / 0.30 * 255.0
+            } else {
+                0.0
+            };
+            if skin_grid[idx] > 0 && d < 1.35 {
+                alpha = alpha.max(230.0);
+            }
+            let p = idx * 4;
+            mask_out[p] = 255;
+            mask_out[p + 1] = 255;
+            mask_out[p + 2] = 255;
+            mask_out[p + 3] = alpha.clamp(0.0, 255.0) as u8;
+        }
+    }
+
+    let json = format!(
+        "{{\"found\":{},\"fx\":{:.4},\"fy\":{:.4},\"fw\":{:.4},\"fh\":{:.4},\"lex\":{:.4},\"ley\":{:.4},\"rex\":{:.4},\"rey\":{:.4}}}",
+        found, fx, fy, fw, fh, lex, ley, rex, rey
+    );
+    CString::new(json).unwrap().into_raw()
+}

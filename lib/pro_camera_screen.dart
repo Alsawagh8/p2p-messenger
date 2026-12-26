@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_mlkit_selfie_segmentation/google_mlkit_selfie_segmentation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:video_player/video_player.dart';
@@ -81,7 +80,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   List<CameraDescription> _cameras = [];
   CameraController? _controller;
   CameraController? _secondaryController;
-  final LiveArProcessor _arProcessor = LiveArProcessor();
+  final OpenRustArProcessor _arProcessor = OpenRustArProcessor();
   bool _streamActive = false;
 
   int _camIdx = 0;
@@ -378,20 +377,12 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final src = (await (await ui.instantiateImageCodec(bytes)).getNextFrame()).image;
     final w = src.width.toDouble(), h = src.height.toDouble();
 
-    SegmentationMask? segMask;
-    if (_effectIndex == 1 || _bgIndex > 0) {
-      try {
-        final segmenter = SelfieSegmenter(mode: SegmenterMode.single, enableRawSizeMask: true);
-        segMask = await segmenter.processImage(InputImage.fromFilePath(rawPath));
-        await segmenter.close();
-      } catch (_) {}
-    }
-
+    final maskImg = _arProcessor.latestMask;
     final rec = ui.PictureRecorder();
     final canvas = Canvas(rec);
     final filterPaint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
 
-    if (segMask != null && (_effectIndex == 1 || _bgIndex > 0)) {
+    if (maskImg != null && (_effectIndex == 1 || _bgIndex > 0)) {
       if (_bgIndex >= 2 && _proBackgrounds[_bgIndex].assetPath != null) {
         final bd = await rootBundle.load(_proBackgrounds[_bgIndex].assetPath!);
         final bgImg = (await (await ui.instantiateImageCodec(bd.buffer.asUint8List())).getNextFrame()).image;
@@ -400,28 +391,16 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         final blurPaint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix)..imageFilter = ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24);
         canvas.drawImage(src, Offset.zero, blurPaint);
       }
-
-      final mw = segMask.width, mh = segMask.height;
-      final rgba = Uint8List(mw * mh * 4);
-      for (int i = 0; i < mw * mh; i++) {
-        final conf = segMask.confidences[i];
-        final alpha = conf > 0.55 ? 255 : (conf < 0.25 ? 0 : ((conf - 0.25) / 0.30 * 255).round());
-        rgba[i * 4] = 255; rgba[i * 4 + 1] = 255; rgba[i * 4 + 2] = 255; rgba[i * 4 + 3] = alpha;
-      }
-      final maskCompleter = Completer<ui.Image>();
-      ui.decodeImageFromPixels(rgba, mw, mh, ui.PixelFormat.rgba8888, maskCompleter.complete);
-      final maskImg = await maskCompleter.future;
-
       canvas.saveLayer(Rect.fromLTWH(0, 0, w, h), Paint());
       canvas.drawImage(src, Offset.zero, filterPaint);
-      canvas.drawImageRect(maskImg, Rect.fromLTWH(0, 0, mw.toDouble(), mh.toDouble()), Rect.fromLTWH(0, 0, w, h), Paint()..blendMode = BlendMode.dstIn);
+      canvas.drawImageRect(maskImg, Rect.fromLTWH(0, 0, maskImg.width.toDouble(), maskImg.height.toDouble()), Rect.fromLTWH(0, 0, w, h), Paint()..blendMode = BlendMode.dstIn);
       canvas.restore();
     } else {
       canvas.drawImage(src, Offset.zero, filterPaint);
     }
 
     if (_effectIndex >= 2) {
-      LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex, isFrontCamera: _cameras[_camIdx].lensDirection == CameraLensDirection.front).paint(canvas, Size(w, h));
+      LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex).paint(canvas, Size(w, h));
     }
 
     final outImg = await rec.endRecording().toImage(src.width, src.height);
@@ -537,7 +516,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     _recTimer?.cancel();
     _focusHideTimer?.cancel();
     _zoomNotifier.dispose();
-    unawaited(_arProcessor.dispose());
+    _arProcessor.dispose();
     _controller?.dispose();
     _secondaryController?.dispose();
     super.dispose();
@@ -629,7 +608,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
               if (ready && _effectIndex >= 2)
                 IgnorePointer(
                   child: CustomPaint(
-                    painter: LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex, isFrontCamera: _cameras[_camIdx].lensDirection == CameraLensDirection.front),
+                    painter: LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex),
                   ),
                 ),
 
