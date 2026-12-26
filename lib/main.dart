@@ -806,14 +806,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final ar = widget.isArabic;
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'p2p_calls_sys_v5',
+        'p2p_calls_ring_v6',
         'Direct Incoming Calls',
         importance: Importance.max,
         priority: Priority.max,
         playSound: true,
-        enableVibration: true,
+        sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
         audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-        additionalFlags: Int32List.fromList([4]),
+        enableVibration: true,
         fullScreenIntent: true,
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
@@ -1112,7 +1112,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           await intent.launch();
         }
       }
-      final fsiConfirmed = p.getBool('fsi_screen_confirm_v1') ?? false;
+      final fsiConfirmed = p.getBool('fsi_intent_perm_granted_v1') ?? false;
       if (!fsiConfirmed && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
@@ -1136,15 +1136,41 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             ],
           ),
         );
-        _fsiDialogShowing = false;
-        await p.setBool('fsi_screen_confirm_v1', true);
         if (allow == true && Platform.isAndroid) {
           const intent = AndroidIntent(
             action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
             data: 'package:io.github.alsawagh8.p2p_messenger',
           );
           await intent.launch();
+          if (mounted) {
+            final activated = await showDialog<bool>(
+              context: context,
+              barrierDismissible: false,
+              builder: (ctx) => AlertDialog(
+                title: Text(ar ? 'تأكيد التفعيل' : 'Confirm Activation'),
+                content: Text(ar
+                    ? 'هل قمت بتشغيل مفتاح إشعارات الشاشة الكاملة بجانب Direct؟'
+                    : 'Did you turn on the Full-Screen Notifications switch next to Direct?'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, false),
+                    child: Text(ar ? 'ليس بعد' : 'Not Yet'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(ctx, true),
+                    child: Text(ar ? 'نعم، تم التشغيل' : 'Yes, Enabled'),
+                  ),
+                ],
+              ),
+            );
+            if (activated == true) {
+              await p.setBool('fsi_intent_perm_granted_v1', true);
+            }
+          }
+        } else {
+          await p.setBool('fsi_intent_perm_granted_v1', true);
         }
+        _fsiDialogShowing = false;
       }
 
       final prevCoreGranted = p.getBool('core_perms_granted') ?? false;
@@ -2277,11 +2303,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
 
+  final Set<String> _handledCallOfferKeys = {};
+
   void _handleWebRtcSignal(
       String kind, String fromId, String fromName, Map<String, dynamic> data) {
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
     if (kind == 'CALL_OFFER') {
+      final sdpRaw = (data['sdp'] ?? '').toString();
+      final offerKey = '${fromId}_${data['sentMs'] ?? sdpRaw.hashCode}';
+      if (_handledCallOfferKeys.contains(offerKey)) return;
+      _handledCallOfferKeys.add(offerKey);
+      if (_handledCallOfferKeys.length > 50) {
+        _handledCallOfferKeys.remove(_handledCallOfferKeys.first);
+      }
       final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
       _currentCallIsIncoming = true;
       _incomingCallerPeer = peer;
@@ -3240,7 +3275,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.5.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.9 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.6.0 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.6.0 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3260,8 +3295,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.5.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.5.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.6.0)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.6.0)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
