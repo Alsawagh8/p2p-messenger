@@ -230,7 +230,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized || ctrl.value.isTakingPicture) return;
     final isFront = _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-    if (isFront && (_flashMode == FlashMode.always || _flashMode == FlashMode.on)) {
+    if (isFront && (_flashMode == FlashMode.always)) {
       setState(() => _frontFlashOverlay = true);
       await Future.delayed(const Duration(milliseconds: 220));
     }
@@ -650,7 +650,7 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
                   const SizedBox(width: 10),
                   FloatingActionButton(
                     mini: true,
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: const Color(0xFF047857),
                     onPressed: () {
                       Navigator.of(context).pop(
                         ProCameraResult(

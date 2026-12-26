@@ -464,6 +464,8 @@ class P2PMessengerApp extends StatelessWidget {
         appBarTheme: const AppBarTheme(backgroundColor: Colors.black, foregroundColor: Colors.white, surfaceTintColor: Colors.transparent, elevation: 0),
         navigationBarTheme: const NavigationBarThemeData(backgroundColor: Colors.black, indicatorColor: Color(0xFF1E3A8A)),
         cardTheme: CardThemeData(color: const Color(0xFF121212), elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Color(0xFF262626), width: 1))),
+        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black)),
+        floatingActionButtonTheme: const FloatingActionButtonThemeData(backgroundColor: Colors.white, foregroundColor: Colors.black),
       ),
       debugShowCheckedModeBanner: false,
       title: 'Direct',
@@ -482,7 +484,7 @@ class P2PMessengerApp extends StatelessWidget {
         brightness: Brightness.light,
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2563EB),
+          seedColor: const Color(0xFF0F172A),
           brightness: Brightness.light,
           surface: const Color(0xFFF7F8FA),
         ),
@@ -502,6 +504,8 @@ class P2PMessengerApp extends StatelessWidget {
             side: const BorderSide(color: Color(0xFFE5E7EB), width: 1),
           ),
         ),
+        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), foregroundColor: Colors.white)),
+        floatingActionButtonTheme: const FloatingActionButtonThemeData(backgroundColor: const Color(0xFF0F172A), foregroundColor: Colors.white),
       ),
       home: Directionality(
         textDirection: isRtlLang(activeCode) ? TextDirection.rtl : TextDirection.ltr,
@@ -1132,7 +1136,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '147' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '148' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1154,7 +1158,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '147');
+        await p.setString('fsi_prompted_build', '148');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -2099,7 +2103,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             ? FloatingActionButton(backgroundColor: const Color(0xFF047857), foregroundColor: Colors.white, onPressed: _showNewChatSheet, child: const Icon(Icons.add_rounded, size: 28))
             : null,
         bottomNavigationBar: NavigationBar(
-          indicatorColor: const Color(0xFFDBEAFE),
+          indicatorColor: const Color(0xFFE2E8F0),
           selectedIndex: _tabIndex,
           onDestinationSelected: (i) {
             setState(() {
@@ -2594,7 +2598,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               children: [
                 CircleAvatar(
                   radius: 27,
-                  backgroundColor: const Color(0xFFDBEAFE),
+                  backgroundColor: const Color(0xFFE2E8F0),
                   backgroundImage:
                       hasPeerAv ? FileImage(File(peer.avatarPath)) : null,
                   child: hasPeerAv
@@ -2723,7 +2727,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                               children: [
                                 CircleAvatar(
                                   radius: 48,
-                                  backgroundColor: const Color(0xFFDBEAFE),
+                                  backgroundColor: const Color(0xFFE2E8F0),
                                   backgroundImage: hasAvatar ? FileImage(File(_myAvatarPath)) : null,
                                   child: hasAvatar ? null : Text(_myName.isNotEmpty ? _myName[0] : 'A', style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
                                 ),
@@ -2731,7 +2735,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                                   bottom: 0, right: 0,
                                   child: Container(
                                     padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(color: const Color(0xFF2563EB), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                                    decoration: BoxDecoration(color: const Color(0xFF0F172A), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
                                     child: const Icon(Icons.camera_alt_rounded, size: 16, color: Colors.white),
                                   ),
                                 ),
@@ -2759,7 +2763,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton.icon(
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
                               onPressed: () async {
                                 final newName = _nameCtrl.text.trim();
                                 final newStatus = _statusCtrl.text.trim();
@@ -2810,7 +2814,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF2563EB).withValues(alpha: 0.25), width: 2)),
+                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF0F172A).withValues(alpha: 0.25), width: 2)),
                         child: QrImageView(data: qrData, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                       ),
                       const SizedBox(height: 14),
@@ -2819,7 +2823,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2563EB), padding: const EdgeInsets.symmetric(vertical: 12)),
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), padding: const EdgeInsets.symmetric(vertical: 12)),
                           onPressed: () => _shareQrAsImage(qrData),
                           icon: const Icon(Icons.share_rounded, size: 19),
                           label: Text(tr('مشاركة صورة QR عبر واتساب وغيره', 'Share QR Image')),
@@ -2952,7 +2956,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     },
                     child: CircleAvatar(
                       radius: 34,
-                      backgroundColor: const Color(0xFFDBEAFE),
+                      backgroundColor: const Color(0xFFE2E8F0),
                       backgroundImage: groupAvatarPath.isNotEmpty ? FileImage(File(groupAvatarPath)) : null,
                       child: groupAvatarPath.isEmpty
                           ? const Icon(Icons.add_a_photo_rounded, color: Color(0xFF2563EB), size: 28)
@@ -3051,10 +3055,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final peer = _contacts[log.peerNodeId];
         return ListTile(
           leading: CircleAvatar(
-            backgroundColor: log.isMissed ? const Color(0xFFFEE2E2) : const Color(0xFFDBEAFE),
+            backgroundColor: log.isMissed ? const Color(0xFFFEE2E2) : const Color(0xFFE2E8F0),
             child: Icon(
               log.isMissed ? Icons.call_missed_rounded : (log.isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded),
-              color: log.isMissed ? Colors.redAccent : (log.isIncoming ? const Color(0xFF16A34A) : const Color(0xFF2563EB)),
+              color: log.isMissed ? Colors.redAccent : (log.isIncoming ? const Color(0xFF16A34A) : const Color(0xFF0F172A)),
             ),
           ),
           title: Text(
@@ -3065,7 +3069,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             '${log.isMissed ? (tr('فائتة', 'Missed')) : (log.isIncoming ? (tr('واردة', 'Incoming')) : (tr('صادرة', 'Outgoing')))} • ${_format12Hour(log.timestampMs, ar)}',
             style: TextStyle(color: log.isMissed ? Colors.redAccent : null),
           ),
-          trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: const Color(0xFF2563EB)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
+          trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: const Color(0xFF0F172A)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
         );
       },
     );
@@ -3081,7 +3085,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: CircleAvatar(
               radius: 26,
-              backgroundColor: const Color(0xFFDBEAFE),
+              backgroundColor: const Color(0xFFE2E8F0),
               backgroundImage: hasAvatar ? FileImage(File(_myAvatarPath)) : null,
               child: hasAvatar ? null : Text(_myName.isNotEmpty ? _myName[0] : 'A', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF))),
             ),
@@ -3095,7 +3099,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(tr('QR الخاص بي', 'My QR'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(tr('عرض باركود الدعوة ومشاركته كصورة أو رابط', 'Share invite QR image or link')),
             trailing: const Icon(Icons.chevron_right_rounded),
@@ -3131,7 +3135,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         [ThemeMode.dark, 'dark', tr('الوضع الداكن', 'Dark Mode'), Icons.dark_mode_rounded],
                       ])
                         ListTile(
-                          leading: Icon(item[3] as IconData, color: const Color(0xFF2563EB)),
+                          leading: Icon(item[3] as IconData, color: const Color(0xFF0F172A)),
                           title: Text(item[2] as String),
                           trailing: _appThemeMode.value == item[0] ? const Icon(Icons.check_rounded, color: Color(0xFF2563EB)) : null,
                           onTap: () async {
@@ -3153,7 +3157,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(tr('لغة التطبيق', 'App Language'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(_appLangCode.value == 'system'
                 ? (tr('تلقائي (حسب لغة النظام)', 'System Default'))
@@ -3214,12 +3218,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(tr('أصوات المحادثات', 'Chat Sounds'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(tr('نغمة الماريمبا الدافئة عند إرسال واستلام الرسائل داخل الدردشة', 'Warm Marimba tone when sending and receiving messages in chat')),
             trailing: Switch(
               value: _chatSoundsEnabled,
-              activeColor: const Color(0xFF2563EB),
+              activeColor: const Color(0xFF0F172A),
               onChanged: (val) async {
                 final p = await SharedPreferences.getInstance();
                 await p.setBool('chat_sounds_enabled', val);
@@ -3239,7 +3243,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             subtitle: Text(tr('السماح باستقبال الرسائل بدون قيود البطارية وبدون إشعار ثابت', 'Unrestricted background delivery without persistent notification')),
             trailing: Switch(
               value: _bgUnrestricted,
-              activeColor: const Color(0xFF2563EB),
+              activeColor: const Color(0xFF0F172A),
               onChanged: (val) async {
                 final p = await SharedPreferences.getInstance();
                 await p.setBool('user_bg_enabled', val);
@@ -3261,9 +3265,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('Direct v4.6.7 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.6.7 • GNU GPL v3.0 License')),
+            subtitle: Text(tr('Direct v4.6.8 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.6.8 • GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3282,7 +3286,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          tr('Direct (الإصدار 4.6.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.6.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          tr('Direct (الإصدار 4.6.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.6.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3476,7 +3480,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               child: Slider(
                 value: valMs,
                 max: maxMs,
-                activeColor: const Color(0xFF2563EB),
+                activeColor: const Color(0xFF0F172A),
                 inactiveColor: const Color(0xFF93C5FD),
                 onChanged: (v) async {
                   await _player.seek(Duration(milliseconds: v.toInt()));
@@ -3817,7 +3821,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             children: [
               CircleAvatar(
                 radius: 18,
-                backgroundColor: const Color(0xFFDBEAFE),
+                backgroundColor: const Color(0xFFE2E8F0),
                 backgroundImage: _fastFileExists(widget.peer.avatarPath)
                     ? FileImage(File(widget.peer.avatarPath))
                     : null,
@@ -3864,7 +3868,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         ? const Color(0xFF008069)
                         : (isGrpHdr
                             ? const Color(0xFF64748B)
-                            : (widget.peer.isOnline ? const Color(0xFF2563EB) : const Color(0xFFD97706))),
+                            : (widget.peer.isOnline ? const Color(0xFF0F172A) : const Color(0xFFD97706))),
                   ),
                 );
               }),
@@ -3878,7 +3882,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           IconButton(
             icon: Icon(
               widget.disappearHours > 0 ? Icons.timer_rounded : Icons.timer_outlined,
-              color: widget.disappearHours > 0 ? const Color(0xFF16A34A) : const Color(0xFF2563EB),
+              color: widget.disappearHours > 0 ? const Color(0xFF16A34A) : const Color(0xFF0F172A),
             ),
             tooltip: tr('الرسائل ذاتية الاختفاء', 'Disappearing Messages'),
             onPressed: () {
@@ -3897,7 +3901,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         [720, tr('30 يوماً', '30 Days')],
                       ])
                         ListTile(
-                          leading: Icon(widget.disappearHours == opt[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: const Color(0xFF2563EB)),
+                          leading: Icon(widget.disappearHours == opt[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: const Color(0xFF0F172A)),
                           title: Text(opt[1] as String),
                           onTap: () async {
                             Navigator.pop(ctx);
@@ -4234,7 +4238,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 color: m.delivered
                                     ? (Theme.of(context).brightness == Brightness.dark
                                         ? const Color(0xFF38BDF8)
-                                        : const Color(0xFF2563EB))
+                                        : const Color(0xFF0F172A))
                                     : (Theme.of(context).brightness == Brightness.dark
                                         ? Colors.white70
                                         : const Color(0xFF64748B)),
@@ -4455,10 +4459,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       radius: 20,
                       backgroundColor: _isRecording
                           ? Colors.red
-                          : const Color(0xFFDBEAFE),
+                          : const Color(0xFF047857),
                       child: Icon(
                         _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
-                        color: _isRecording ? Colors.white : const Color(0xFF2563EB),
+                        color: Colors.white,
                         size: 22,
                       ),
                     ),
@@ -4467,7 +4471,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   // 5. Send button on the far left side
                   CircleAvatar(
                     radius: 20,
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: const Color(0xFF047857),
                     child: IconButton(
                       padding: EdgeInsets.zero,
                       icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
@@ -4674,7 +4678,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
               ListTile(
                 leading: Icon(
                   _hours == o.key ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-                  color: const Color(0xFF2563EB),
+                  color: const Color(0xFF0F172A),
                 ),
                 title: Text(o.value, style: const TextStyle(fontWeight: FontWeight.w600)),
                 onTap: () async {
@@ -4724,7 +4728,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                       children: [
                         CircleAvatar(
                           radius: 46,
-                          backgroundColor: const Color(0xFFDBEAFE),
+                          backgroundColor: const Color(0xFFE2E8F0),
                           backgroundImage: hasAv ? FileImage(File(widget.peer.avatarPath)) : null,
                           child: hasAv
                               ? null
@@ -4907,10 +4911,10 @@ class PeerMediaScreen extends StatelessWidget {
         return Card(
           child: ListTile(
             leading: CircleAvatar(
-              backgroundColor: const Color(0xFFDBEAFE),
+              backgroundColor: const Color(0xFFE2E8F0),
               child: Icon(
                 f.isAudio ? Icons.mic_rounded : Icons.insert_drive_file_rounded,
-                color: const Color(0xFF2563EB),
+                color: const Color(0xFF0F172A),
               ),
             ),
             title: Text(f.fileName ?? '', style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -5007,9 +5011,9 @@ class PeerMediaScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(tr('الصوت والمستندات', 'Audio & Documents')),
           bottom: TabBar(
-            labelColor: const Color(0xFF2563EB),
+            labelColor: const Color(0xFF0F172A),
             unselectedLabelColor: const Color(0xFF64748B),
-            indicatorColor: const Color(0xFF2563EB),
+            indicatorColor: const Color(0xFF0F172A),
             tabs: [
               Tab(text: tr('الصوت (${audioItems.length})', 'Audio (${audioItems.length})')),
               Tab(text: tr('المستندات (${docItems.length})', 'Documents (${docItems.length})')),
@@ -5230,7 +5234,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             const Divider(),
             ...widget.allPeers.map((p) => ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: const Color(0xFF2563EB),
+                    backgroundColor: const Color(0xFF0F172A),
                     child: Text(p.name.isNotEmpty ? p.name[0] : '?',
                         style: const TextStyle(color: Colors.white)),
                   ),
@@ -5324,7 +5328,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
                               color: _activeReaction != null
-                                  ? const Color(0xFF2563EB).withOpacity(0.35)
+                                  ? const Color(0xFF0F172A).withOpacity(0.35)
                                   : Colors.white12,
                               shape: BoxShape.circle,
                             ),
@@ -5407,7 +5411,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                             padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
                               color: _activeReaction == emoji
-                                  ? const Color(0xFF2563EB).withOpacity(0.45)
+                                  ? const Color(0xFF0F172A).withOpacity(0.45)
                                   : Colors.transparent,
                               shape: BoxShape.circle,
                             ),
