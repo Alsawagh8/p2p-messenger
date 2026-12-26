@@ -1100,7 +1100,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final info = await PackageInfo.fromPlatform();
       final baseDone = p.getBool('first_install_perms_done') ?? false;
       if (!baseDone) {
         await Permission.camera.request();
@@ -1110,7 +1109,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         await Permission.audio.request();
         await p.setBool('first_install_perms_done', true);
       }
-      final permKey = 'fsi_prompt_build_${info.buildNumber}';
+      const permKey = 'fsi_prompt_build_169';
       final allDone = p.getBool(permKey) ?? false;
       if (!allDone && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
