@@ -142,7 +142,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     return 0;
   }
 
-  bool get _needsStream => _effectIndex == 1 || _effectIndex == 2 || _effectIndex == 3 || _effectIndex == 4 || _bgIndex > 0;
+  bool get _needsStream => _effectIndex > 0 || _bgIndex > 0;
 
   Future<void> _syncImageStream() async {
     final ctrl = _controller;
@@ -182,7 +182,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     await prevSec?.dispose();
 
     final cam = _cameras[index % _cameras.length];
-    final ctrl = CameraController(cam, ResolutionPreset.veryHigh, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
+    final ctrl = CameraController(cam, ResolutionPreset.high, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
     try {
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
@@ -569,7 +569,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                     final basePreview = ColorFiltered(colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix), child: CameraPreview(ctrl));
 
                     Widget composedPreview = basePreview;
-                    if ((isPortraitBlur || selectedBgAsset != null) && _arProcessor.latestMask != null) {
+                    if (isPortraitBlur || selectedBgAsset != null) {
                       composedPreview = Stack(
                         fit: StackFit.expand,
                         children: [
@@ -577,16 +577,27 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                             Image.asset(selectedBgAsset, fit: BoxFit.cover)
                           else
                             ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18), child: basePreview),
-                          ShaderMask(
-                            shaderCallback: (bounds) => ImageShader(
-                              _arProcessor.latestMask!,
-                              TileMode.clamp,
-                              TileMode.clamp,
-                              Matrix4.diagonal3Values(bounds.width / _arProcessor.latestMask!.width, bounds.height / _arProcessor.latestMask!.height, 1.0).storage,
-                            ),
-                            blendMode: BlendMode.dstIn,
-                            child: basePreview,
-                          ),
+                          _arProcessor.latestMask != null
+                              ? ShaderMask(
+                                  shaderCallback: (bounds) => ImageShader(
+                                    _arProcessor.latestMask!,
+                                    TileMode.clamp,
+                                    TileMode.clamp,
+                                    Matrix4.diagonal3Values(bounds.width / _arProcessor.latestMask!.width, bounds.height / _arProcessor.latestMask!.height, 1.0).storage,
+                                  ),
+                                  blendMode: BlendMode.dstIn,
+                                  child: basePreview,
+                                )
+                              : ShaderMask(
+                                  shaderCallback: (bounds) => const RadialGradient(
+                                    center: Alignment(0.0, -0.05),
+                                    radius: 0.62,
+                                    colors: [Colors.white, Colors.white, Colors.transparent],
+                                    stops: [0.0, 0.58, 0.92],
+                                  ).createShader(bounds),
+                                  blendMode: BlendMode.dstIn,
+                                  child: basePreview,
+                                ),
                         ],
                       );
                     }
@@ -598,7 +609,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                       onScaleUpdate: (d) {
                         if (d.pointerCount >= 2 || (d.scale - 1.0).abs() > 0.01) _setZoomInstant(_baseZoom * d.scale);
                       },
-                      child: ClipRect(child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: previewW, height: previewH, child: composedPreview))),
+                      child: ClipRect(child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: previewW, height: previewH, child: (_dualMode != _DualMode.off && _secondaryController != null) ? RotatedBox(quarterTurns: 2, child: composedPreview) : composedPreview))),
                     );
                   },
                 )
@@ -609,8 +620,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
 
               if (ready && _effectIndex >= 2)
                 IgnorePointer(
-                  child: CustomPaint(
-                    painter: LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex),
+                  child: SizedBox.expand(
+                    child: CustomPaint(
+                      painter: LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex),
+                    ),
                   ),
                 ),
 
