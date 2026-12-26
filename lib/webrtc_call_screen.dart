@@ -19,6 +19,7 @@ class WebRtcCallBus {
   VoidCallback? onDeclineFromBanner;
   bool isScreenOpen = false;
   bool wasAnswered = false;
+  bool openedFromBackground = false;
   bool lastCallIsVideo = false;
   String? lastOfferId;
 
@@ -74,6 +75,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     super.initState();
     WebRtcCallBus.instance.isScreenOpen = true;
     WebRtcCallBus.instance.wasAnswered = false;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': false}));
     WebRtcCallBus.instance.lastCallIsVideo = widget.isVideo;
     unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
     unawaited(WakelockPlus.enable());
@@ -313,8 +315,11 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _disposed = true;
     WebRtcCallBus.instance.onAnswerFromBanner = null;
     WebRtcCallBus.instance.onDeclineFromBanner = null;
+    final wasOut = WebRtcCallBus.instance.openedFromBackground;
+    WebRtcCallBus.instance.openedFromBackground = false;
     WebRtcCallBus.instance.isScreenOpen = false;
     WebRtcCallBus.instance.listener = null;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut}));
     _callTimer?.cancel();
     unawaited(Helper.setSpeakerphoneOn(false));
     unawaited(WakelockPlus.disable());
