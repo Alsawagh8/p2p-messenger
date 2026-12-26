@@ -1,3 +1,4 @@
+import 'app_i18n.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -361,9 +362,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         ? _fmtDuration(_seconds)
         : (_ringingIncoming
             ? (widget.isVideo
-                ? (ar ? 'مكالمة فيديو واردة...' : 'Incoming video call...')
-                : (ar ? 'مكالمة صوتية واردة...' : 'Incoming voice call...'))
-            : (ar ? 'جاري الاتصال...' : 'Calling...'));
+                ? (tr('مكالمة فيديو واردة...', 'Incoming video call...'))
+                : (tr('مكالمة صوتية واردة...', 'Incoming voice call...')))
+            : (tr('جاري الاتصال...', 'Calling...')));
 
     return PopScope(
       canPop: false,
@@ -372,9 +373,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             duration: const Duration(seconds: 2),
-            content: Text(ar
-                ? 'المكالمة ما زالت جارية — اضغط زر الإنهاء الأحمر للإغلاق'
-                : 'Call is active — tap the red end button to hang up'),
+            content: Text(tr('المكالمة ما زالت جارية — اضغط زر الإنهاء الأحمر للإغلاق', 'Call is active — tap the red end button to hang up')),
           ),
         );
       },
@@ -473,16 +472,14 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 8),
-                                  Text(ar ? 'رفض' : 'Decline',
+                                  Text(tr('رفض', 'Decline'),
                                       style: const TextStyle(
                                           color: Colors.white70, fontSize: 13)),
                                 ],
                               ),
                               _SwipeCircleAnswerButton(
                                 isVideo: widget.isVideo,
-                                label: ar
-                                    ? 'اسحب للأعلى أو اليمين للرد'
-                                    : 'Swipe up or right to answer',
+                                label: tr('اسحب للأعلى أو اليمين للرد', 'Swipe up or right to answer'),
                                 onAnswer: () {
                                   setState(() => _ringingIncoming = false);
                                   _answerIncomingCall();
