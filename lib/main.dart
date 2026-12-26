@@ -4381,7 +4381,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     color: Colors.red, size: 16),
                                 const SizedBox(width: 6),
                                 Text(
-                                  '${tr('جارٍ التسجيل', 'Recording')} ${_recSeconds}s',
+                                  '${tr('جارٍ التسجيل', 'Recording} ${_recSeconds}s'),
                                   style: const TextStyle(
                                       color: Colors.red, fontWeight: FontWeight.bold),
                                 ),
