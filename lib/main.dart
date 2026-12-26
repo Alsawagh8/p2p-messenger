@@ -704,6 +704,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
     }
     if (state == AppLifecycleState.resumed) {
+      unawaited(_checkSystemPermissionsAndPrompts());
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1928,7 +1929,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             'fileB64': sharedFileB64,
             'timestampMs': msg.timestampMs,
           });
-          return _sendEnvelopeDual(mPeer, grpEnv);
+          await _sendEnvelopeDual(mPeer, grpEnv);
+          return true;
         }));
         if (results.any((ok) => ok)) anyOk = true;
       }
