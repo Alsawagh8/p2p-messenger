@@ -76,6 +76,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.isScreenOpen = true;
     WebRtcCallBus.instance.wasAnswered = false;
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': false}));
+    if (!widget.isVideo && !_speakerOn) {
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setProximitySensor', {'enabled': true}));
+    }
     WebRtcCallBus.instance.lastCallIsVideo = widget.isVideo;
     unawaited(SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]));
     unawaited(WakelockPlus.enable());
@@ -324,6 +327,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     WebRtcCallBus.instance.openedFromBackground = false;
     WebRtcCallBus.instance.isScreenOpen = false;
     WebRtcCallBus.instance.listener = null;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setProximitySensor', {'enabled': false}));
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut}));
     _callTimer?.cancel();
     unawaited(Helper.setSpeakerphoneOn(false));
@@ -532,6 +536,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                                 onPressed: () async {
                                   setState(() => _speakerOn = !_speakerOn);
                                   await Helper.setSpeakerphoneOn(_speakerOn);
+                                  if (!widget.isVideo) {
+                                    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setProximitySensor', {'enabled': !_speakerOn}));
+                                  }
                                 },
                               ),
                               FloatingActionButton(
