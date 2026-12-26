@@ -119,11 +119,21 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         _hardwareZoomStops = _savedFrontStops!;
       } else {
         if (_savedBackStops == null) {
-          final bStops = <double>[];
-          if (_minZoom < 0.85) bStops.add(double.parse(_minZoom.toStringAsFixed(1)));
-          bStops.add(1.0);
-          for (final z in [2.0, 3.0, 5.0, 10.0]) {
-            if (z <= _maxZoom + 0.05) bStops.add(z);
+          List<double> bStops = [];
+          try {
+            final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': false});
+            bStops = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
+          } catch (_) {}
+          if (bStops.isEmpty) {
+            if (_minZoom < 0.85) bStops.add(double.parse(_minZoom.toStringAsFixed(1)));
+            bStops.add(1.0);
+            if (_maxZoom >= 2.0) bStops.add(2.0);
+            if (_maxZoom >= 3.0) bStops.add(3.0);
+          }
+          // If device has 5x/10x periscope (flagship), include 2x intermediate; if 3-lens 30x phone, keep exact physical stops
+          if ((bStops.contains(5.0) || bStops.contains(10.0)) && !bStops.contains(2.0)) {
+            final idx1 = bStops.indexOf(1.0);
+            if (idx1 >= 0) bStops.add(idx1 + 1, 2.0);
           }
           _savedBackStops = bStops;
         }

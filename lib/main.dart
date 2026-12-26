@@ -529,6 +529,8 @@ class HomeHubScreen extends StatefulWidget {
   State<HomeHubScreen> createState() => _HomeHubScreenState();
 }
 
+Color _adaptiveInk(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A);
+
 class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserver {
   static const int discoveryPort = 45888;
   static const int messagePort = 45889;
@@ -739,7 +741,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     child: Text(tr('إرسال المشاركة إلى:', 'Send shared item to:'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   ),
                   ..._contacts.values.map((peer) => ListTile(
-                    leading: const Icon(Icons.person_rounded, color: Color(0xFF0F172A)),
+                    leading: Icon(Icons.person_rounded, color: _adaptiveInk(context)),
                     title: Text(peer.name),
                     onTap: () {
                       Navigator.pop(ctx);
@@ -1101,7 +1103,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.0.6_174';
+      const currentVerTag = 'v5.0.7_175';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2139,7 +2141,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 children: [
                   Text(_tabIndex == 0 ? (tr('الدردشات', 'Chats')) : _tabIndex == 1 ? (tr('المكالمات', 'Calls')) : (tr('الإعدادات', 'Settings')),
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  Text(tr('متصل مباشر', 'Direct Connected'), style: const TextStyle(fontSize: 11, color: Color(0xFF0F172A))),
+                  Text(tr('متصل مباشر', 'Direct Connected'), style: TextStyle(fontSize: 11, color: _adaptiveInk(context))),
                 ],
               ),
             ],
@@ -2860,7 +2862,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   padding: const EdgeInsets.all(20),
                   child: Column(
                     children: [
-                      Text(tr('باركود الدعوة الخاص بك', 'Your Invite QR Code'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                      Text(tr('باركود الدعوة الخاص بك', 'Your Invite QR Code'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: _adaptiveInk(context))),
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(14),
@@ -2868,7 +2870,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         child: QrImageView(data: qrData, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                       ),
                       const SizedBox(height: 14),
-                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: Color(0xFF0F172A), fontWeight: FontWeight.bold)),
+                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: _adaptiveInk(context), fontWeight: FontWeight.bold)),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
@@ -3009,7 +3011,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       backgroundColor: const Color(0xFFE2E8F0),
                       backgroundImage: groupAvatarPath.isNotEmpty ? FileImage(File(groupAvatarPath)) : null,
                       child: groupAvatarPath.isEmpty
-                          ? const Icon(Icons.add_a_photo_rounded, color: Color(0xFF0F172A), size: 28)
+                          ? Icon(Icons.add_a_photo_rounded, color: _adaptiveInk(context), size: 28)
                           : null,
                     ),
                   ),
@@ -3108,7 +3110,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             backgroundColor: log.isMissed ? const Color(0xFFFEE2E2) : const Color(0xFFE2E8F0),
             child: Icon(
               log.isMissed ? Icons.call_missed_rounded : (log.isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded),
-              color: log.isMissed ? Colors.redAccent : (log.isIncoming ? const Color(0xFF16A34A) : const Color(0xFF0F172A)),
+              color: log.isMissed ? Colors.redAccent : (log.isIncoming ? const Color(0xFF16A34A) : _adaptiveInk(context)),
             ),
           ),
           title: Text(
@@ -3119,7 +3121,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             '${log.isMissed ? (tr('فائتة', 'Missed')) : (log.isIncoming ? (tr('واردة', 'Incoming')) : (tr('صادرة', 'Outgoing')))} • ${_format12Hour(log.timestampMs, ar)}',
             style: TextStyle(color: log.isMissed ? Colors.redAccent : null),
           ),
-          trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: const Color(0xFF0F172A)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
+          trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: _adaptiveInk(context)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
         );
       },
     );
@@ -3185,9 +3187,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         [ThemeMode.dark, 'dark', tr('الوضع الداكن', 'Dark Mode'), Icons.dark_mode_rounded],
                       ])
                         ListTile(
-                          leading: Icon(item[3] as IconData, color: const Color(0xFF0F172A)),
+                          leading: Icon(item[3] as IconData, color: _adaptiveInk(context)),
                           title: Text(item[2] as String),
-                          trailing: _appThemeMode.value == item[0] ? const Icon(Icons.check_rounded, color: Color(0xFF0F172A)) : null,
+                          trailing: _appThemeMode.value == item[0] ? Icon(Icons.check_rounded, color: _adaptiveInk(context)) : null,
                           onTap: () async {
                             Navigator.pop(ctx);
                             _appThemeMode.value = item[0] as ThemeMode;
@@ -3247,7 +3249,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         for (final l in langs)
                           ListTile(
                             title: Text(l[1]),
-                            trailing: _appLangCode.value == l[0] ? const Icon(Icons.check_rounded, color: Color(0xFF0F172A)) : null,
+                            trailing: _appLangCode.value == l[0] ? Icon(Icons.check_rounded, color: _adaptiveInk(context)) : null,
                             onTap: () async {
                               Navigator.pop(ctx);
                               _appLangCode.value = l[0];
@@ -3320,7 +3322,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.0.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.0.7 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3328,7 +3330,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 builder: (ctx) => AlertDialog(
                   title: Row(
                     children: [
-                      const Icon(Icons.shield_rounded, color: Color(0xFF0F172A)),
+                      Icon(Icons.shield_rounded, color: _adaptiveInk(context)),
                       const SizedBox(width: 8),
                       Text(tr('حول تطبيق Direct', 'About Direct')),
                     ],
@@ -3339,13 +3341,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.0.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.0.7)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
                         Text(
                           tr('الترخيص: GNU General Public License v3.0 (GPL-3.0)', 'License: GNU General Public License v3.0 (GPL-3.0)'),
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                          style: TextStyle(fontWeight: FontWeight.bold, color: _adaptiveInk(context)),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -3940,7 +3942,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         ? const Color(0xFF008069)
                         : (isGrpHdr
                             ? const Color(0xFF64748B)
-                            : (widget.peer.isOnline ? const Color(0xFF0F172A) : const Color(0xFFD97706))),
+                            : (widget.peer.isOnline ? const Color(0xFF10B981) : const Color(0xFFD97706))),
                   ),
                 );
               }),
@@ -3954,7 +3956,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           IconButton(
             icon: Icon(
               widget.disappearHours > 0 ? Icons.timer_rounded : Icons.timer_outlined,
-              color: widget.disappearHours > 0 ? const Color(0xFF16A34A) : const Color(0xFF0F172A),
+              color: widget.disappearHours > 0 ? const Color(0xFF16A34A) : _adaptiveInk(context),
             ),
             tooltip: tr('الرسائل ذاتية الاختفاء', 'Disappearing Messages'),
             onPressed: () {
@@ -3973,7 +3975,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         [720, tr('30 يوماً', '30 Days')],
                       ])
                         ListTile(
-                          leading: Icon(widget.disappearHours == opt[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: const Color(0xFF0F172A)),
+                          leading: Icon(widget.disappearHours == opt[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: _adaptiveInk(context)),
                           title: Text(opt[1] as String),
                           onTap: () async {
                             Navigator.pop(ctx);
@@ -3987,12 +3989,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.videocam_rounded, color: Color(0xFF0F172A)),
+            icon: Icon(Icons.videocam_rounded, color: _adaptiveInk(context)),
             tooltip: tr('مكالمة فيديو', 'Video Call'),
             onPressed: widget.onVideoCall,
           ),
           IconButton(
-            icon: const Icon(Icons.call_rounded, color: Color(0xFF0F172A)),
+            icon: Icon(Icons.call_rounded, color: _adaptiveInk(context)),
             tooltip: tr('مكالمة صوتية', 'Voice Call'),
             onPressed: widget.onVoiceCall,
           ),
@@ -4370,8 +4372,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 children: [
                   // 1. Attachment (+) button
                   IconButton(
-                    icon: const Icon(Icons.add_circle_outline_rounded,
-                        color: Color(0xFF0F172A), size: 26),
+                    icon: Icon(Icons.add_circle_outline_rounded,
+                        color: _adaptiveInk(context), size: 26),
                     onPressed: () {
                       showModalBottomSheet(
                         context: context,
@@ -4508,8 +4510,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               hintText: tr('اكتب رسالة...', 'Type a message...'),
                               hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
                               prefixIcon: IconButton(
-                                icon: const Icon(Icons.camera_alt_rounded,
-                                    color: Color(0xFF0F172A), size: 22),
+                                icon: Icon(Icons.camera_alt_rounded,
+                                    color: _adaptiveInk(context), size: 22),
                                 onPressed: _openCameraOptions,
                               ),
                               border: OutlineInputBorder(
@@ -4858,7 +4860,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                             Navigator.pop(context);
                             widget.onVoiceCall();
                           },
-                          icon: const Icon(Icons.call_rounded, color: Color(0xFF0F172A)),
+                          icon: Icon(Icons.call_rounded, color: _adaptiveInk(context)),
                           label: Text(tr('مكالمة صوتية', 'Voice Call'), style: const TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ),
@@ -4873,7 +4875,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                             Navigator.pop(context);
                             widget.onVideoCall();
                           },
-                          icon: const Icon(Icons.videocam_rounded, color: Color(0xFF0F172A)),
+                          icon: Icon(Icons.videocam_rounded, color: _adaptiveInk(context)),
                           label: Text(tr('مكالمة فيديو', 'Video Call'), style: const TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ),
@@ -5100,9 +5102,9 @@ class PeerMediaScreen extends StatelessWidget {
         appBar: AppBar(
           title: Text(tr('الصوت والمستندات', 'Audio & Documents')),
           bottom: TabBar(
-            labelColor: const Color(0xFF0F172A),
+            labelColor: _adaptiveInk(context),
             unselectedLabelColor: const Color(0xFF64748B),
-            indicatorColor: const Color(0xFF0F172A),
+            indicatorColor: _adaptiveInk(context),
             tabs: [
               Tab(text: tr('الصوت (${audioItems.length})', 'Audio (${audioItems.length})')),
               Tab(text: tr('المستندات (${docItems.length})', 'Documents (${docItems.length})')),
