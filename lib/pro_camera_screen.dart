@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'dart:async';
 import 'dart:io';
@@ -105,6 +106,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   bool _supportsDualCamera = false;
   bool _showDualDialog = false;
   bool _capturingDual = false;
+  final GlobalKey _dualCaptureKey = GlobalKey();
+  bool _recordingDualComposite = false;
+  Timer? _dualFrameTimer;
   Offset? _focusPoint;
   Timer? _focusHideTimer;
   bool _frontFlashOverlay = false;
@@ -479,12 +483,41 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         if (_flashMode == FlashMode.always || _flashMode == FlashMode.torch) {
           try { await ctrl.setFlashMode(FlashMode.torch); } catch (_) {}
         }
-        await ctrl.startVideoRecording();
-        if (_secondaryController != null && _secondaryController!.value.isInitialized) {
-          try { await _secondaryController!.startVideoRecording(); } catch (_) {}
+        bool dualStarted = false;
+        if (_dualMode != _DualMode.off) {
+          final dir = await getTemporaryDirectory();
+          final outMp4 = '${dir.path}/dual_vid_${DateTime.now().millisecondsSinceEpoch}.mp4';
+          dualStarted = await const MethodChannel('p2p_direct/native').invokeMethod<bool>('startDualVideoRec', {'path': outMp4}) ?? false;
+        }
+        if (dualStarted) {
+          _recordingDualComposite = true;
+          bool frameBusy = false;
+          _dualFrameTimer?.cancel();
+          _dualFrameTimer = Timer.periodic(const Duration(milliseconds: 55), (_) async {
+            if (!_recordingDualComposite || frameBusy) return;
+            frameBusy = true;
+            try {
+              final boundary = _dualCaptureKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+              if (boundary != null) {
+                final img = await boundary.toImage(pixelRatio: 0.75);
+                final bd = await img.toByteData(format: ui.ImageByteFormat.png);
+                img.dispose();
+                if (bd != null && _recordingDualComposite) {
+                  await const MethodChannel('p2p_direct/native').invokeMethod('pushDualVideoFrame', {'png': bd.buffer.asUint8List()});
+                }
+              }
+            } catch (_) {
+            } finally {
+              frameBusy = false;
+            }
+          });
+        } else {
+          _recordingDualComposite = false;
+          await ctrl.startVideoRecording();
         }
         setState(() { _isRecording = true; _recSeconds = 0; });
         _recTimer?.cancel();
+    _dualFrameTimer?.cancel();
         _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (mounted && _isRecording) {
             setState(() => _recSeconds++);
@@ -494,20 +527,26 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       } catch (_) {}
     } else {
       _recTimer?.cancel();
+      _dualFrameTimer?.cancel();
       try {
-        final vid = await ctrl.stopVideoRecording();
-        if (_secondaryController != null && _secondaryController!.value.isRecordingVideo) {
-          try { await _secondaryController!.stopVideoRecording(); } catch (_) {}
+        String finalVidPath;
+        if (_recordingDualComposite) {
+          _recordingDualComposite = false;
+          finalVidPath = await const MethodChannel('p2p_direct/native').invokeMethod<String>('stopDualVideoRec') ?? '';
+        } else {
+          final vid = await ctrl.stopVideoRecording();
+          finalVidPath = vid.path;
         }
         try { await ctrl.setFlashMode(_flashMode == FlashMode.torch ? FlashMode.torch : FlashMode.off); } catch (_) {}
         setState(() => _isRecording = false);
-        if (!mounted) return;
+        if (!mounted || finalVidPath.isEmpty || !File(finalVidPath).existsSync()) return;
         final res = await Navigator.of(context).push<ProCameraResult>(
-          MaterialPageRoute(builder: (_) => _CapturedMediaReviewScreen(filePath: vid.path, isVideo: true, initialCaption: widget.initialCaption)),
+          MaterialPageRoute(builder: (_) => _CapturedMediaReviewScreen(filePath: finalVidPath, isVideo: true, initialCaption: widget.initialCaption)),
         );
         if (res != null && mounted) Navigator.of(context).pop(res);
         unawaited(_syncImageStream());
       } catch (_) {
+        _recordingDualComposite = false;
         if (mounted) setState(() => _isRecording = false);
       }
     }
@@ -562,6 +601,11 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
           child: Stack(
             fit: StackFit.expand,
             children: [
+              RepaintBoundary(
+                key: _dualCaptureKey,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
               if (ready)
                 LayoutBuilder(
                   builder: (ctx, box) {
@@ -659,6 +703,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                               ),
                             )),
                 ),
+
+                  ],
+                ),
+              ),
 
               if (_frontFlashOverlay) Container(color: Colors.white.withValues(alpha: 0.92)),
 
