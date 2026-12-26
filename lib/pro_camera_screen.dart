@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -53,6 +54,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   FlashMode _flashMode = FlashMode.auto;
   double _minZoom = 1.0;
   double _maxZoom = 1.0;
+  List<double> _hardwareZoomStops = [];
   final ValueNotifier<double> _zoomNotifier = ValueNotifier<double>(1.0);
   double _baseZoom = 1.0;
   bool _zoomBusy = false;
@@ -99,6 +101,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
       _maxZoom = await ctrl.getMaxZoomLevel();
+      final isFront = cam.lensDirection == CameraLensDirection.front;
+      try {
+        final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': isFront});
+        _hardwareZoomStops = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
+      } catch (_) {
+        _hardwareZoomStops = [];
+      }
       if (_maxZoom < _minZoom) _maxZoom = _minZoom;
       _zoomNotifier.value = (_minZoom <= 1.0 && _maxZoom >= 1.0) ? 1.0 : _minZoom;
       try { await ctrl.setZoomLevel(_zoomNotifier.value); } catch (_) {}
@@ -129,14 +138,21 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 
   List<double> _buildDeviceZoomStops() {
+    if (_hardwareZoomStops.isNotEmpty) return _hardwareZoomStops;
+    final isFront = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
+    if (isFront) {
+      final stops = <double>[];
+      if (_minZoom < 0.96) stops.add(double.parse(_minZoom.toStringAsFixed(1)));
+      stops.add(1.0);
+      return stops;
+    }
     if (_maxZoom <= _minZoom + 0.05) return [];
     final stops = <double>[];
     if (_minZoom < 0.95) stops.add(double.parse(_minZoom.toStringAsFixed(1)));
     if (_minZoom <= 1.0 && _maxZoom >= 1.0) stops.add(1.0);
-    for (final candidate in [2.0, 3.0, 5.0, 8.0, 10.0]) {
+    for (final candidate in [2.0, 3.0, 5.0]) {
       if (candidate <= _maxZoom + 0.01) stops.add(candidate);
     }
-    if (stops.length == 1 && _maxZoom > 1.2) stops.add(double.parse(_maxZoom.toStringAsFixed(1)));
     return stops;
   }
 

@@ -1100,14 +1100,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      final allDone = p.getBool('all_perms_v4_done') ?? false;
-      if (!allDone && mounted && !_fsiDialogShowing) {
-        _fsiDialogShowing = true;
+      final info = await PackageInfo.fromPlatform();
+      final baseDone = p.getBool('first_install_perms_done') ?? false;
+      if (!baseDone) {
         await Permission.camera.request();
         await Permission.microphone.request();
         await Permission.photos.request();
         await Permission.videos.request();
         await Permission.audio.request();
+        await p.setBool('first_install_perms_done', true);
+      }
+      final permKey = 'fsi_prompt_build_${info.buildNumber}';
+      final allDone = p.getBool(permKey) ?? false;
+      if (!allDone && mounted && !_fsiDialogShowing) {
+        _fsiDialogShowing = true;
         if (!mounted) {
           _fsiDialogShowing = false;
           return;
@@ -1132,7 +1138,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setBool('all_perms_v4_done', true);
+        await p.setBool(permKey, true);
         if (allow == true && Platform.isAndroid) {
           await p.setBool('fsi_screen_confirm_v1', true);
           const intent = AndroidIntent(
@@ -2164,7 +2170,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         appBar: AppBar(
           title: Row(
             children: [
-              const Icon(Icons.shield_rounded, color: Color(0xFF0F172A)),
+              const Icon(Icons.shield_rounded, color: Color(0xFF10B981)),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -3352,7 +3358,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.0.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.0.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3371,7 +3377,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.0.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.0.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3939,7 +3945,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   subLine = names.join(tr('، ', ', '));
                 } else {
                   subLine = widget.peer.isOnline
-                      ? (tr('متصل الآن • اضغط للمعلومات', 'Online • Tap for Info'))
+                      ? (tr('متصل', 'Online'))
                       : (tr('غير متصل حالياً • اضغط للمعلومات', 'Offline • Tap for Info'));
                 }
                 return Text(
