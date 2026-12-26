@@ -68,7 +68,6 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   bool _disposed = false;
   int _seconds = 0;
   Timer? _callTimer;
-  Timer? _ringbackTimer;
 
   @override
   void initState() {
@@ -100,14 +99,6 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       WebRtcCallBus.pendingAction = null;
       Future.delayed(const Duration(milliseconds: 100), () {
         WebRtcCallBus.instance.onDeclineFromBanner?.call();
-      });
-    }
-
-    if (!widget.isIncoming) {
-      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 3000), (_) {
-        if (!_disposed && !_connected) {
-          SystemSound.play(SystemSoundType.click);
-        }
       });
     }
 
@@ -259,35 +250,43 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   Future<void> _answerIncomingCall() async {
-    if (_pc == null || _disposed) return;
-    await _attachLocalMedia(enableVideo: widget.isVideo);
-    final offerSdp = widget.remoteOfferSdp ?? '';
-    if (offerSdp.isNotEmpty) {
-      await _pc!.setRemoteDescription(RTCSessionDescription(offerSdp, 'offer'));
-      for (final cand in _pendingCandidates) {
-        await _pc!.addCandidate(cand);
-      }
-      _pendingCandidates.clear();
-      final answer = await _pc!.createAnswer();
-      await _pc!.setLocalDescription(answer);
-      final ansPayload = {
-        'video': widget.isVideo,
-        'sdp': answer.sdp ?? '',
-      };
-      await widget.onSendSignal('CALL_ANSWER', ansPayload);
-      for (int i = 1; i <= 3; i++) {
-        Future.delayed(Duration(milliseconds: 600 * i), () {
-          if (!_disposed && _connected) {
-            unawaited(widget.onSendSignal('CALL_ANSWER', ansPayload));
-          }
-        });
-      }
+    int waitMs = 0;
+    while (_pc == null && !_disposed && waitMs < 2500) {
+      await Future.delayed(const Duration(milliseconds: 100));
+      waitMs += 100;
     }
+    if (_pc == null || _disposed) return;
+    try {
+      await _attachLocalMedia(enableVideo: widget.isVideo);
+    } catch (_) {}
+    try {
+      final offerSdp = widget.remoteOfferSdp ?? '';
+      if (offerSdp.isNotEmpty) {
+        await _pc!.setRemoteDescription(RTCSessionDescription(offerSdp, 'offer'));
+        for (final cand in _pendingCandidates) {
+          await _pc!.addCandidate(cand);
+        }
+        _pendingCandidates.clear();
+        final answer = await _pc!.createAnswer();
+        await _pc!.setLocalDescription(answer);
+        final ansPayload = {
+          'video': widget.isVideo,
+          'sdp': answer.sdp ?? '',
+        };
+        unawaited(widget.onSendSignal('CALL_ANSWER', ansPayload));
+        for (int i = 1; i <= 3; i++) {
+          Future.delayed(Duration(milliseconds: 600 * i), () {
+            if (!_disposed && _connected) {
+              unawaited(widget.onSendSignal('CALL_ANSWER', ansPayload));
+            }
+          });
+        }
+      }
+    } catch (_) {}
     _markConnected();
   }
 
   void _markConnected() {
-    _ringbackTimer?.cancel();
     if (_connected || _disposed) return;
     WebRtcCallBus.instance.wasAnswered = true;
     unawaited(Helper.setSpeakerphoneOn(_speakerOn));
@@ -295,7 +294,6 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       _connected = true;
       _ringingIncoming = false;
     });
-    _ringbackTimer?.cancel();
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && !_disposed) setState(() => _seconds++);
@@ -326,11 +324,13 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       DeviceOrientation.landscapeLeft,
       DeviceOrientation.landscapeRight,
     ]));
-    _localStream?.getTracks().forEach((t) => t.stop());
-    _localStream?.dispose();
-    _pc?.close();
-    _localRenderer.dispose();
-    _remoteRenderer.dispose();
+    try {
+      _localStream?.getTracks().forEach((t) => t.stop());
+      unawaited(_localStream?.dispose());
+    } catch (_) {}
+    unawaited(_pc?.close());
+    unawaited(_localRenderer.dispose());
+    unawaited(_remoteRenderer.dispose());
     super.dispose();
   }
 
