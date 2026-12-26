@@ -1,3 +1,4 @@
+import 'pro_camera_screen.dart';
 import 'app_i18n.dart';
 import 'package:android_intent_plus/android_intent.dart';
 import 'package:share_plus/share_plus.dart';
@@ -1131,7 +1132,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '146' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '147' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1153,7 +1154,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '146');
+        await p.setString('fsi_prompted_build', '147');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -3262,7 +3263,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('Direct v4.6.6 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.6.6 • GNU GPL v3.0 License')),
+            subtitle: Text(tr('Direct v4.6.7 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.6.7 • GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3281,7 +3282,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          tr('Direct (الإصدار 4.6.6)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.6.6)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          tr('Direct (الإصدار 4.6.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.6.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3720,12 +3721,18 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   await WakelockPlus.enable();
-                  final photo = await _picker.pickImage(
-                      source: ImageSource.camera, imageQuality: 85);
+                  final res = await Navigator.of(context).push<ProCameraResult>(
+                    MaterialPageRoute(
+                      builder: (_) => ProCameraScreen(
+                        startInVideoMode: false,
+                        initialCaption: _msgCtrl.text.trim(),
+                      ),
+                    ),
+                  );
                   await WakelockPlus.disable();
-                  if (photo != null) {
-                    await widget.onSend(_msgCtrl.text.trim(),
-                        fileName: photo.name, filePath: photo.path);
+                  if (res != null) {
+                    await widget.onSend(res.caption,
+                        fileName: res.fileName, filePath: res.filePath);
                     _msgCtrl.clear();
                     setState(() {});
                     _jumpToLatest();
@@ -3742,13 +3749,18 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   await WakelockPlus.enable();
-                  final vid = await _picker.pickVideo(
-                      source: ImageSource.camera,
-                      maxDuration: const Duration(seconds: 45));
+                  final res = await Navigator.of(context).push<ProCameraResult>(
+                    MaterialPageRoute(
+                      builder: (_) => ProCameraScreen(
+                        startInVideoMode: true,
+                        initialCaption: _msgCtrl.text.trim(),
+                      ),
+                    ),
+                  );
                   await WakelockPlus.disable();
-                  if (vid != null) {
-                    await widget.onSend(_msgCtrl.text.trim(),
-                        fileName: vid.name, filePath: vid.path);
+                  if (res != null) {
+                    await widget.onSend(res.caption,
+                        fileName: res.fileName, filePath: res.filePath);
                     _msgCtrl.clear();
                     setState(() {});
                     _jumpToLatest();
