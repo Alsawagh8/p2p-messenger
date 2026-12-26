@@ -1,3 +1,4 @@
+import 'package:package_info_plus/package_info_plus.dart';
 import 'security_upgrade.dart';
 import 'chunk_transfer.dart';
 import 'pro_camera_screen.dart';
@@ -1109,7 +1110,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         await Permission.audio.request();
         await p.setBool('first_install_perms_done', true);
       }
-      const permKey = 'fsi_prompt_build_169';
+      final info = await PackageInfo.fromPlatform();
+      final permKey = 'fsi_prompt_build_${info.buildNumber}';
       final allDone = p.getBool(permKey) ?? false;
       if (!allDone && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3357,7 +3359,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.0.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.0.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3376,7 +3378,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.0.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.0.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3943,9 +3945,28 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   }
                   subLine = names.join(tr('، ', ', '));
                 } else {
-                  subLine = widget.peer.isOnline
-                      ? (tr('متصل', 'Online'))
-                      : (tr('آخر ظهور', 'Last seen'));
+                  if (widget.peer.isOnline) {
+                    subLine = tr('متصل', 'Online');
+                  } else if (widget.peer.lastSeenMs > 0) {
+                    final dt = DateTime.fromMillisecondsSinceEpoch(widget.peer.lastSeenMs);
+                    final now = DateTime.now();
+                    final isToday = dt.year == now.year && dt.month == now.month && dt.day == now.day;
+                    final yest = now.subtract(const Duration(days: 1));
+                    final isYest = dt.year == yest.year && dt.month == yest.month && dt.day == yest.day;
+                    final h12 = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
+                    final ampm = dt.hour >= 12 ? tr('م', 'PM') : tr('ص', 'AM');
+                    final timeStr = '${h12.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')} $ampm';
+                    if (isToday) {
+                      subLine = tr('آخر ظهور اليوم الساعة $timeStr', 'Last seen today at $timeStr');
+                    } else if (isYest) {
+                      subLine = tr('آخر ظهور أمس الساعة $timeStr', 'Last seen yesterday at $timeStr');
+                    } else {
+                      final dateStr = '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}';
+                      subLine = tr('آخر ظهور $dateStr الساعة $timeStr', 'Last seen $dateStr at $timeStr');
+                    }
+                  } else {
+                    subLine = tr('آخر ظهور', 'Last seen');
+                  }
                 }
                 return Text(
                   subLine,

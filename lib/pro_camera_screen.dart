@@ -119,13 +119,15 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         _hardwareZoomStops = _savedFrontStops!;
       } else {
         if (_savedBackStops == null) {
-          try {
-            final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': false});
-            final parsed = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
-            if (parsed.isNotEmpty) _savedBackStops = parsed;
-          } catch (_) {}
+          final bStops = <double>[];
+          if (_minZoom < 0.85) bStops.add(double.parse(_minZoom.toStringAsFixed(1)));
+          bStops.add(1.0);
+          for (final z in [2.0, 3.0, 5.0, 10.0]) {
+            if (z <= _maxZoom + 0.05) bStops.add(z);
+          }
+          _savedBackStops = bStops;
         }
-        _hardwareZoomStops = _savedBackStops ?? [];
+        _hardwareZoomStops = _savedBackStops!;
       }
       if (_maxZoom < _minZoom) _maxZoom = _minZoom;
       _zoomNotifier.value = (_minZoom <= 1.0 && _maxZoom >= 1.0) ? 1.0 : _minZoom;
@@ -458,27 +460,64 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                           textDirection: TextDirection.ltr,
                           child: ValueListenableBuilder<double>(
                             valueListenable: _zoomNotifier,
-                            builder: (_, zVal, __) => Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: stops.map((s) {
-                                  final active = (zVal - s).abs() < 0.35;
-                                  final label = s < 1.0 ? '.${(s * 10).round()}' : (active ? '${zVal.toStringAsFixed(zVal == zVal.roundToDouble() ? 0 : 1)}x' : '${s.toInt()}');
-                                  return GestureDetector(
-                                    onTap: () => _setZoomInstant(s),
-                                    child: Container(
-                                      width: 34, height: 34,
-                                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                                      alignment: Alignment.center,
-                                      decoration: BoxDecoration(shape: BoxShape.circle, color: active ? Colors.white24 : Colors.transparent),
-                                      child: Text(label, style: TextStyle(color: active ? const Color(0xFFFACC15) : Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                            ),
+                            builder: (_, zVal, __) {
+                              final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
+                              if (isFrontCam && stops.length >= 2) {
+                                final wideZ = stops.first;
+                                final singleZ = stops.last;
+                                final isWideActive = (zVal - wideZ).abs() < (zVal - singleZ).abs();
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GestureDetector(
+                                        onTap: () => _setZoomInstant(wideZ),
+                                        child: Container(
+                                          width: 38, height: 38,
+                                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(shape: BoxShape.circle, color: isWideActive ? Colors.white24 : Colors.transparent),
+                                          child: Icon(Icons.group_outlined, color: isWideActive ? const Color(0xFFFACC15) : Colors.white, size: 21),
+                                        ),
+                                      ),
+                                      GestureDetector(
+                                        onTap: () => _setZoomInstant(singleZ),
+                                        child: Container(
+                                          width: 38, height: 38,
+                                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                                          alignment: Alignment.center,
+                                          decoration: BoxDecoration(shape: BoxShape.circle, color: !isWideActive ? Colors.white24 : Colors.transparent),
+                                          child: Icon(Icons.person_outline_rounded, color: !isWideActive ? const Color(0xFFFACC15) : Colors.white, size: 21),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: stops.map((s) {
+                                    final active = (zVal - s).abs() < 0.35;
+                                    final label = s < 1.0 ? '.${(s * 10).round()}' : (active ? '${zVal.toStringAsFixed(zVal == zVal.roundToDouble() ? 0 : 1)}x' : '${s.toInt()}');
+                                    return GestureDetector(
+                                      onTap: () => _setZoomInstant(s),
+                                      child: Container(
+                                        width: 34, height: 34,
+                                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(shape: BoxShape.circle, color: active ? Colors.white24 : Colors.transparent),
+                                        child: Text(label, style: TextStyle(color: active ? const Color(0xFFFACC15) : Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ),
