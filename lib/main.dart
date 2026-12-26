@@ -1149,41 +1149,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           await intent.launch();
         }
       }
-      final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
-      final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '166' && mounted && !_fsiDialogShowing) {
-        _fsiDialogShowing = true;
-        final ar = widget.isArabic;
-        final allow = await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: Text(tr('إشعارات الشاشة الكاملة للمكالمات', 'Full-Screen Call Alerts')),
-            content: Text(tr('لإظهار المكالمات الواردة مباشرة فوق شاشة القفل، يرجى السماح بإشعارات الشاشة الكاملة ثم تشغيل المفتاح بجانب Direct.', 'To show incoming calls directly over the lock screen, please allow full-screen notifications and turn on the switch next to Direct.')),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(tr('رفض', 'Deny')),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: Text(tr('سماح', 'Allow')),
-              ),
-            ],
-          ),
-        );
-        _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '166');
-        if (allow == false) {
-          await p.setBool('fsi_user_denied_perm', true);
-        } else if (allow == true && Platform.isAndroid) {
-          const intent = AndroidIntent(
-            action: 'android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT',
-            data: 'package:io.github.alsawagh8.p2p_messenger',
-          );
-          await intent.launch();
-        }
-      }
+
 
       final prevCoreGranted = p.getBool('core_perms_granted') ?? false;
       final notifGranted = await Permission.notification.isGranted;
@@ -1589,7 +1555,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ? '$senderLabel\n$plainText'
           : plainText;
 
-      if (!_deletedMsgIds.contains(msgId) && !_messages.any((m) => m.id == msgId)) {
+      final isEmptyPacket = plainText.trim().isEmpty && (savedFilePath == null || savedFilePath.isEmpty);
+      if (!isEmptyPacket && !_deletedMsgIds.contains(msgId) && !_messages.any((m) => m.id == msgId)) {
         _messages.add(ChatMessage(
           id: msgId,
           peerNodeId: effectiveChatId,
@@ -3359,7 +3326,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.0.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.0.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3378,7 +3345,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.0.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.0.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3957,12 +3924,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     final ampm = dt.hour >= 12 ? tr('م', 'PM') : tr('ص', 'AM');
                     final timeStr = '${h12.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')} $ampm';
                     if (isToday) {
-                      subLine = tr('آخر ظهور اليوم الساعة $timeStr', 'Last seen today at $timeStr');
+                      subLine = tr('آخر ظهور $timeStr', 'Last seen $timeStr');
                     } else if (isYest) {
-                      subLine = tr('آخر ظهور أمس الساعة $timeStr', 'Last seen yesterday at $timeStr');
+                      subLine = tr('آخر ظهور أمس $timeStr', 'Last seen yesterday $timeStr');
                     } else {
                       final dateStr = '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}';
-                      subLine = tr('آخر ظهور $dateStr الساعة $timeStr', 'Last seen $dateStr at $timeStr');
+                      subLine = tr('آخر ظهور $dateStr $timeStr', 'Last seen $dateStr $timeStr');
                     }
                   } else {
                     subLine = tr('آخر ظهور', 'Last seen');
