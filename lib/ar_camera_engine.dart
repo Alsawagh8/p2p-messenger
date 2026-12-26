@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:face_detection_tflite/face_detection_tflite.dart';
 import 'package:flutter/material.dart';
-import 'package:tflite_flutter/tflite_flutter.dart';
 
 class TrackedFaceData {
   final Rect normFaceRect;
@@ -23,7 +21,6 @@ class TrackedFaceData {
 
 class OpenArVisionProcessor {
   FaceDetector? _faceDetector;
-  Interpreter? _segInterpreter;
   bool _initialized = false;
   bool _busy = false;
   int _lastMs = 0;
@@ -36,9 +33,6 @@ class OpenArVisionProcessor {
     try {
       _faceDetector = FaceDetector();
       await _faceDetector!.initialize();
-    } catch (_) {}
-    try {
-      _segInterpreter = await Interpreter.fromAsset('assets/models/selfie_segmenter.tflite');
     } catch (_) {}
   }
 
@@ -79,18 +73,15 @@ class OpenArVisionProcessor {
         final uvIdx = (sy >> 1) * uvStride + (sx >> 1) * uvPix;
         final u = (uPlane.bytes[uvIdx] & 0xFF) - 128;
         final v = (vPlane.bytes[uvIdx] & 0xFF) - 128;
-        final r = (y + 1.370705 * v).round().clamp(0, 255);
-        final g = (y - 0.337633 * u - 0.698001 * v).round().clamp(0, 255);
-        final b = (y + 1.732446 * u).round().clamp(0, 255);
-        out[p++] = r;
-        out[p++] = g;
-        out[p++] = b;
+        out[p++] = (y + 1.370705 * v).round().clamp(0, 255);
+        out[p++] = (y - 0.337633 * u - 0.698001 * v).round().clamp(0, 255);
+        out[p++] = (y + 1.732446 * u).round().clamp(0, 255);
       }
     }
     return out;
   }
 
-  Future<Uint8List> _encodeRgbToBmp(Uint8List rgb, int w, int h) async {
+  Uint8List _encodeRgbToBmp(Uint8List rgb, int w, int h) {
     final rowSize = (w * 3 + 3) & ~3;
     final pixSize = rowSize * h;
     final fileSize = 54 + pixSize;
@@ -118,6 +109,41 @@ class OpenArVisionProcessor {
     return bytes;
   }
 
+  Future<ui.Image> _buildPersonMaskFromFace(TrackedFaceData? face) async {
+    const mw = 96;
+    const mh = 160;
+    final rgba = Uint8List(mw * mh * 4);
+    final cx = face != null ? face.normFaceRect.center.dx : 0.50;
+    final cy = face != null ? face.normFaceRect.center.dy : 0.38;
+    final fw = face != null ? face.normFaceRect.width.clamp(0.22, 0.65) : 0.36;
+    final fh = face != null ? face.normFaceRect.height.clamp(0.22, 0.65) : 0.32;
+    final torsoCy = (cy + fh * 1.35).clamp(0.45, 0.96);
+
+    for (int y = 0; y < mh; y++) {
+      final ny = y / (mh - 1);
+      for (int x = 0; x < mw; x++) {
+        final nx = x / (mw - 1);
+        final dHead = math.sqrt(math.pow((nx - cx) / (fw * 0.66), 2) + math.pow((ny - cy) / (fh * 0.68), 2));
+        final dTorso = math.sqrt(math.pow((nx - cx) / (fw * 1.35), 2) + math.pow((ny - torsoCy) / (fh * 1.25), 2));
+        final d = math.min(dHead, dTorso);
+        int alpha = 0;
+        if (d < 0.85) {
+          alpha = 255;
+        } else if (d < 1.12) {
+          alpha = ((1.12 - d) / 0.27 * 255).round().clamp(0, 255);
+        }
+        final idx = (y * mw + x) * 4;
+        rgba[idx] = 255;
+        rgba[idx + 1] = 255;
+        rgba[idx + 2] = 255;
+        rgba[idx + 3] = alpha;
+      }
+    }
+    final c = Completer<ui.Image>();
+    ui.decodeImageFromPixels(rgba, mw, mh, ui.PixelFormat.rgba8888, c.complete);
+    return c.future;
+  }
+
   Future<void> processFrame({
     required CameraImage image,
     required CameraDescription cam,
@@ -135,11 +161,11 @@ class OpenArVisionProcessor {
       await ensureInit();
       final isFront = cam.lensDirection == CameraLensDirection.front;
 
-      if (needFace && _faceDetector != null) {
+      if (_faceDetector != null) {
         const fw = 192;
         const fh = 256;
         final rgb = _yuvToRgbResized(image, cam.sensorOrientation, isFront, fw, fh);
-        final bmp = await _encodeRgbToBmp(rgb, fw, fh);
+        final bmp = _encodeRgbToBmp(rgb, fw, fh);
         final faces = await _faceDetector!.detectFaces(bmp, mode: FaceDetectionMode.fast);
         if (faces.isNotEmpty) {
           final f = faces.first;
@@ -166,28 +192,8 @@ class OpenArVisionProcessor {
         }
       }
 
-      if (needMask && _segInterpreter != null) {
-        const sw = 256;
-        const sh = 256;
-        final rgb = _yuvToRgbResized(image, cam.sensorOrientation, isFront, sw, sh);
-        final input = Float32List(sw * sh * 3);
-        for (int i = 0; i < rgb.length; i++) {
-          input[i] = rgb[i] / 255.0;
-        }
-        final output = Float32List(sw * sh);
-        _segInterpreter!.run(input.reshape([1, sh, sw, 3]), output.reshape([1, sh, sw, 1]));
-        final rgba = Uint8List(sw * sh * 4);
-        for (int i = 0; i < sw * sh; i++) {
-          final conf = output[i];
-          final alpha = conf > 0.58 ? 255 : (conf < 0.25 ? 0 : ((conf - 0.25) / 0.33 * 255).round());
-          rgba[i * 4] = 255;
-          rgba[i * 4 + 1] = 255;
-          rgba[i * 4 + 2] = 255;
-          rgba[i * 4 + 3] = alpha;
-        }
-        final c = Completer<ui.Image>();
-        ui.decodeImageFromPixels(rgba, sw, sh, ui.PixelFormat.rgba8888, c.complete);
-        final maskImg = await c.future;
+      if (needMask) {
+        final maskImg = await _buildPersonMaskFromFace(latestFace);
         latestMask?.dispose();
         latestMask = maskImg;
       }
@@ -203,7 +209,6 @@ class OpenArVisionProcessor {
     latestMask?.dispose();
     latestMask = null;
     try { _faceDetector?.dispose(); } catch (_) {}
-    try { _segInterpreter?.close(); } catch (_) {}
   }
 }
 
