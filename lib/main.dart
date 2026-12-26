@@ -347,7 +347,6 @@ String _format12Hour(int ms, bool ar) {
 
 
 String? _bootErrorMsg;
-final ValueNotifier<int> _messagesRevision = ValueNotifier<int>(0);
 
 Map<String, dynamic> _bgStartIrohNode(List<String> args) {
   return RustCryptoBridge().startIrohNode(args[0], args[1]);
@@ -530,82 +529,6 @@ class HomeHubScreen extends StatefulWidget {
   State<HomeHubScreen> createState() => _HomeHubScreenState();
 }
 
-Future<void> _showCenterStatusOverlay(BuildContext context, {required bool success, required String message}) async {
-  if (!context.mounted) return;
-  bool closed = false;
-  Future.delayed(Duration(milliseconds: success ? 2400 : 3200), () {
-    if (!closed && context.mounted && Navigator.of(context, rootNavigator: true).canPop()) {
-      closed = true;
-      Navigator.of(context, rootNavigator: true).pop();
-    }
-  });
-  await showDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    builder: (ctx) => Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: 28,
-              backgroundColor: success ? const Color(0xFFDCFCE7) : const Color(0xFFFEE2E2),
-              child: Icon(
-                success ? Icons.check_circle_rounded : Icons.qr_code_scanner_rounded,
-                color: success ? const Color(0xFF16A34A) : Colors.redAccent,
-                size: 34,
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, height: 1.4),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () {
-                  if (!closed) {
-                    closed = true;
-                    Navigator.of(ctx).pop();
-                  }
-                },
-                child: Text(tr('إغلاق', 'Close')),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-  closed = true;
-}
-
-bool _isQuietHoursActive(String range) {
-  if (range.isEmpty || !range.contains('-')) return false;
-  try {
-    final parts = range.split('-');
-    final s = parts[0].split(':');
-    final e = parts[1].split(':');
-    final startMin = int.parse(s[0]) * 60 + int.parse(s[1]);
-    final endMin = int.parse(e[0]) * 60 + int.parse(e[1]);
-    final now = DateTime.now();
-    final curMin = now.hour * 60 + now.minute;
-    if (startMin == endMin) return false;
-    if (startMin < endMin) {
-      return curMin >= startMin && curMin < endMin;
-    } else {
-      return curMin >= startMin || curMin < endMin;
-    }
-  } catch (_) {
-    return false;
-  }
-}
-
 Color _adaptiveInk(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A);
 
 class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserver {
@@ -652,12 +575,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   final List<CallLogItem> _callLogs = [];
   final Map<String, int> _disappearHours = {};
   final Map<String, String> _groupAdmins = {};
-  final Map<String, Set<String>> _groupPendingInvites = {};
-  final Map<String, bool> _groupLocked = {};
-  final Map<String, String> _groupQuietHours = {};
-  final List<String> _seenPacketOrder = [];
-  final Set<String> _seenPacketIds = {};
-  Timer? _debouncedSaveTimer;
 
   RawDatagramSocket? _udpSocket;
   ServerSocket? _tcpServer;
@@ -705,7 +622,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
     }
     if (state == AppLifecycleState.resumed) {
-      unawaited(_checkSystemPermissionsAndPrompts());
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1022,26 +938,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         });
       } catch (_) {}
     }
-    final lockRaw = prefs.getString('group_locked_json');
-    if (lockRaw != null && lockRaw.isNotEmpty) {
-      try {
-        (jsonDecode(lockRaw) as Map<String, dynamic>).forEach((k, v) => _groupLocked[k] = v == true);
-      } catch (_) {}
-    }
-    final qhRaw = prefs.getString('group_quiet_json');
-    if (qhRaw != null && qhRaw.isNotEmpty) {
-      try {
-        (jsonDecode(qhRaw) as Map<String, dynamic>).forEach((k, v) => _groupQuietHours[k] = v.toString());
-      } catch (_) {}
-    }
-    final pendRaw = prefs.getString('group_pending_json');
-    if (pendRaw != null && pendRaw.isNotEmpty) {
-      try {
-        (jsonDecode(pendRaw) as Map<String, dynamic>).forEach((k, v) {
-          if (v is List) _groupPendingInvites[k] = v.map((e) => e.toString()).toSet();
-        });
-      } catch (_) {}
-    }
     final admRaw = prefs.getString('group_admins_json');
     if (admRaw != null && admRaw.isNotEmpty) {
       try {
@@ -1111,10 +1007,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         'call_logs_json', jsonEncode(_callLogs.map((e) => e.toJson()).toList()));
     await prefs.setString(
         'disappear_hours_json', jsonEncode(_disappearHours));
-    await prefs.setString('group_admins_json', jsonEncode(_groupAdmins));
-    await prefs.setString('group_locked_json', jsonEncode(_groupLocked));
-    await prefs.setString('group_quiet_json', jsonEncode(_groupQuietHours));
-    await prefs.setString('group_pending_json', jsonEncode(_groupPendingInvites.map((k, v) => MapEntry(k, v.toList()))));
+    await prefs.setString(
+        'group_admins_json', jsonEncode(_groupAdmins));
   }
 
   Future<void> _startPrivateNetworkEngines() async {
@@ -1209,7 +1103,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.1.4_180';
+      const currentVerTag = 'v5.2.0_185';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1449,7 +1343,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return;
       }
       if (kind == 'HELLO' || kind == 'PROFILE') {
-        _messagesRevision.value++;
         await _saveLocalData();
         if (mounted) setState(() {});
         if (isNewPeer && _contacts.containsKey(fromId)) {
@@ -1498,98 +1391,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
         return;
       }
-      if (kind == 'GRP_ACCEPT') {
-        final gid = (decMap['groupId'] ?? '').toString();
-        final mIroh = (decMap['memberIroh'] ?? '').toString();
-        final mKey = (decMap['memberKey'] ?? '').toString();
-        final mName = (decMap['memberName'] ?? fromName).toString();
-        if (mIroh.isNotEmpty && _contacts.containsKey(fromId)) {
-          _contacts[fromId]!.irohId = mIroh;
-          if (mKey.isNotEmpty && _contacts[fromId]!.publicKeyB64.isEmpty) {
-            _contacts[fromId] = PeerContact(
-              nodeId: fromId,
-              name: mName,
-              publicKeyB64: mKey,
-              irohId: mIroh,
-              lastSeenMs: DateTime.now().millisecondsSinceEpoch,
-            );
-          }
-        }
-        final grp = _contacts[gid];
-        if (grp != null && _groupAdmins[gid] == _myNodeId) {
-          _groupPendingInvites[gid]?.remove(fromId);
-          final cur = grp.irohId.split(',').where((e) => e.isNotEmpty).toSet();
-          cur.add(fromId);
-          grp.irohId = cur.join(',');
-          await _saveLocalData();
-          if (mounted) setState(() {});
-          final syncCsv = <String>{_myNodeId, ...cur}.join(',');
-          for (final mid in cur) {
-            final mp2 = _contacts[mid];
-            if (mp2 != null) {
-              unawaited(_sendControlSignal(mp2, 'GRP_SYNC', {
-                'groupId': gid,
-                'membersCsv': syncCsv,
-                'locked': _groupLocked[gid] ?? false,
-                'quietHours': _groupQuietHours[gid] ?? '',
-              }));
-            }
-          }
-        }
-        return;
-      }
-      if (kind == 'GRP_DECLINE') {
-        final gid = (decMap['groupId'] ?? '').toString();
-        _groupPendingInvites[gid]?.remove(fromId);
-        await _saveLocalData();
-        if (mounted) setState(() {});
-        return;
-      }
-      if (kind == 'GRP_SYNC') {
-        final gid = (decMap['groupId'] ?? '').toString();
-        final membersCsv = (decMap['membersCsv'] ?? '').toString();
-        final grp = _contacts[gid];
-        if (grp != null) {
-          final allM = membersCsv.split(',').where((e) => e.isNotEmpty && e != _myNodeId).toSet();
-          grp.irohId = allM.join(',');
-          _groupLocked[gid] = decMap['locked'] == true;
-          _groupQuietHours[gid] = (decMap['quietHours'] ?? '').toString();
-          await _saveLocalData();
-          if (mounted) setState(() {});
-        }
-        return;
-      }
-      if (kind == 'GRP_KICK') {
-        final gid = (decMap['groupId'] ?? '').toString();
-        final kickedId = (decMap['kickedId'] ?? '').toString();
-        if (kickedId == _myNodeId) {
-          _contacts.remove(gid);
-          _groupAdmins.remove(gid);
-          _groupLocked.remove(gid);
-          _groupQuietHours.remove(gid);
-          await _saveLocalData();
-          if (mounted) setState(() {});
-        } else {
-          final grp = _contacts[gid];
-          if (grp != null) {
-            final cur = grp.irohId.split(',').where((e) => e.isNotEmpty && e != kickedId).toSet();
-            grp.irohId = cur.join(',');
-            await _saveLocalData();
-            if (mounted) setState(() {});
-          }
-        }
-        return;
-      }
-      if (kind == 'GRP_SETTINGS') {
-        final gid = (decMap['groupId'] ?? '').toString();
-        if (_contacts.containsKey(gid)) {
-          _groupLocked[gid] = decMap['locked'] == true;
-          _groupQuietHours[gid] = (decMap['quietHours'] ?? '').toString();
-          await _saveLocalData();
-          if (mounted) setState(() {});
-        }
-        return;
-      }
       if (kind == 'GRP_INVITE') {
         final gid = (decMap['groupId'] ?? '').toString();
         final gName = (decMap['groupName'] ?? 'مجموعة').toString();
@@ -1605,13 +1406,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               content: Text(tr('دعاك $fromName للانضمام إلى مجموعة "$gName". هل توافق؟', '$fromName invited you to join "$gName". Accept?')),
               actions: [
                 TextButton(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    final adminPeer = _contacts[gAdmin] ?? _contacts[fromId];
-                    if (adminPeer != null) {
-                      unawaited(_sendControlSignal(adminPeer, 'GRP_DECLINE', {'groupId': gid}));
-                    }
-                  },
+                  onPressed: () => Navigator.pop(ctx),
                   child: Text(tr('رفض', 'Decline'), style: const TextStyle(color: Colors.redAccent)),
                 ),
                 FilledButton(
@@ -1630,8 +1425,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     }
                     final allM = membersCsv.split(',').where((e) => e.isNotEmpty && e != _myNodeId).toSet();
                     allM.add(fromId);
-                    allM.add(gAdmin);
-                    allM.remove(_myNodeId);
                     _contacts[gid] = PeerContact(
                       nodeId: gid,
                       name: gName,
@@ -1644,15 +1437,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     _groupAdmins[gid] = gAdmin;
                     await _saveLocalData();
                     if (mounted) setState(() {});
-                    final adminPeer = _contacts[gAdmin] ?? _contacts[fromId];
-                    if (adminPeer != null) {
-                      unawaited(_sendControlSignal(adminPeer, 'GRP_ACCEPT', {
-                        'groupId': gid,
-                        'memberName': _myName,
-                        'memberIroh': _myIrohId,
-                        'memberKey': _myPublicKey,
-                      }));
-                    }
                   },
                   child: Text(tr('قبول وانضمام', 'Accept & Join')),
                 ),
@@ -1696,9 +1480,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             m.delivered = true;
             changed = true;
           }
-        }
-        if (changed) {
-          _messagesRevision.value++;
         }
         if (changed) {
           await _saveLocalData();
@@ -1770,15 +1551,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ? '$senderLabel\n$plainText'
           : plainText;
 
-      final senderIroh = (env['fromIrohId'] ?? '').toString();
-      if (senderIroh.isNotEmpty && _contacts.containsKey(fromId) && _contacts[fromId]!.irohId != senderIroh) {
-        _contacts[fromId]!.irohId = senderIroh;
-      }
-      final grpLockedNow = effectiveChatId.startsWith('GRP_') &&
-          fromId != _groupAdmins[effectiveChatId] &&
-          ((_groupLocked[effectiveChatId] ?? false) || _isQuietHoursActive(_groupQuietHours[effectiveChatId] ?? ''));
       final isEmptyPacket = plainText.trim().isEmpty && (savedFilePath == null || savedFilePath.isEmpty);
-      if (!grpLockedNow && !isEmptyPacket && !_deletedMsgIds.contains(msgId) && !_messages.any((m) => m.id == msgId)) {
+      if (!isEmptyPacket && !_deletedMsgIds.contains(msgId) && !_messages.any((m) => m.id == msgId)) {
         _messages.add(ChatMessage(
           id: msgId,
           peerNodeId: effectiveChatId,
@@ -1898,22 +1672,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
     if (peer.nodeId.startsWith('GRP_')) {
-      final memberPeers = peer.irohId
-          .split(',')
-          .where((e) => e.isNotEmpty)
-          .map((id) => _contacts[id])
-          .whereType<PeerContact>()
-          .toList();
-      if (memberPeers.isEmpty) return false;
-      String? sharedFileB64;
-      if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-        sharedFileB64 = base64Encode(await File(msg.filePath!).readAsBytes());
-      }
       bool anyOk = false;
-      for (int i = 0; i < memberPeers.length; i += 6) {
-        final batch = memberPeers.sublist(i, i + 6 > memberPeers.length ? memberPeers.length : i + 6);
-        final results = await Future.wait(batch.map((mPeer) async {
+      for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+        final mPeer = _contacts[mid];
+        if (mPeer != null) {
           final pkt = _crypto.encryptText(_mySecretKey, mPeer.publicKeyB64, msg.text);
+          String? fB64;
+          if (msg.filePath != null && File(msg.filePath!).existsSync()) {
+            fB64 = base64Encode(await File(msg.filePath!).readAsBytes());
+          }
           final grpEnv = jsonEncode({
             'kind': 'MSG',
             'groupId': peer.nodeId,
@@ -1924,24 +1691,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             'msgId': msg.id,
             'packet': pkt,
             'fileName': msg.fileName,
-            'fileB64': sharedFileB64,
-            'timestampMs': msg.timestampMs,
-          });
-          await _sendEnvelopeDual(mPeer, grpEnv);
-          return true;
-        }));
-        if (results.any((ok) => ok)) anyOk = true;
-      }
-      return anyOk;
-    }
-    if (false) {
-      bool anyOk = false;
-      for (final mid in <String>[]) {
-        final mPeer = _contacts[mid];
-        if (mPeer != null) {
-          final pkt = '';
-          String? fB64;
-          final grpEnv = jsonEncode({
             'fileB64': fB64,
           });
           if (mPeer.irohId.isNotEmpty) {
@@ -2164,16 +1913,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final peerIp = (map['a'] ?? map['ip'] ?? '').toString();
       final peerIroh = (map['r'] ?? '').toString();
       final peerPort = (map['p'] ?? map['port'] ?? messagePort) as int;
-      if (peerId.isEmpty || pubKey.isEmpty || peerId == _myNodeId || peerIroh.isEmpty) {
-        if (mounted) {
-          unawaited(_showCenterStatusOverlay(
-            context,
-            success: false,
-            message: tr('لم ينجح مسح الباركود، يرجى إعادة مسح الباركود', 'QR scan failed, please scan the QR code again'),
-          ));
-        }
-        return false;
-      }
+      if (peerId.isEmpty || pubKey.isEmpty || peerId == _myNodeId) return false;
       final peer = PeerContact(
         nodeId: peerId,
         name: peerName,
@@ -2188,20 +1928,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _tabIndex = 0;
       });
       await _saveLocalData();
-      if (mounted) {
-        unawaited(_showCenterStatusOverlay(
-          context,
-          success: true,
-          message: tr('تمت إضافة جهة الاتصال بنجاح', 'Contact added successfully'),
-        ));
-      }
-      for (final delaySec in [0, 2, 5, 10]) {
-        Future.delayed(Duration(seconds: delaySec), () {
-          if (mounted && _contacts.containsKey(peer.nodeId)) {
-            unawaited(_sendHandshakeToPeer(_contacts[peer.nodeId]!));
-          }
-        });
-      }
+      unawaited(_sendHandshakeToPeer(peer));
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted && _contacts.containsKey(peer.nodeId)) {
+          unawaited(_sendHandshakeToPeer(_contacts[peer.nodeId]!));
+        }
+      });
       await _broadcastEncryptedPresence();
       return true;
     } catch (_) {
@@ -2864,48 +2596,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   disappearHours: _disappearHours[peer.nodeId] ?? 0,
                   onSetDisappearHours: (hrs) => _setDisappearTimer(peer, hrs),
                   onInviteGroupMembers: (peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId) ? () => _inviteMoreToGroup(peer) : null,
-                  isGroupAdmin: peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId,
-                  isGroupLocked: (_groupLocked[peer.nodeId] ?? false) || _isQuietHoursActive(_groupQuietHours[peer.nodeId] ?? ''),
-                  isGroupManualLocked: _groupLocked[peer.nodeId] ?? false,
-                  groupQuietHours: _groupQuietHours[peer.nodeId] ?? '',
-                  pendingGroupMemberIds: (_groupPendingInvites[peer.nodeId] ?? <String>{}).toList(),
-                  onKickGroupMember: (peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId)
-                      ? (String memberId) async {
-                          final cur = peer.irohId.split(',').where((e) => e.isNotEmpty && e != memberId).toSet();
-                          peer.irohId = cur.join(',');
-                          _groupPendingInvites[peer.nodeId]?.remove(memberId);
-                          await _saveLocalData();
-                          if (mounted) setState(() {});
-                          final kickedPeer = _contacts[memberId];
-                          if (kickedPeer != null) {
-                            unawaited(_sendControlSignal(kickedPeer, 'GRP_KICK', {'groupId': peer.nodeId, 'kickedId': memberId}));
-                          }
-                          for (final mid in cur) {
-                            final mp2 = _contacts[mid];
-                            if (mp2 != null) {
-                              unawaited(_sendControlSignal(mp2, 'GRP_KICK', {'groupId': peer.nodeId, 'kickedId': memberId}));
-                            }
-                          }
-                        }
-                      : null,
-                  onUpdateGroupSettings: (peer.nodeId.startsWith('GRP_') && _groupAdmins[peer.nodeId] == _myNodeId)
-                      ? (bool locked, String quietHours) async {
-                          _groupLocked[peer.nodeId] = locked;
-                          _groupQuietHours[peer.nodeId] = quietHours;
-                          await _saveLocalData();
-                          if (mounted) setState(() {});
-                          for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
-                            final mp2 = _contacts[mid];
-                            if (mp2 != null) {
-                              unawaited(_sendControlSignal(mp2, 'GRP_SETTINGS', {
-                                'groupId': peer.nodeId,
-                                'locked': locked,
-                                'quietHours': quietHours,
-                              }));
-                            }
-                          }
-                        }
-                      : null,
                   onChangeGroupAvatar: peer.nodeId.startsWith('GRP_') ? () async {
                     final img = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 512);
                     if (img == null) return;
@@ -3250,7 +2940,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               FilledButton(
                 onPressed: () async {
                   if (picked.isEmpty) return;
-                  _groupPendingInvites.putIfAbsent(groupPeer.nodeId, () => <String>{}).addAll(picked);
+                  final updatedSet = <String>{...existingIds, ...picked};
+                  groupPeer.irohId = updatedSet.join(',');
                   await _saveLocalData();
                   if (mounted) setState(() {});
                   if (ctx.mounted) Navigator.pop(ctx);
@@ -3259,7 +2950,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   if (groupPeer.avatarPath.isNotEmpty && File(groupPeer.avatarPath).existsSync()) {
                     try { grpAvB64 = base64Encode(await File(groupPeer.avatarPath).readAsBytes()); } catch (_) {}
                   }
-                  final allMembers = <String>{_myNodeId, ...existingIds}.join(',');
+                  final allMembers = <String>{_myNodeId, ...updatedSet}.join(',');
                   for (final mid in picked) {
                     final mPeer = _contacts[mid];
                     if (mPeer != null) {
@@ -3363,17 +3054,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 final gName = nameCtrl.text.trim();
                 if (gName.isEmpty || selected.isEmpty) return;
                 final gid = 'GRP_${DateTime.now().millisecondsSinceEpoch}';
+                final allMembers = <String>{_myNodeId, ...selected}.join(',');
                 _contacts[gid] = PeerContact(
                   nodeId: gid,
                   name: gName,
                   status: tr('مجموعة • أنت المشرف 👑', 'Group • You are Admin 👑'),
                   avatarPath: groupAvatarPath,
                   publicKeyB64: _myPublicKey,
-                  irohId: '',
+                  irohId: selected.join(','),
                   lastSeenMs: DateTime.now().millisecondsSinceEpoch,
                 );
                 _groupAdmins[gid] = _myNodeId;
-                _groupPendingInvites[gid] = {...selected};
                 await _saveLocalData();
                 if (mounted) setState(() {});
                 if (ctx.mounted) Navigator.pop(ctx);
@@ -3385,7 +3076,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       'groupId': gid,
                       'groupName': gName,
                       'adminId': _myNodeId,
-                      'membersCsv': _myNodeId,
+                      'membersCsv': allMembers,
                       'groupAvatarB64': groupAvatarB64,
                     }));
                   }
@@ -3637,7 +3328,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.1.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.2.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3656,7 +3347,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.1.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.2.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3882,13 +3573,6 @@ class DirectChatScreen extends StatefulWidget {
   final Future<void> Function(int hours) onSetDisappearHours;
   final VoidCallback? onInviteGroupMembers;
   final Future<void> Function()? onChangeGroupAvatar;
-  final bool isGroupAdmin;
-  final bool isGroupLocked;
-  final bool isGroupManualLocked;
-  final String groupQuietHours;
-  final List<String> pendingGroupMemberIds;
-  final Future<void> Function(String memberId)? onKickGroupMember;
-  final Future<void> Function(bool locked, String quietHours)? onUpdateGroupSettings;
   final String? typingUserName;
   final VoidCallback? onTyping;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
@@ -3909,13 +3593,6 @@ class DirectChatScreen extends StatefulWidget {
     required this.onSetDisappearHours,
     this.onInviteGroupMembers,
     this.onChangeGroupAvatar,
-    this.isGroupAdmin = false,
-    this.isGroupLocked = false,
-    this.isGroupManualLocked = false,
-    this.groupQuietHours = '',
-    this.pendingGroupMemberIds = const [],
-    this.onKickGroupMember,
-    this.onUpdateGroupSettings,
     this.typingUserName,
     this.onTyping,
     required this.onForwardToPeer,
@@ -3927,10 +3604,6 @@ class DirectChatScreen extends StatefulWidget {
 }
 
 class _DirectChatScreenState extends State<DirectChatScreen> {
-  void _onMessagesRevisionChanged() {
-    if (mounted) setState(() {});
-  }
-
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
   final _recorder = AudioRecorder();
@@ -3959,7 +3632,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   @override
   void dispose() {
-    _messagesRevision.removeListener(_onMessagesRevisionChanged);
     _refreshTimer?.cancel();
     _recTimer?.cancel();
     _recorder.dispose();
@@ -4200,12 +3872,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   },
                   onInviteGroupMembers: widget.onInviteGroupMembers,
                   onChangeGroupAvatar: widget.onChangeGroupAvatar,
-                  isGroupAdmin: widget.isGroupAdmin,
-                  isGroupManualLocked: widget.isGroupManualLocked,
-                  groupQuietHours: widget.groupQuietHours,
-                  pendingGroupMemberIds: widget.pendingGroupMemberIds,
-                  onKickGroupMember: widget.onKickGroupMember,
-                  onUpdateGroupSettings: widget.onUpdateGroupSettings,
                 ),
               ),
             ).then((_) {
@@ -4701,32 +4367,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 ),
               ),
             ),
-          if (widget.peer.nodeId.startsWith('GRP_') && !widget.isGroupAdmin && widget.isGroupLocked)
-            SafeArea(
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
-                  border: Border(top: BorderSide(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF334155) : const Color(0xFFCBD5E1))),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.lock_rounded, size: 18, color: Color(0xFFD97706)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        tr('الدردشة مقفولة من قِبل المشرف حالياً', 'Chat is currently locked by the group admin'),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
           SafeArea(
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -5071,12 +4711,6 @@ class ChatProfileScreen extends StatefulWidget {
   final Future<void> Function(int hours) onSetDisappearHours;
   final VoidCallback? onInviteGroupMembers;
   final Future<void> Function()? onChangeGroupAvatar;
-  final bool isGroupAdmin;
-  final bool isGroupManualLocked;
-  final String groupQuietHours;
-  final List<String> pendingGroupMemberIds;
-  final Future<void> Function(String memberId)? onKickGroupMember;
-  final Future<void> Function(bool locked, String quietHours)? onUpdateGroupSettings;
 
   const ChatProfileScreen({
     super.key,
@@ -5090,12 +4724,6 @@ class ChatProfileScreen extends StatefulWidget {
     required this.onSetDisappearHours,
     this.onInviteGroupMembers,
     this.onChangeGroupAvatar,
-    this.isGroupAdmin = false,
-    this.isGroupManualLocked = false,
-    this.groupQuietHours = '',
-    this.pendingGroupMemberIds = const [],
-    this.onKickGroupMember,
-    this.onUpdateGroupSettings,
   });
 
   @override
@@ -5104,15 +4732,11 @@ class ChatProfileScreen extends StatefulWidget {
 
 class _ChatProfileScreenState extends State<ChatProfileScreen> {
   late int _hours;
-  late bool _locked;
-  late String _quietHours;
 
   @override
   void initState() {
     super.initState();
     _hours = widget.disappearHours;
-    _locked = widget.isGroupManualLocked;
-    _quietHours = widget.groupQuietHours;
   }
 
   void _showDisappearOptions() {
@@ -5345,93 +4969,8 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                       return ListTile(
                         leading: const CircleAvatar(child: Icon(Icons.person_outline_rounded)),
                         title: Text(mPeer?.name ?? mid),
-                        trailing: widget.isGroupAdmin && widget.onKickGroupMember != null
-                            ? IconButton(
-                                icon: const Icon(Icons.person_remove_rounded, color: Colors.redAccent),
-                                tooltip: tr('حذف العضو', 'Remove Member'),
-                                onPressed: () async {
-                                  await widget.onKickGroupMember!(mid);
-                                  if (mounted) setState(() {});
-                                },
-                              )
-                            : null,
                       );
                     }),
-                  if (widget.isGroupAdmin && widget.pendingGroupMemberIds.isNotEmpty) ...[
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(tr('بانتظار قبول الدعوة (${widget.pendingGroupMemberIds.length})', 'Pending Acceptance (${widget.pendingGroupMemberIds.length})'),
-                            style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    for (final pid in widget.pendingGroupMemberIds)
-                      Builder(builder: (_) {
-                        final pPeer = widget.allPeers.where((p) => p.nodeId == pid).firstOrNull;
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.hourglass_top_rounded, size: 18, color: Color(0xFFD97706)),
-                          title: Text(pPeer?.name ?? pid, style: const TextStyle(color: Colors.grey)),
-                          trailing: widget.onKickGroupMember != null
-                              ? IconButton(
-                                  icon: const Icon(Icons.close_rounded, size: 18, color: Colors.redAccent),
-                                  onPressed: () async {
-                                    await widget.onKickGroupMember!(pid);
-                                    if (mounted) setState(() {});
-                                  },
-                                )
-                              : null,
-                        );
-                      }),
-                  ],
-                  if (widget.isGroupAdmin && widget.onUpdateGroupSettings != null) ...[
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.lock_outline_rounded, color: Color(0xFFD97706)),
-                      title: Text(tr('قفل الدردشة (للمشرف فقط)', 'Lock Chat (Admin Only)')),
-                      subtitle: Text(tr('منع الأعضاء من إرسال الرسائل', 'Prevent members from sending messages')),
-                      value: _locked,
-                      onChanged: (v) async {
-                        setState(() => _locked = v);
-                        await widget.onUpdateGroupSettings!(_locked, _quietHours);
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.schedule_rounded, color: Color(0xFF0284C7)),
-                      title: Text(tr('جدولة وقت قفل المجموعة تلقائياً', 'Auto-Lock Schedule')),
-                      subtitle: Text(_quietHours.isEmpty
-                          ? tr('غير مفعّل (مفتوح طوال اليوم)', 'Off (Open 24/7)')
-                          : tr('مقفول يومياً من $_quietHours', 'Locked daily $_quietHours')),
-                      trailing: _quietHours.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear_rounded, color: Colors.redAccent),
-                              onPressed: () async {
-                                setState(() => _quietHours = '');
-                                await widget.onUpdateGroupSettings!(_locked, '');
-                              },
-                            )
-                          : const Icon(Icons.chevron_right_rounded),
-                      onTap: () async {
-                        final startT = await showTimePicker(
-                          context: context,
-                          helpText: tr('اختر وقت بدء قفل المجموعة', 'Select Auto-Lock Start Time'),
-                          initialTime: const TimeOfDay(hour: 22, minute: 0),
-                        );
-                        if (startT == null || !context.mounted) return;
-                        final endT = await showTimePicker(
-                          context: context,
-                          helpText: tr('اختر وقت إعادة فتح المجموعة', 'Select Auto-Unlock Time'),
-                          initialTime: const TimeOfDay(hour: 7, minute: 0),
-                        );
-                        if (endT == null) return;
-                        final fmt = '${startT.hour.toString().padLeft(2, '0')}:${startT.minute.toString().padLeft(2, '0')}-${endT.hour.toString().padLeft(2, '0')}:${endT.minute.toString().padLeft(2, '0')}';
-                        setState(() => _quietHours = fmt);
-                        await widget.onUpdateGroupSettings!(_locked, fmt);
-                      },
-                    ),
-                  ],
                 ],
               ),
             ),
