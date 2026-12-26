@@ -798,25 +798,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     await _notifications.show(_peerNotifId(peerNodeId), senderName, body, details);
   }
 
-  Timer? _incomingRingLoopTimer;
-
   void _stopIncomingCallRingLoop() {
-    _incomingRingLoopTimer?.cancel();
-    _incomingRingLoopTimer = null;
     unawaited(_notifications.cancel(8810));
   }
 
   Future<void> _showIncomingCallNotification(String callerName, bool isVideo) async {
-    _stopIncomingCallRingLoop();
     final ar = widget.isArabic;
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'p2p_calls_default_v4',
+        'p2p_calls_sys_v5',
         'Direct Incoming Calls',
         importance: Importance.max,
         priority: Priority.max,
         playSound: true,
         enableVibration: true,
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        additionalFlags: Int32List.fromList([4]),
         fullScreenIntent: true,
         category: AndroidNotificationCategory.call,
         visibility: NotificationVisibility.public,
@@ -842,15 +839,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ? (isVideo ? '📹 مكالمة فيديو واردة...' : '📞 مكالمة صوتية واردة...')
         : (isVideo ? '📹 Incoming video call...' : '📞 Incoming voice call...');
     await _notifications.show(8810, callerName, body, details);
-    int rings = 0;
-    _incomingRingLoopTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
-      rings++;
-      if (!mounted || !_currentCallIsIncoming || WebRtcCallBus.instance.wasAnswered || rings >= 12) {
-        _stopIncomingCallRingLoop();
-        return;
-      }
-      await _notifications.show(8810, callerName, body, details);
-    });
   }
 
   Future<void> _initNode() async {
@@ -3252,7 +3240,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.5.8 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.8 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.5.9 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.9 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3272,8 +3260,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.5.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.5.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.5.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.5.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
