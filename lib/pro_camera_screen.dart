@@ -1,14 +1,16 @@
-import 'dart:typed_data';
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_mlkit_selfie_segmentation/google_mlkit_selfie_segmentation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
 import 'package:video_player/video_player.dart';
 import 'app_i18n.dart';
+import 'ar_camera_engine.dart';
 
 class ProCameraResult {
   final String filePath;
@@ -41,7 +43,8 @@ class _CamCreativeOption {
   final String en;
   final IconData icon;
   final List<Color> colors;
-  const _CamCreativeOption(this.ar, this.en, this.icon, this.colors);
+  final String? assetPath;
+  const _CamCreativeOption(this.ar, this.en, this.icon, this.colors, {this.assetPath});
 }
 
 const List<_CamCreativeOption> _snapEffects = [
@@ -57,11 +60,11 @@ const List<_CamCreativeOption> _snapEffects = [
 const List<_CamCreativeOption> _proBackgrounds = [
   _CamCreativeOption('بدون', 'None', Icons.crop_free_rounded, [Color(0xFF64748B), Color(0xFF475569)]),
   _CamCreativeOption('بورتريه ضبابي', 'Blur BG', Icons.lens_blur_rounded, [Color(0xFF38BDF8), Color(0xFF0284C7)]),
-  _CamCreativeOption('بحر وشاطئ', 'Beach', Icons.beach_access_rounded, [Color(0xFF0284C7), Color(0xFFFDE047)]),
-  _CamCreativeOption('مدينة ليلية', 'City Night', Icons.location_city_rounded, [Color(0xFF090D16), Color(0xFF312E81)]),
-  _CamCreativeOption('جبال وطبيعة', 'Mountains', Icons.landscape_rounded, [Color(0xFF065F46), Color(0xFF34D399)]),
-  _CamCreativeOption('غروب الشمس', 'Sunset', Icons.wb_twilight_rounded, [Color(0xFFEA580C), Color(0xFFBE185D)]),
-  _CamCreativeOption('استوديو حديث', 'Studio', Icons.apartment_rounded, [Color(0xFF334155), Color(0xFF94A3B8)]),
+  _CamCreativeOption('بحر وشاطئ', 'Beach', Icons.beach_access_rounded, [Color(0xFF0284C7), Color(0xFFFDE047)], assetPath: 'assets/backgrounds/beach.png'),
+  _CamCreativeOption('مدينة ليلية', 'City Night', Icons.location_city_rounded, [Color(0xFF090D16), Color(0xFF312E81)], assetPath: 'assets/backgrounds/city.png'),
+  _CamCreativeOption('جبال وطبيعة', 'Mountains', Icons.landscape_rounded, [Color(0xFF065F46), Color(0xFF34D399)], assetPath: 'assets/backgrounds/mountains.png'),
+  _CamCreativeOption('غروب الشمس', 'Sunset', Icons.wb_twilight_rounded, [Color(0xFFEA580C), Color(0xFFBE185D)], assetPath: 'assets/backgrounds/sunset.png'),
+  _CamCreativeOption('استوديو حديث', 'Studio', Icons.apartment_rounded, [Color(0xFF334155), Color(0xFF94A3B8)], assetPath: 'assets/backgrounds/studio.png'),
 ];
 
 class ProCameraScreen extends StatefulWidget {
@@ -77,6 +80,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   List<CameraDescription> _cameras = [];
   CameraController? _controller;
   CameraController? _secondaryController;
+  final LiveArProcessor _arProcessor = LiveArProcessor();
+  bool _streamActive = false;
+
   int _camIdx = 0;
   bool _isVideoMode = false;
   bool _isRecording = false;
@@ -92,7 +98,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   int _filterIndex = 0;
   bool _showFiltersBar = false;
   bool _creativeStudioOpen = false;
-  int _creativeTab = 0; // 0 = Effects, 1 = Backgrounds
+  int _creativeTab = 0;
   int _effectIndex = 0;
   int _bgIndex = 0;
   _DualMode _dualMode = _DualMode.off;
@@ -124,13 +130,40 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     }
   }
 
-  int _findOppositeCameraIndex() {
-    if (_cameras.length < 2) return 0;
-    final curDir = _cameras[_camIdx % _cameras.length].lensDirection;
+  int _findCameraByDirection(CameraLensDirection dir) {
     for (int i = 0; i < _cameras.length; i++) {
-      if (_cameras[i].lensDirection != curDir) return i;
+      if (_cameras[i].lensDirection == dir) return i;
     }
-    return (_camIdx + 1) % _cameras.length;
+    return 0;
+  }
+
+  bool get _needsStream => _effectIndex == 1 || _effectIndex == 2 || _effectIndex == 3 || _effectIndex == 4 || _bgIndex > 0;
+
+  Future<void> _syncImageStream() async {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    if (_needsStream && !_streamActive && !_isRecording) {
+      try {
+        _streamActive = true;
+        await ctrl.startImageStream((img) {
+          if (!_needsStream) return;
+          _arProcessor.processFrame(
+            image: img,
+            cam: _cameras[_camIdx],
+            needMask: _effectIndex == 1 || _bgIndex > 0,
+            needFace: _effectIndex == 2 || _effectIndex == 3 || _effectIndex == 4,
+            onUpdated: () {
+              if (mounted) setState(() {});
+            },
+          );
+        });
+      } catch (_) {
+        _streamActive = false;
+      }
+    } else if ((!_needsStream || _isRecording) && _streamActive) {
+      try { await ctrl.stopImageStream(); } catch (_) {}
+      _streamActive = false;
+    }
   }
 
   Future<void> _startCamera(int index) async {
@@ -138,12 +171,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final prevSec = _secondaryController;
     _controller = null;
     _secondaryController = null;
+    _streamActive = false;
     if (mounted) setState(() {});
     await prev?.dispose();
     await prevSec?.dispose();
 
     final cam = _cameras[index % _cameras.length];
-    final ctrl = CameraController(cam, ResolutionPreset.veryHigh, enableAudio: true, imageFormatGroup: ImageFormatGroup.jpeg);
+    final ctrl = CameraController(cam, ResolutionPreset.veryHigh, enableAudio: true, imageFormatGroup: ImageFormatGroup.yuv420);
     try {
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
@@ -155,18 +189,19 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       if (!mounted) { await ctrl.dispose(); return; }
       setState(() { _controller = ctrl; _initError = null; });
       if (_dualMode != _DualMode.off && _cameras.length > 1) {
-        unawaited(_tryStartSecondaryCamera());
+        unawaited(_tryStartSecondaryFrontCamera());
       }
+      unawaited(_syncImageStream());
     } catch (e) {
       if (mounted) setState(() => _initError = e.toString());
     }
   }
 
-  Future<void> _tryStartSecondaryCamera() async {
+  Future<void> _tryStartSecondaryFrontCamera() async {
     if (_cameras.length < 2) return;
     try {
-      final secIdx = _findOppositeCameraIndex();
-      final secCtrl = CameraController(_cameras[secIdx], ResolutionPreset.medium, enableAudio: false, imageFormatGroup: ImageFormatGroup.jpeg);
+      final frontIdx = _findCameraByDirection(CameraLensDirection.front);
+      final secCtrl = CameraController(_cameras[frontIdx], ResolutionPreset.medium, enableAudio: false, imageFormatGroup: ImageFormatGroup.jpeg);
       await secCtrl.initialize();
       if (!mounted || _dualMode == _DualMode.off) {
         await secCtrl.dispose();
@@ -186,8 +221,14 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       _secondaryController = null;
       await s?.dispose();
       if (mounted) setState(() {});
-    } else if (_secondaryController == null) {
-      await _tryStartSecondaryCamera();
+    } else {
+      final backIdx = _findCameraByDirection(CameraLensDirection.back);
+      if (_camIdx != backIdx) {
+        _camIdx = backIdx;
+        await _startCamera(_camIdx);
+      } else if (_secondaryController == null) {
+        await _tryStartSecondaryFrontCamera();
+      }
     }
   }
 
@@ -240,9 +281,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 
   Future<void> _cycleFlash() async {
-    final next = _flashMode == FlashMode.off
-        ? FlashMode.torch
-        : (_flashMode == FlashMode.torch ? FlashMode.auto : FlashMode.off);
+    final next = _flashMode == FlashMode.off ? FlashMode.torch : (_flashMode == FlashMode.torch ? FlashMode.auto : FlashMode.off);
     setState(() => _flashMode = next);
     try {
       await _controller?.setFlashMode(next);
@@ -324,54 +363,12 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     return f.path;
   }
 
-  void _paintRealisticSceneBackground(Canvas canvas, double w, double h, int idx) {
-    if (idx == 2) {
-      // Beach & Sea
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h * 0.58), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h * 0.58), [const Color(0xFF0284C7), const Color(0xFF7DD3FC)]));
-      canvas.drawCircle(Offset(w * 0.78, h * 0.18), w * 0.09, Paint()..color = const Color(0xFFFEF08A));
-      canvas.drawRect(Rect.fromLTWH(0, h * 0.56, w, h * 0.22), Paint()..shader = ui.Gradient.linear(Offset(0, h * 0.56), Offset(0, h * 0.78), [const Color(0xFF0369A1), const Color(0xFF2DD4BF)]));
-      canvas.drawRect(Rect.fromLTWH(0, h * 0.76, w, h * 0.24), Paint()..shader = ui.Gradient.linear(Offset(0, h * 0.76), Offset(0, h), [const Color(0xFFFDE68A), const Color(0xFFD97706)]));
-    } else if (idx == 3) {
-      // City Night
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0xFF020617), const Color(0xFF1E1B4B)]));
-      final bPaint = Paint()..color = const Color(0xFF0F172A);
-      final winPaint = Paint()..color = const Color(0xFFFACC15);
-      final heights = [0.45, 0.62, 0.38, 0.70, 0.52, 0.65, 0.42];
-      final bw = w / heights.length;
-      for (int i = 0; i < heights.length; i++) {
-        final bh = h * heights[i];
-        canvas.drawRect(Rect.fromLTWH(i * bw + 4, h - bh, bw - 8, bh), bPaint);
-        for (double wy = h - bh + 24; wy < h - 30; wy += 36) {
-          canvas.drawRect(Rect.fromLTWH(i * bw + 16, wy, 10, 14), winPaint);
-          canvas.drawRect(Rect.fromLTWH(i * bw + bw - 28, wy + 12, 10, 14), winPaint);
-        }
-      }
-    } else if (idx == 4) {
-      // Mountains & Nature
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0xFF38BDF8), const Color(0xFFBAE6FD)]));
-      final m1 = Path()..moveTo(0, h * 0.78)..lineTo(w * 0.28, h * 0.34)..lineTo(w * 0.62, h * 0.78)..close();
-      final m2 = Path()..moveTo(w * 0.35, h * 0.78)..lineTo(w * 0.72, h * 0.28)..lineTo(w, h * 0.78)..close();
-      canvas.drawPath(m1, Paint()..color = const Color(0xFF334155));
-      canvas.drawPath(m2, Paint()..color = const Color(0xFF1E293B));
-      canvas.drawRect(Rect.fromLTWH(0, h * 0.75, w, h * 0.25), Paint()..shader = ui.Gradient.linear(Offset(0, h * 0.75), Offset(0, h), [const Color(0xFF15803D), const Color(0xFF064E3B)]));
-    } else if (idx == 5) {
-      // Sunset Horizon
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, h), [const Color(0xFF4C1D95), const Color(0xFFDB2777), const Color(0xFFF97316), const Color(0xFFFACC15)]));
-      canvas.drawCircle(Offset(w * 0.5, h * 0.62), w * 0.18, Paint()..color = const Color(0xFFFEF08A));
-    } else {
-      // Modern Studio
-      canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..shader = ui.Gradient.radial(Offset(w * 0.5, h * 0.42), w * 0.85, [const Color(0xFF64748B), const Color(0xFF1E293B), const Color(0xFF0F172A)]));
-    }
-  }
-
   Future<String> _processPhotoWithAIAndEffects(String rawPath) async {
     if (_filterIndex == 0 && _effectIndex == 0 && _bgIndex == 0) return rawPath;
     final bytes = await File(rawPath).readAsBytes();
     final src = (await (await ui.instantiateImageCodec(bytes)).getNextFrame()).image;
-    final w = src.width.toDouble();
-    final h = src.height.toDouble();
+    final w = src.width.toDouble(), h = src.height.toDouble();
 
-    // Run real ML Kit Selfie Segmentation when Portrait Bokeh or AI Background is selected
     SegmentationMask? segMask;
     if (_effectIndex == 1 || _bgIndex > 0) {
       try {
@@ -386,94 +383,36 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final filterPaint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
 
     if (segMask != null && (_effectIndex == 1 || _bgIndex > 0)) {
-      // 1. Draw Background (Blurred original for Portrait, or Realistic Scenery for Backgrounds)
-      if (_bgIndex >= 2) {
-        _paintRealisticSceneBackground(canvas, w, h, _bgIndex);
+      if (_bgIndex >= 2 && _proBackgrounds[_bgIndex].assetPath != null) {
+        final bd = await rootBundle.load(_proBackgrounds[_bgIndex].assetPath!);
+        final bgImg = (await (await ui.instantiateImageCodec(bd.buffer.asUint8List())).getNextFrame()).image;
+        canvas.drawImageRect(bgImg, Rect.fromLTWH(0, 0, bgImg.width.toDouble(), bgImg.height.toDouble()), Rect.fromLTWH(0, 0, w, h), Paint()..filterQuality = FilterQuality.high);
       } else {
-        final blurPaint = Paint()
-          ..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix)
-          ..imageFilter = ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22);
+        final blurPaint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix)..imageFilter = ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24);
         canvas.drawImage(src, Offset.zero, blurPaint);
       }
 
-      // 2. Build person alpha mask from ML Kit confidence values
-      final mw = segMask.width;
-      final mh = segMask.height;
+      final mw = segMask.width, mh = segMask.height;
       final rgba = Uint8List(mw * mh * 4);
       for (int i = 0; i < mw * mh; i++) {
         final conf = segMask.confidences[i];
         final alpha = conf > 0.55 ? 255 : (conf < 0.25 ? 0 : ((conf - 0.25) / 0.30 * 255).round());
-        rgba[i * 4] = 255;
-        rgba[i * 4 + 1] = 255;
-        rgba[i * 4 + 2] = 255;
-        rgba[i * 4 + 3] = alpha;
+        rgba[i * 4] = 255; rgba[i * 4 + 1] = 255; rgba[i * 4 + 2] = 255; rgba[i * 4 + 3] = alpha;
       }
       final maskCompleter = Completer<ui.Image>();
       ui.decodeImageFromPixels(rgba, mw, mh, ui.PixelFormat.rgba8888, maskCompleter.complete);
       final maskImg = await maskCompleter.future;
 
-      // 3. Composite sharp foreground person over background
       canvas.saveLayer(Rect.fromLTWH(0, 0, w, h), Paint());
       canvas.drawImage(src, Offset.zero, filterPaint);
-      canvas.drawImageRect(
-        maskImg,
-        Rect.fromLTWH(0, 0, mw.toDouble(), mh.toDouble()),
-        Rect.fromLTWH(0, 0, w, h),
-        Paint()..blendMode = BlendMode.dstIn,
-      );
+      canvas.drawImageRect(maskImg, Rect.fromLTWH(0, 0, mw.toDouble(), mh.toDouble()), Rect.fromLTWH(0, 0, w, h), Paint()..blendMode = BlendMode.dstIn);
       canvas.restore();
     } else {
       canvas.drawImage(src, Offset.zero, filterPaint);
     }
 
-    // 4. Snapchat-style AR overlays
-    if (_effectIndex == 2) {
-      // Sunglasses
-      final gPaint = Paint()..color = const Color(0xEE0F172A);
-      final rim = Paint()..style = PaintingStyle.stroke..strokeWidth = 8..color = const Color(0xFFFACC15);
-      final r1 = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.24, h * 0.36, w * 0.22, h * 0.09), const Radius.circular(18));
-      final r2 = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.54, h * 0.36, w * 0.22, h * 0.09), const Radius.circular(18));
-      canvas.drawRRect(r1, gPaint); canvas.drawRRect(r1, rim);
-      canvas.drawRRect(r2, gPaint); canvas.drawRRect(r2, rim);
-      canvas.drawLine(Offset(w * 0.46, h * 0.39), Offset(w * 0.54, h * 0.39), rim);
-    } else if (_effectIndex == 3) {
-      // Royal Crown
-      final crown = Path()
-        ..moveTo(w * 0.32, h * 0.24)
-        ..lineTo(w * 0.36, h * 0.14)
-        ..lineTo(w * 0.44, h * 0.20)
-        ..lineTo(w * 0.50, h * 0.12)
-        ..lineTo(w * 0.56, h * 0.20)
-        ..lineTo(w * 0.64, h * 0.14)
-        ..lineTo(w * 0.68, h * 0.24)
-        ..close();
-      canvas.drawPath(crown, Paint()..color = const Color(0xFFFACC15));
-      canvas.drawPath(crown, Paint()..style = PaintingStyle.stroke..strokeWidth = 5..color = const Color(0xFFB45309));
-    } else if (_effectIndex == 4) {
-      // Bunny Ears
-      final earOuter = Paint()..color = Colors.white;
-      final earInner = Paint()..color = const Color(0xFFF472B6);
-      canvas.drawOval(Rect.fromLTWH(w * 0.33, h * 0.08, w * 0.11, h * 0.22), earOuter);
-      canvas.drawOval(Rect.fromLTWH(w * 0.355, h * 0.11, w * 0.06, h * 0.16), earInner);
-      canvas.drawOval(Rect.fromLTWH(w * 0.56, h * 0.08, w * 0.11, h * 0.22), earOuter);
-      canvas.drawOval(Rect.fromLTWH(w * 0.585, h * 0.11, w * 0.06, h * 0.16), earInner);
-    } else if (_effectIndex == 5) {
-      // Floating Hearts
-      final hp = Paint()..color = const Color(0xEEEF4444);
-      for (final pt in [Offset(w * 0.20, h * 0.22), Offset(w * 0.80, h * 0.20), Offset(w * 0.16, h * 0.42), Offset(w * 0.84, h * 0.38)]) {
-        canvas.drawCircle(Offset(pt.dx - 12, pt.dy), 16, hp);
-        canvas.drawCircle(Offset(pt.dx + 12, pt.dy), 16, hp);
-        final tri = Path()..moveTo(pt.dx - 27, pt.dy + 5)..lineTo(pt.dx + 27, pt.dy + 5)..lineTo(pt.dx, pt.dy + 38)..close();
-        canvas.drawPath(tri, hp);
-      }
-    } else if (_effectIndex == 6) {
-      // Sparkles
-      final sp = Paint()..color = const Color(0xFFFACC15);
-      for (int i = 0; i < 26; i++) {
-        final sx = ((i * 197) % 90 + 5) / 100.0 * w;
-        final sy = ((i * 313) % 85 + 5) / 100.0 * h;
-        canvas.drawCircle(Offset(sx, sy), (i % 3 + 2) * 3.5, sp);
-      }
+    if (_effectIndex >= 2) {
+      LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex, isFrontCamera: _cameras[_camIdx].lensDirection == CameraLensDirection.front).paint(canvas, Size(w, h));
     }
 
     final outImg = await rec.endRecording().toImage(src.width, src.height);
@@ -488,6 +427,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   Future<void> _capturePhoto() async {
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized || ctrl.value.isTakingPicture || _capturingDual) return;
+    if (_streamActive) {
+      try { await ctrl.stopImageStream(); } catch (_) {}
+      _streamActive = false;
+    }
     final isFront = _cameras[_camIdx].lensDirection == CameraLensDirection.front;
     if (isFront && (_flashMode == FlashMode.always || _flashMode == FlashMode.torch)) {
       setState(() => _frontFlashOverlay = true);
@@ -506,8 +449,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
           workingPath = await _composeDualImages(workingPath, shot2.path);
         } else {
           setState(() => _capturingDual = true);
-          final oppIdx = _findOppositeCameraIndex();
-          await _startCamera(oppIdx);
+          final frontIdx = _findCameraByDirection(CameraLensDirection.front);
+          await _startCamera(frontIdx);
           await Future.delayed(const Duration(milliseconds: 350));
           if (_controller != null && _controller!.value.isInitialized) {
             final shot2 = await _controller!.takePicture();
@@ -521,14 +464,14 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       final finalPath = await _processPhotoWithAIAndEffects(workingPath);
       if (!mounted) return;
       final res = await Navigator.of(context).push<ProCameraResult>(
-        MaterialPageRoute(
-          builder: (_) => _CapturedMediaReviewScreen(filePath: finalPath, isVideo: false, initialCaption: widget.initialCaption),
-        ),
+        MaterialPageRoute(builder: (_) => _CapturedMediaReviewScreen(filePath: finalPath, isVideo: false, initialCaption: widget.initialCaption)),
       );
       if (res != null && mounted) Navigator.of(context).pop(res);
+      unawaited(_syncImageStream());
     } catch (_) {
       if (_frontFlashOverlay && mounted) setState(() => _frontFlashOverlay = false);
       if (_capturingDual && mounted) setState(() => _capturingDual = false);
+      unawaited(_syncImageStream());
     }
   }
 
@@ -537,6 +480,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     if (ctrl == null || !ctrl.value.isInitialized) return;
     if (!_isRecording) {
       try {
+        if (_streamActive) {
+          try { await ctrl.stopImageStream(); } catch (_) {}
+          _streamActive = false;
+        }
         if (_flashMode == FlashMode.always || _flashMode == FlashMode.torch) {
           try { await ctrl.setFlashMode(FlashMode.torch); } catch (_) {}
         }
@@ -564,11 +511,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         setState(() => _isRecording = false);
         if (!mounted) return;
         final res = await Navigator.of(context).push<ProCameraResult>(
-          MaterialPageRoute(
-            builder: (_) => _CapturedMediaReviewScreen(filePath: vid.path, isVideo: true, initialCaption: widget.initialCaption),
-          ),
+          MaterialPageRoute(builder: (_) => _CapturedMediaReviewScreen(filePath: vid.path, isVideo: true, initialCaption: widget.initialCaption)),
         );
         if (res != null && mounted) Navigator.of(context).pop(res);
+        unawaited(_syncImageStream());
       } catch (_) {
         if (mounted) setState(() => _isRecording = false);
       }
@@ -581,70 +527,24 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     _recTimer?.cancel();
     _focusHideTimer?.cancel();
     _zoomNotifier.dispose();
+    unawaited(_arProcessor.dispose());
     _controller?.dispose();
     _secondaryController?.dispose();
     super.dispose();
   }
 
-  Widget _buildLiveEffectAndBgOverlay() {
-    return IgnorePointer(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (_bgIndex >= 2)
-            Positioned(
-              top: 66, left: 0, right: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(14)),
-                  child: Text(
-                    tr(_proBackgrounds[_bgIndex].ar, _proBackgrounds[_bgIndex].en),
-                    style: const TextStyle(color: Color(0xFFFACC15), fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ),
-          if (_effectIndex == 2)
-            Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 68, height: 34, decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFACC15), width: 2))),
-                  Container(width: 16, height: 3, color: const Color(0xFFFACC15)),
-                  Container(width: 68, height: 34, decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFFACC15), width: 2))),
-                ],
-              ),
-            ),
-          if (_effectIndex == 3)
-            const Positioned(top: 110, left: 0, right: 0, child: Icon(Icons.workspace_premium_rounded, color: Color(0xFFFACC15), size: 64)),
-          if (_effectIndex == 4)
-            const Positioned(top: 105, left: 0, right: 0, child: Icon(Icons.cruelty_free_rounded, color: Colors.white, size: 64)),
-          if (_effectIndex == 5)
-            const Positioned(
-              top: 120, left: 36, right: 36,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(Icons.favorite_rounded, color: Colors.redAccent, size: 32),
-                  Icon(Icons.favorite_rounded, color: Colors.pinkAccent, size: 28),
-                ],
-              ),
-            ),
-          if (_effectIndex == 6)
-            const Positioned(
-              top: 120, left: 36, right: 36,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(Icons.auto_awesome_rounded, color: Color(0xFFFACC15), size: 30),
-                  Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 26),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+  Widget _buildSecondaryLiveFeed() {
+    if (_secondaryController != null && _secondaryController!.value.isInitialized) {
+      return FittedBox(
+        fit: BoxFit.cover,
+        child: SizedBox(
+          width: _secondaryController!.value.previewSize?.height ?? 480,
+          height: _secondaryController!.value.previewSize?.width ?? 640,
+          child: CameraPreview(_secondaryController!),
+        ),
+      );
+    }
+    return Container(color: Colors.black87, child: const Center(child: Icon(Icons.person_rounded, color: Colors.white70, size: 38)));
   }
 
   @override
@@ -654,6 +554,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final stops = _buildDeviceZoomStops();
     final activeCreativeList = _creativeTab == 0 ? _snapEffects : _proBackgrounds;
     final activeCreativeIdx = _creativeTab == 0 ? _effectIndex : _bgIndex;
+    final isPortraitBlur = _effectIndex == 1 || _bgIndex == 1;
+    final selectedBgAsset = (_bgIndex >= 2) ? _proBackgrounds[_bgIndex].assetPath : null;
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -667,46 +569,45 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 1. Full-Screen Viewfinder (with live Portrait Bokeh blur if Portrait effect or Blur BG is active)
               if (ready)
                 LayoutBuilder(
                   builder: (ctx, box) {
                     final previewSize = ctrl.value.previewSize;
                     final previewW = previewSize != null ? previewSize.height : box.maxWidth;
                     final previewH = previewSize != null ? previewSize.width : box.maxHeight;
-                    final isPortraitBlur = _effectIndex == 1 || _bgIndex == 1;
-                    Widget camWidget = ColorFiltered(
-                      colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix),
-                      child: CameraPreview(ctrl),
-                    );
-                    if (isPortraitBlur) {
-                      camWidget = Stack(
+                    final basePreview = ColorFiltered(colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix), child: CameraPreview(ctrl));
+
+                    Widget composedPreview = basePreview;
+                    if ((isPortraitBlur || selectedBgAsset != null) && _arProcessor.latestMask != null) {
+                      composedPreview = Stack(
                         fit: StackFit.expand,
                         children: [
-                          ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12), child: camWidget),
-                          Center(
-                            child: ClipOval(
-                              child: SizedBox(width: previewW * 0.72, height: previewH * 0.68, child: camWidget),
+                          if (selectedBgAsset != null)
+                            Image.asset(selectedBgAsset, fit: BoxFit.cover)
+                          else
+                            ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18), child: basePreview),
+                          ShaderMask(
+                            shaderCallback: (bounds) => ImageShader(
+                              _arProcessor.latestMask!,
+                              TileMode.clamp,
+                              TileMode.clamp,
+                              Matrix4.diagonal3Values(bounds.width / _arProcessor.latestMask!.width, bounds.height / _arProcessor.latestMask!.height, 1.0).storage,
                             ),
+                            blendMode: BlendMode.dstIn,
+                            child: basePreview,
                           ),
                         ],
                       );
                     }
+
                     return GestureDetector(
                       onDoubleTap: _switchCamera,
                       onTapDown: (d) => _onTapFocus(d, box),
                       onScaleStart: (_) => _baseZoom = _zoomNotifier.value,
                       onScaleUpdate: (d) {
-                        if (d.pointerCount >= 2 || (d.scale - 1.0).abs() > 0.01) {
-                          _setZoomInstant(_baseZoom * d.scale);
-                        }
+                        if (d.pointerCount >= 2 || (d.scale - 1.0).abs() > 0.01) _setZoomInstant(_baseZoom * d.scale);
                       },
-                      child: ClipRect(
-                        child: FittedBox(
-                          fit: BoxFit.cover,
-                          child: SizedBox(width: previewW, height: previewH, child: camWidget),
-                        ),
-                      ),
+                      child: ClipRect(child: FittedBox(fit: BoxFit.cover, child: SizedBox(width: previewW, height: previewH, child: composedPreview))),
                     );
                   },
                 )
@@ -715,69 +616,52 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
               else
                 const Center(child: CircularProgressIndicator(color: Colors.white)),
 
-              // Dual Camera Overlay (Works for Video & Photo)
+              if (ready && _effectIndex >= 2)
+                IgnorePointer(
+                  child: CustomPaint(
+                    painter: LiveFaceArPainter(face: _arProcessor.latestFace, effectIndex: _effectIndex, isFrontCamera: _cameras[_camIdx].lensDirection == CameraLensDirection.front),
+                  ),
+                ),
+
               if (ready && _dualMode != _DualMode.off)
                 IgnorePointer(
                   child: (_dualMode == _DualMode.circleBottomRight || _dualMode == _DualMode.circleTopRight)
                       ? Align(
                           alignment: _dualMode == _DualMode.circleBottomRight ? Alignment.bottomRight : Alignment.topRight,
                           child: Container(
-                            width: 118, height: 118,
-                            margin: EdgeInsets.only(
-                              top: _dualMode == _DualMode.circleTopRight ? 68 : 0,
-                              bottom: _dualMode == _DualMode.circleBottomRight ? 165 : 0,
-                              right: 16,
-                            ),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.black87,
-                              border: Border.all(color: Colors.white, width: 2.5),
-                            ),
-                            child: ClipOval(
-                              child: _secondaryController != null && _secondaryController!.value.isInitialized
-                                  ? CameraPreview(_secondaryController!)
-                                  : const Center(child: Icon(Icons.person_rounded, color: Colors.white70, size: 38)),
-                            ),
+                            width: 122, height: 122,
+                            margin: EdgeInsets.only(top: _dualMode == _DualMode.circleTopRight ? 68 : 0, bottom: _dualMode == _DualMode.circleBottomRight ? 165 : 0, right: 16),
+                            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2.5)),
+                            child: ClipOval(child: _buildSecondaryLiveFeed()),
                           ),
                         )
                       : (_dualMode == _DualMode.splitHorizontal
                           ? Align(
                               alignment: Alignment.bottomCenter,
                               child: Container(
-                                height: MediaQuery.of(context).size.height * 0.44,
-                                decoration: const BoxDecoration(color: Colors.black54, border: Border(top: BorderSide(color: Colors.white, width: 2))),
-                                child: _secondaryController != null && _secondaryController!.value.isInitialized
-                                    ? CameraPreview(_secondaryController!)
-                                    : const Center(child: Icon(Icons.cameraswitch_rounded, color: Colors.white70, size: 42)),
+                                height: MediaQuery.of(context).size.height * 0.45,
+                                decoration: const BoxDecoration(border: Border(top: BorderSide(color: Colors.white, width: 2))),
+                                child: ClipRect(child: _buildSecondaryLiveFeed()),
                               ),
                             )
                           : Align(
                               alignment: Alignment.centerRight,
                               child: Container(
                                 width: MediaQuery.of(context).size.width * 0.5,
-                                decoration: const BoxDecoration(color: Colors.black54, border: Border(left: BorderSide(color: Colors.white, width: 2))),
-                                child: _secondaryController != null && _secondaryController!.value.isInitialized
-                                    ? CameraPreview(_secondaryController!)
-                                    : const Center(child: Icon(Icons.cameraswitch_rounded, color: Colors.white70, size: 42)),
+                                decoration: const BoxDecoration(border: Border(left: BorderSide(color: Colors.white, width: 2))),
+                                child: ClipRect(child: _buildSecondaryLiveFeed()),
                               ),
                             )),
                 ),
 
-              _buildLiveEffectAndBgOverlay(),
-
               if (_frontFlashOverlay) Container(color: Colors.white.withValues(alpha: 0.92)),
 
-              // Center Popup Dialog for Choosing Dual Camera Layout Mode
               if (_showDualDialog)
                 Center(
                   child: Container(
                     width: 280,
                     padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xEE111827),
-                      borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.white24, width: 1.2),
-                    ),
+                    decoration: BoxDecoration(color: const Color(0xEE111827), borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white24, width: 1.2)),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -835,7 +719,6 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                   child: Container(width: 64, height: 64, decoration: BoxDecoration(border: Border.all(color: const Color(0xFFFACC15), width: 2), shape: BoxShape.circle)),
                 ),
 
-              // 2. Clean Top Bar (Filters on left, Dual Camera + Flash)
               Positioned(
                 top: 8, left: 12, right: 12,
                 child: Row(
@@ -860,19 +743,11 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                         children: [
                           if (_cameras.length > 1)
                             IconButton(
-                              icon: Icon(
-                                _dualMode == _DualMode.off ? Icons.picture_in_picture_alt_outlined : Icons.picture_in_picture_alt_rounded,
-                                color: _dualMode == _DualMode.off ? Colors.white : const Color(0xFFFACC15),
-                                size: 22,
-                              ),
+                              icon: Icon(_dualMode == _DualMode.off ? Icons.picture_in_picture_alt_outlined : Icons.picture_in_picture_alt_rounded, color: _dualMode == _DualMode.off ? Colors.white : const Color(0xFFFACC15), size: 22),
                               onPressed: () => setState(() => _showDualDialog = !_showDualDialog),
                             ),
                           IconButton(
-                            icon: Icon(
-                              _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : Icons.flash_on_rounded),
-                              color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
-                              size: 22,
-                            ),
+                            icon: Icon(_flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : Icons.flash_on_rounded), color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15), size: 22),
                             onPressed: _cycleFlash,
                           ),
                           IconButton(
@@ -886,7 +761,6 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                 ),
               ),
 
-              // 3. Bottom Controls
               Positioned(
                 left: 0, right: 0, bottom: 12,
                 child: Column(
@@ -911,9 +785,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                   width: 46, height: 46,
                                   padding: const EdgeInsets.all(2.5),
                                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: selected ? const Color(0xFFFACC15) : Colors.white54, width: selected ? 2.5 : 1.2)),
-                                  child: Container(
-                                    decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [f.badgeColor, f.badgeColor.withValues(alpha: 0.45)], begin: Alignment.topLeft, end: Alignment.bottomRight)),
-                                  ),
+                                  child: Container(decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [f.badgeColor, f.badgeColor.withValues(alpha: 0.45)], begin: Alignment.topLeft, end: Alignment.bottomRight))),
                                 ),
                               );
                             },
@@ -935,7 +807,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                               final selected = idx == activeCreativeIdx;
                               final item = activeCreativeList[idx];
                               return GestureDetector(
-                                onTap: () {
+                                onTap: () async {
                                   setState(() {
                                     if (_creativeTab == 0) {
                                       _effectIndex = idx;
@@ -943,6 +815,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                       _bgIndex = idx;
                                     }
                                   });
+                                  await _syncImageStream();
                                 },
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -951,10 +824,11 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                       width: 46, height: 46,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        gradient: LinearGradient(colors: item.colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                                        image: item.assetPath != null ? DecorationImage(image: AssetImage(item.assetPath!), fit: BoxFit.cover) : null,
+                                        gradient: item.assetPath == null ? LinearGradient(colors: item.colors, begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
                                         border: Border.all(color: selected ? const Color(0xFFFACC15) : Colors.white54, width: selected ? 2.5 : 1.2),
                                       ),
-                                      child: Icon(item.icon, color: Colors.white, size: 22),
+                                      child: item.assetPath == null ? Icon(item.icon, color: Colors.white, size: 22) : null,
                                     ),
                                     const SizedBox(height: 4),
                                     Text(tr(item.ar, item.en), style: TextStyle(color: selected ? const Color(0xFFFACC15) : Colors.white, fontSize: 10.5, fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
@@ -1039,11 +913,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                 backgroundColor: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? const Color(0xFFFACC15) : Colors.black45,
                                 padding: const EdgeInsets.all(12),
                               ),
-                              icon: Icon(
-                                Icons.auto_awesome_rounded,
-                                color: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? Colors.black : Colors.white,
-                                size: 26,
-                              ),
+                              icon: Icon(Icons.auto_awesome_rounded, color: _creativeStudioOpen || _effectIndex > 0 || _bgIndex > 0 ? Colors.black : Colors.white, size: 26),
                               onPressed: () => setState(() => _creativeStudioOpen = !_creativeStudioOpen),
                             ),
                           ],
@@ -1191,11 +1061,7 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
         foregroundColor: Colors.white,
         actions: [
           if (!widget.isVideo)
-            IconButton(
-              icon: const Icon(Icons.tune_rounded),
-              tooltip: tr('تعديل الصورة', 'Edit Photo'),
-              onPressed: _openEditor,
-            ),
+            IconButton(icon: const Icon(Icons.tune_rounded), tooltip: tr('تعديل الصورة', 'Edit Photo'), onPressed: _openEditor),
         ],
       ),
       body: Column(
@@ -1205,17 +1071,12 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
               child: widget.isVideo
                   ? (_vidCtrl != null && _vidCtrl!.value.isInitialized
                       ? GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _vidCtrl!.value.isPlaying ? _vidCtrl!.pause() : _vidCtrl!.play();
-                            });
-                          },
+                          onTap: () { setState(() { _vidCtrl!.value.isPlaying ? _vidCtrl!.pause() : _vidCtrl!.play(); }); },
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
                               AspectRatio(aspectRatio: _vidCtrl!.value.aspectRatio, child: VideoPlayer(_vidCtrl!)),
-                              if (!_vidCtrl!.value.isPlaying)
-                                const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 68),
+                              if (!_vidCtrl!.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 68),
                             ],
                           ),
                         )
