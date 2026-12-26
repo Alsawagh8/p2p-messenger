@@ -32,6 +32,20 @@ String tr(String arText, String enText) {
 
 const Map<String, Map<String, String>> _translations = {
   'fr': {
+    'Photos & videos album': 'Album photos et vidéos',
+    'Audio, files & PDFs': 'Audio, fichiers et PDF',
+    'Reply to photo...': 'Répondre à la photo...',
+    'Please wait...': 'Veuillez patienter...',
+    'Close Editor?': 'Fermer l’éditeur ?',
+    'Discard your changes?': 'Annuler vos modifications ?',
+    'Yes': 'Oui',
+    'Paint': 'Dessin',
+    'Text': 'Texte',
+    'Enter text...': 'Saisir du texte...',
+    'Crop/Rotate': 'Rogner/Pivoter',
+    'Tune': 'Ajuster',
+    'Filter': 'Filtres',
+    'Blur': 'Flou',
     'Direct Connected': 'Direct Connecté',
     'App Theme': 'Thème de l’application',
     'Chat Sounds': 'Sons de discussion',
@@ -84,6 +98,9 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galerie', 'Camera': 'Caméra', 'Files': 'Fichiers',
   },
   'es': {
+    'Photos & videos album': 'Álbum de fotos y vídeos',
+    'Audio, files & PDFs': 'Audio, archivos y PDF',
+    'Reply to photo...': 'Responder a la foto...',
     'Direct Connected': 'Direct Conectado',
     'App Theme': 'Tema de la aplicación',
     'Chat Sounds': 'Sonidos del chat',
@@ -130,6 +147,9 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galería', 'Camera': 'Cámara', 'Files': 'Archivos',
   },
   'de': {
+    'Photos & videos album': 'Foto- & Videoalbum',
+    'Audio, files & PDFs': 'Audio, Dateien & PDFs',
+    'Reply to photo...': 'Auf Foto antworten...',
     'Direct Connected': 'Direct Verbunden',
     'App Theme': 'App-Design',
     'Chat Sounds': 'Chat-Töne',
@@ -176,6 +196,9 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galerie', 'Camera': 'Kamera', 'Files': 'Dateien',
   },
   'tr': {
+    'Photos & videos album': 'Fotoğraf ve video albümü',
+    'Audio, files & PDFs': 'Ses, dosyalar ve PDF',
+    'Reply to photo...': 'Fotoğrafa yanıt ver...',
     'Direct Connected': 'Direct Bağlı',
     'App Theme': 'Uygulama Teması',
     'Chat Sounds': 'Sohbet Sesleri',
@@ -222,6 +245,9 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galeri', 'Camera': 'Kamera', 'Files': 'Dosyalar',
   },
   'ru': {
+    'Photos & videos album': 'Альбом фото и видео',
+    'Audio, files & PDFs': 'Аудио, файлы и PDF',
+    'Reply to photo...': 'Ответить на фото...',
     'Direct Connected': 'Direct Подключён',
     'App Theme': 'Тема приложения',
     'Chat Sounds': 'Звуки чата',
@@ -370,6 +396,9 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'गैलरी', 'Camera': 'कैमरा', 'Files': 'फ़ाइलें',
   },
   'ur': {
+    'Photos & videos album': 'تصاویر اور ویڈیوز البم',
+    'Audio, files & PDFs': 'آڈیو، فائلیں اور پی ڈی ایف',
+    'Reply to photo...': 'تصویر کا جواب دیں...',
     'Direct Connected': 'Direct منسلک ہے',
     'App Theme': 'ایپ تھیم',
     'Chat Sounds': 'چیٹ کی آوازیں',
@@ -433,6 +462,9 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galeri', 'Camera': 'Kamera', 'Files': 'File',
   },
   'fa': {
+    'Photos & videos album': 'آلبوم عکس\u200cها و ویدیوها',
+    'Audio, files & PDFs': 'صدا، فایل\u200cها و PDF',
+    'Reply to photo...': 'پاسخ به عکس...',
     'Direct Connected': 'Direct متصل است',
     'App Theme': 'پوسته برنامه',
     'Chat Sounds': 'صدای گفتگو',

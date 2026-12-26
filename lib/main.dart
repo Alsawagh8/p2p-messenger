@@ -731,7 +731,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     child: Text(tr('إرسال المشاركة إلى:', 'Send shared item to:'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                   ),
                   ..._contacts.values.map((peer) => ListTile(
-                    leading: const Icon(Icons.person_rounded, color: Color(0xFF2563EB)),
+                    leading: const Icon(Icons.person_rounded, color: Color(0xFF0F172A)),
                     title: Text(peer.name),
                     onTap: () {
                       Navigator.pop(ctx);
@@ -1136,7 +1136,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '148' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '149' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1158,7 +1158,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '148');
+        await p.setString('fsi_prompted_build', '149');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -1925,7 +1925,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.person_add_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.person_add_rounded, color: Color(0xFF0F172A)),
                 ),
                 title: Text(tr('جهة اتصال جديدة', 'New Contact'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1946,7 +1946,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                             ListTile(
                               leading: const CircleAvatar(
                                 backgroundColor: Color(0xFFDBEAFE),
-                                child: Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF2563EB)),
+                                child: Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF0F172A)),
                               ),
                               title: Text(tr('مسح باركود صديق', 'Scan Friend QR'),
                                   style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1958,7 +1958,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                             ListTile(
                               leading: const CircleAvatar(
                                 backgroundColor: Color(0xFFDBEAFE),
-                                child: Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB)),
+                                child: Icon(Icons.qr_code_2_rounded, color: Color(0xFF0F172A)),
                               ),
                               title: Text(tr('إظهار باركودي', 'Show My QR Code'),
                                   style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1977,7 +1977,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.group_add_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.group_add_rounded, color: Color(0xFF0F172A)),
                 ),
                 title: Text(tr('إنشاء مجموعة', 'Create Group'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -1989,7 +1989,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.paste_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.paste_rounded, color: Color(0xFF0F172A)),
                 ),
                 title: Text(tr('لصق رابط الدعوة', 'Paste Invite Link'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -2082,14 +2082,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         appBar: AppBar(
           title: Row(
             children: [
-              const Icon(Icons.shield_rounded, color: Color(0xFF2563EB)),
+              const Icon(Icons.shield_rounded, color: Color(0xFF0F172A)),
               const SizedBox(width: 10),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(_tabIndex == 0 ? (tr('الدردشات', 'Chats')) : _tabIndex == 1 ? (tr('المكالمات', 'Calls')) : (tr('الإعدادات', 'Settings')),
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-                  Text(tr('متصل مباشر', 'Direct Connected'), style: const TextStyle(fontSize: 11, color: Color(0xFF2563EB))),
+                  Text(tr('متصل مباشر', 'Direct Connected'), style: const TextStyle(fontSize: 11, color: Color(0xFF0F172A))),
                 ],
               ),
             ],
@@ -2818,7 +2818,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         child: QrImageView(data: qrData, version: QrVersions.auto, size: 220, backgroundColor: Colors.white),
                       ),
                       const SizedBox(height: 14),
-                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: Color(0xFF2563EB), fontWeight: FontWeight.bold)),
+                      SelectableText('ID: $_myNodeId\n$_irohStatusMsg${_lastSendErr.isNotEmpty ? '\nLast Err: $_lastSendErr' : ''}', style: const TextStyle(fontFamily: 'monospace', fontSize: 15, color: Color(0xFF0F172A), fontWeight: FontWeight.bold)),
                       const SizedBox(height: 16),
                       SizedBox(
                         width: double.infinity,
@@ -2959,7 +2959,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       backgroundColor: const Color(0xFFE2E8F0),
                       backgroundImage: groupAvatarPath.isNotEmpty ? FileImage(File(groupAvatarPath)) : null,
                       child: groupAvatarPath.isEmpty
-                          ? const Icon(Icons.add_a_photo_rounded, color: Color(0xFF2563EB), size: 28)
+                          ? const Icon(Icons.add_a_photo_rounded, color: Color(0xFF0F172A), size: 28)
                           : null,
                     ),
                   ),
@@ -3099,7 +3099,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.qr_code_2_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('QR الخاص بي', 'My QR'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(tr('عرض باركود الدعوة ومشاركته كصورة أو رابط', 'Share invite QR image or link')),
             trailing: const Icon(Icons.chevron_right_rounded),
@@ -3137,7 +3137,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         ListTile(
                           leading: Icon(item[3] as IconData, color: const Color(0xFF0F172A)),
                           title: Text(item[2] as String),
-                          trailing: _appThemeMode.value == item[0] ? const Icon(Icons.check_rounded, color: Color(0xFF2563EB)) : null,
+                          trailing: _appThemeMode.value == item[0] ? const Icon(Icons.check_rounded, color: Color(0xFF0F172A)) : null,
                           onTap: () async {
                             Navigator.pop(ctx);
                             _appThemeMode.value = item[0] as ThemeMode;
@@ -3157,7 +3157,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('لغة التطبيق', 'App Language'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(_appLangCode.value == 'system'
                 ? (tr('تلقائي (حسب لغة النظام)', 'System Default'))
@@ -3197,7 +3197,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         for (final l in langs)
                           ListTile(
                             title: Text(l[1]),
-                            trailing: _appLangCode.value == l[0] ? const Icon(Icons.check_rounded, color: Color(0xFF2563EB)) : null,
+                            trailing: _appLangCode.value == l[0] ? const Icon(Icons.check_rounded, color: Color(0xFF0F172A)) : null,
                             onTap: () async {
                               Navigator.pop(ctx);
                               _appLangCode.value = l[0];
@@ -3218,7 +3218,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('أصوات المحادثات', 'Chat Sounds'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(tr('نغمة الماريمبا الدافئة عند إرسال واستلام الرسائل داخل الدردشة', 'Warm Marimba tone when sending and receiving messages in chat')),
             trailing: Switch(
@@ -3265,9 +3265,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('Direct v4.6.8 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.6.8 • GNU GPL v3.0 License')),
+            subtitle: Text(tr('Direct v4.6.9 • رخصة GNU GPL v3.0 الحرة', 'Direct v4.6.9 • GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3275,7 +3275,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 builder: (ctx) => AlertDialog(
                   title: Row(
                     children: [
-                      const Icon(Icons.shield_rounded, color: Color(0xFF2563EB)),
+                      const Icon(Icons.shield_rounded, color: Color(0xFF0F172A)),
                       const SizedBox(width: 8),
                       Text(tr('حول تطبيق Direct', 'About Direct')),
                     ],
@@ -3286,13 +3286,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          tr('Direct (الإصدار 4.6.8)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.6.8)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          tr('Direct (الإصدار 4.6.9)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'Direct (Version 4.6.9)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
                         Text(
                           tr('الترخيص: GNU General Public License v3.0 (GPL-3.0)', 'License: GNU General Public License v3.0 (GPL-3.0)'),
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -3459,7 +3459,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               width: 32,
               height: 32,
               decoration: const BoxDecoration(
-                color: Color(0xFF2563EB),
+                color: Color(0xFF0F172A),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -3718,7 +3718,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.photo_camera_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.photo_camera_rounded, color: Color(0xFF0F172A)),
                 ),
                 title: Text(tr('التقاط صورة بالكاميرا', 'Take Photo'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -3746,7 +3746,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               ListTile(
                 leading: const CircleAvatar(
                   backgroundColor: Color(0xFFDBEAFE),
-                  child: Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+                  child: Icon(Icons.videocam_rounded, color: Color(0xFF0F172A)),
                 ),
                 title: Text(tr('تصوير فيديو بالكاميرا', 'Record Video'),
                     style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -3915,12 +3915,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.videocam_rounded, color: Color(0xFF0F172A)),
             tooltip: tr('مكالمة فيديو', 'Video Call'),
             onPressed: widget.onVideoCall,
           ),
           IconButton(
-            icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
+            icon: const Icon(Icons.call_rounded, color: Color(0xFF0F172A)),
             tooltip: tr('مكالمة صوتية', 'Voice Call'),
             onPressed: widget.onVoiceCall,
           ),
@@ -4083,23 +4083,25 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 color: const Color(0xFF0F172A),
                                 borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  const Icon(Icons.play_circle_fill_rounded,
-                                      size: 56, color: Colors.white),
-                                  Positioned(
-                                    bottom: 8,
-                                    left: 10,
-                                    right: 10,
-                                    child: Text(
-                                      tr('اضغط لتشغيل الفيديو', 'Tap to play video'),
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                          color: Colors.white70, fontSize: 11.5),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    if (m.filePath != null && File(m.filePath!).existsSync())
+                                      Positioned.fill(child: _VideoThumbPreview(filePath: m.filePath!)),
+                                    Container(color: Colors.black26),
+                                    const Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white),
+                                    Positioned(
+                                      bottom: 8, left: 10, right: 10,
+                                      child: Text(
+                                        tr('اضغط لتشغيل الفيديو', 'Tap to play video'),
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(color: Colors.white, fontSize: 11.5, shadows: [Shadow(blurRadius: 4, color: Colors.black)]),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           )
@@ -4122,7 +4124,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   const Icon(
                                     Icons.insert_drive_file_rounded,
                                     size: 24,
-                                    color: Color(0xFF2563EB),
+                                    color: Color(0xFF0F172A),
                                   ),
                                   const SizedBox(width: 8),
                                   Flexible(
@@ -4297,7 +4299,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   // 1. Attachment (+) button
                   IconButton(
                     icon: const Icon(Icons.add_circle_outline_rounded,
-                        color: Color(0xFF2563EB), size: 26),
+                        color: Color(0xFF0F172A), size: 26),
                     onPressed: () {
                       showModalBottomSheet(
                         context: context,
@@ -4314,7 +4316,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 ListTile(
                                   leading: const CircleAvatar(
                                     backgroundColor: Color(0xFFDBEAFE),
-                                    child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB)),
+                                    child: Icon(Icons.photo_library_rounded, color: Color(0xFF0F172A)),
                                   ),
                                   title: Text(tr('اختيار صورة من المعرض', 'Choose Photo from Gallery'),
                                       style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -4334,7 +4336,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 ListTile(
                                   leading: const CircleAvatar(
                                     backgroundColor: Color(0xFFDBEAFE),
-                                    child: Icon(Icons.video_library_rounded, color: Color(0xFF2563EB)),
+                                    child: Icon(Icons.video_library_rounded, color: Color(0xFF0F172A)),
                                   ),
                                   title: Text(tr('اختيار فيديو من المعرض', 'Choose Video from Gallery'),
                                       style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -4354,7 +4356,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 ListTile(
                                   leading: const CircleAvatar(
                                     backgroundColor: Color(0xFFDBEAFE),
-                                    child: Icon(Icons.insert_drive_file_rounded, color: Color(0xFF2563EB)),
+                                    child: Icon(Icons.insert_drive_file_rounded, color: Color(0xFF0F172A)),
                                   ),
                                   title: Text(tr('ملف أو مستند', 'Document or File'),
                                       style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -4419,6 +4421,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             maxLines: 5,
                             keyboardType: TextInputType.multiline,
                             onChanged: (txt) {
+                              setState(() {});
                               if (txt.trim().isNotEmpty && widget.onTyping != null) {
                                 final nowMs = DateTime.now().millisecondsSinceEpoch;
                                 if (nowMs - _lastTypingSentMs > 2500) {
@@ -4434,7 +4437,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
                               prefixIcon: IconButton(
                                 icon: const Icon(Icons.camera_alt_rounded,
-                                    color: Color(0xFF2563EB), size: 22),
+                                    color: Color(0xFF0F172A), size: 22),
                                 onPressed: _openCameraOptions,
                               ),
                               border: OutlineInputBorder(
@@ -4451,44 +4454,46 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  // 4. Microphone button right next to Send button on the left side!
-                  GestureDetector(
-                    onLongPressStart: (_) { if (!_isRecording) _toggleVoiceRecord(); },
-                    onLongPressEnd: (_) { if (_isRecording) _toggleVoiceRecord(); },
-                    child: CircleAvatar(
-                      radius: 20,
-                      backgroundColor: _isRecording
-                          ? Colors.red
-                          : const Color(0xFF047857),
-                      child: Icon(
-                        _isRecording ? Icons.mic_rounded : Icons.mic_none_rounded,
-                        color: Colors.white,
-                        size: 22,
+                  // 4. Merged Mic / Send button (WhatsApp style: Mic when empty, Send when typing)
+                  if (_msgCtrl.text.trim().isEmpty && !_isRecording)
+                    GestureDetector(
+                      onTap: () {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            duration: const Duration(seconds: 2),
+                            content: Text(tr('اضغط مطولاً للتسجيل الصوتي', 'Hold to record voice message')),
+                          ),
+                        );
+                      },
+                      onLongPressStart: (_) { if (!_isRecording) _toggleVoiceRecord(); },
+                      onLongPressEnd: (_) { if (_isRecording) _toggleVoiceRecord(); },
+                      child: const CircleAvatar(
+                        radius: 21,
+                        backgroundColor: Color(0xFF047857),
+                        child: Icon(Icons.mic_rounded, color: Colors.white, size: 22),
+                      ),
+                    )
+                  else
+                    CircleAvatar(
+                      radius: 21,
+                      backgroundColor: _isRecording ? Colors.red : const Color(0xFF047857),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        icon: Icon(_isRecording ? Icons.stop_rounded : Icons.send_rounded, color: Colors.white, size: 20),
+                        onPressed: () async {
+                          if (_isRecording) {
+                            await _toggleVoiceRecord();
+                            return;
+                          }
+                          final t = _msgCtrl.text.trim();
+                          if (t.isEmpty) return;
+                          _msgCtrl.clear();
+                          await widget.onSend(t);
+                          setState(() {});
+                          _jumpToLatest();
+                        },
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  // 5. Send button on the far left side
-                  CircleAvatar(
-                    radius: 20,
-                    backgroundColor: const Color(0xFF047857),
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                      onPressed: () async {
-                        if (_isRecording) {
-                          await _toggleVoiceRecord();
-                          return;
-                        }
-                        final t = _msgCtrl.text.trim();
-                        if (t.isEmpty) return;
-                        _msgCtrl.clear();
-                        await widget.onSend(t);
-                        setState(() {});
-                        _jumpToLatest();
-                      },
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -4740,7 +4745,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                         if (widget.onChangeGroupAvatar != null)
                           Container(
                             padding: const EdgeInsets.all(6),
-                            decoration: const BoxDecoration(color: Color(0xFF2563EB), shape: BoxShape.circle),
+                            decoration: const BoxDecoration(color: Color(0xFF0F172A), shape: BoxShape.circle),
                             child: const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 16),
                           ),
                       ],
@@ -4769,7 +4774,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                             Navigator.pop(context);
                             widget.onVoiceCall();
                           },
-                          icon: const Icon(Icons.call_rounded, color: Color(0xFF2563EB)),
+                          icon: const Icon(Icons.call_rounded, color: Color(0xFF0F172A)),
                           label: Text(tr('مكالمة صوتية', 'Voice Call'), style: const TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ),
@@ -4784,7 +4789,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                             Navigator.pop(context);
                             widget.onVideoCall();
                           },
-                          icon: const Icon(Icons.videocam_rounded, color: Color(0xFF2563EB)),
+                          icon: const Icon(Icons.videocam_rounded, color: Color(0xFF0F172A)),
                           label: Text(tr('مكالمة فيديو', 'Video Call'), style: const TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ),
@@ -4799,7 +4804,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
             child: Column(
               children: [
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.photo_library_rounded, color: Color(0xFF2563EB))),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.photo_library_rounded, color: Color(0xFF0F172A))),
                   title: Text(tr('الصور ومقاطع الفيديو', 'Photos & Videos'),
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(tr('ألبوم الصور والفيديو ($visualCount)', 'Photos & videos album ($visualCount)')),
@@ -4813,7 +4818,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.folder_open_rounded, color: Color(0xFF2563EB))),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.folder_open_rounded, color: Color(0xFF0F172A))),
                   title: Text(tr('الصوت والمستندات', 'Audio & Documents'),
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(tr('الصوتيات والملفات و PDF ($docsAudioCount)', 'Audio, files & PDFs ($docsAudioCount)')),
@@ -4827,7 +4832,7 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.timer_outlined, color: Color(0xFF2563EB))),
+                  leading: const CircleAvatar(backgroundColor: Color(0xFFDBEAFE), child: Icon(Icons.timer_outlined, color: Color(0xFF0F172A))),
                   title: Text(tr('رسائل ذاتية الاختفاء', 'Disappearing Messages'),
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   subtitle: Text(_hours == 0
@@ -5534,7 +5539,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                                 _ctrl,
                                 allowScrubbing: true,
                                 colors: const VideoProgressColors(
-                                  playedColor: Color(0xFF2563EB),
+                                  playedColor: Color(0xFF0F172A),
                                   bufferedColor: Colors.white24,
                                   backgroundColor: Colors.white12,
                                 ),
@@ -5604,3 +5609,47 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 }
 
 
+
+
+class _VideoThumbPreview extends StatefulWidget {
+  final String filePath;
+  const _VideoThumbPreview({required this.filePath});
+
+  @override
+  State<_VideoThumbPreview> createState() => _VideoThumbPreviewState();
+}
+
+class _VideoThumbPreviewState extends State<_VideoThumbPreview> {
+  VideoPlayerController? _c;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = VideoPlayerController.file(File(widget.filePath))
+      ..initialize().then((_) {
+        if (mounted) setState(() {});
+      });
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_c != null && _c!.value.isInitialized) {
+      return FittedBox(
+        fit: BoxFit.cover,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: _c!.value.size.width,
+          height: _c!.value.size.height,
+          child: VideoPlayer(_c!),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}

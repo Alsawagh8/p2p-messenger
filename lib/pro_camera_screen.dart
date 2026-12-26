@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
+import 'package:video_player/video_player.dart';
 import 'app_i18n.dart';
 
 class ProCameraResult {
@@ -29,58 +29,19 @@ class _CamFilter {
 }
 
 const List<_CamFilter> _proFilters = [
-  _CamFilter('طبيعي', 'Normal', [
-    1, 0, 0, 0, 0,
-    0, 1, 0, 0, 0,
-    0, 0, 1, 0, 0,
-    0, 0, 0, 1, 0,
-  ]),
-  _CamFilter('دافئ', 'Warm', [
-    1.15, 0.05, 0.0, 0, 10,
-    0.02, 1.05, 0.0, 0, 4,
-    0.0, 0.0, 0.85, 0, -6,
-    0, 0, 0, 1, 0,
-  ]),
-  _CamFilter('بارد', 'Cool', [
-    0.88, 0.0, 0.04, 0, -4,
-    0.0, 1.02, 0.04, 0, 2,
-    0.04, 0.06, 1.18, 0, 12,
-    0, 0, 0, 1, 0,
-  ]),
-  _CamFilter('زاهي', 'Vivid', [
-    1.28, -0.08, -0.08, 0, 6,
-    -0.08, 1.28, -0.08, 0, 6,
-    -0.08, -0.08, 1.28, 0, 6,
-    0, 0, 0, 1, 0,
-  ]),
-  _CamFilter('أبيض وأسود', 'B&W', [
-    0.33, 0.59, 0.11, 0, 0,
-    0.33, 0.59, 0.11, 0, 0,
-    0.33, 0.59, 0.11, 0, 0,
-    0, 0, 0, 1, 0,
-  ]),
-  _CamFilter('كلاسيكي', 'Sepia', [
-    0.393, 0.769, 0.189, 0, 0,
-    0.349, 0.686, 0.168, 0, 0,
-    0.272, 0.534, 0.131, 0, 0,
-    0, 0, 0, 1, 0,
-  ]),
-  _CamFilter('ليلي ناعم', 'Glow', [
-    1.12, 0.06, 0.06, 0, 14,
-    0.04, 1.12, 0.06, 0, 14,
-    0.04, 0.06, 1.16, 0, 16,
-    0, 0, 0, 1, 0,
-  ]),
+  _CamFilter('طبيعي', 'Normal', [1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0]),
+  _CamFilter('دافئ', 'Warm', [1.15,0.05,0,0,10, 0.02,1.05,0,0,4, 0,0,0.85,0,-6, 0,0,0,1,0]),
+  _CamFilter('بارد', 'Cool', [0.88,0,0.04,0,-4, 0,1.02,0.04,0,2, 0.04,0.06,1.18,0,12, 0,0,0,1,0]),
+  _CamFilter('زاهي', 'Vivid', [1.28,-0.08,-0.08,0,6, -0.08,1.28,-0.08,0,6, -0.08,-0.08,1.28,0,6, 0,0,0,1,0]),
+  _CamFilter('أبيض وأسود', 'B&W', [0.33,0.59,0.11,0,0, 0.33,0.59,0.11,0,0, 0.33,0.59,0.11,0,0, 0,0,0,1,0]),
+  _CamFilter('كلاسيكي', 'Sepia', [0.393,0.769,0.189,0,0, 0.349,0.686,0.168,0,0, 0.272,0.534,0.131,0,0, 0,0,0,1,0]),
+  _CamFilter('ليلي ناعم', 'Glow', [1.12,0.06,0.06,0,14, 0.04,1.12,0.06,0,14, 0.04,0.06,1.16,0,16, 0,0,0,1,0]),
 ];
 
 class ProCameraScreen extends StatefulWidget {
   final bool startInVideoMode;
   final String initialCaption;
-  const ProCameraScreen({
-    super.key,
-    this.startInVideoMode = false,
-    this.initialCaption = '',
-  });
+  const ProCameraScreen({super.key, this.startInVideoMode = false, this.initialCaption = ''});
 
   @override
   State<ProCameraScreen> createState() => _ProCameraScreenState();
@@ -133,28 +94,15 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     await prev?.dispose();
 
     final cam = _cameras[index % _cameras.length];
-    final ctrl = CameraController(
-      cam,
-      ResolutionPreset.veryHigh, // 1080p Full HD
-      enableAudio: true,
-      imageFormatGroup: ImageFormatGroup.jpeg,
-    );
+    final ctrl = CameraController(cam, ResolutionPreset.veryHigh, enableAudio: true, imageFormatGroup: ImageFormatGroup.jpeg);
     try {
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
       _maxZoom = (await ctrl.getMaxZoomLevel()).clamp(1.0, 8.0);
       _currentZoom = _minZoom;
-      try {
-        await ctrl.setFlashMode(_flashMode);
-      } catch (_) {}
-      if (!mounted) {
-        await ctrl.dispose();
-        return;
-      }
-      setState(() {
-        _controller = ctrl;
-        _initError = null;
-      });
+      try { await ctrl.setFlashMode(_flashMode); } catch (_) {}
+      if (!mounted) { await ctrl.dispose(); return; }
+      setState(() { _controller = ctrl; _initError = null; });
     } catch (e) {
       if (mounted) setState(() => _initError = e.toString());
     }
@@ -180,13 +128,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   Future<void> _cycleFlash() async {
     final next = _flashMode == FlashMode.off
         ? FlashMode.auto
-        : (_flashMode == FlashMode.auto
-            ? FlashMode.always
-            : (_flashMode == FlashMode.always ? FlashMode.torch : FlashMode.off));
+        : (_flashMode == FlashMode.auto ? FlashMode.always : (_flashMode == FlashMode.always ? FlashMode.torch : FlashMode.off));
     setState(() => _flashMode = next);
-    try {
-      await _controller?.setFlashMode(next);
-    } catch (_) {}
+    try { await _controller?.setFlashMode(next); } catch (_) {}
   }
 
   Future<void> _onTapFocus(TapDownDetails details, BoxConstraints box) async {
@@ -213,8 +157,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final src = frame.image;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    final paint = Paint()
-      ..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
+    final paint = Paint()..colorFilter = ColorFilter.matrix(_proFilters[_filterIndex].matrix);
     canvas.drawImage(src, Offset.zero, paint);
     final pic = recorder.endRecording();
     final outImg = await pic.toImage(src.width, src.height);
@@ -230,7 +173,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized || ctrl.value.isTakingPicture) return;
     final isFront = _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-    if (isFront && (_flashMode == FlashMode.always)) {
+    if (isFront && _flashMode == FlashMode.always) {
       setState(() => _frontFlashOverlay = true);
       await Future.delayed(const Duration(milliseconds: 220));
     }
@@ -241,16 +184,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       if (!mounted) return;
       final res = await Navigator.of(context).push<ProCameraResult>(
         MaterialPageRoute(
-          builder: (_) => _CapturedMediaReviewScreen(
-            filePath: filteredPath,
-            isVideo: false,
-            initialCaption: widget.initialCaption,
-          ),
+          builder: (_) => _CapturedMediaReviewScreen(filePath: filteredPath, isVideo: false, initialCaption: widget.initialCaption),
         ),
       );
-      if (res != null && mounted) {
-        Navigator.of(context).pop(res);
-      }
+      if (res != null && mounted) Navigator.of(context).pop(res);
     } catch (_) {
       if (_frontFlashOverlay && mounted) setState(() => _frontFlashOverlay = false);
     }
@@ -262,17 +199,12 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     if (!_isRecording) {
       try {
         await ctrl.startVideoRecording();
-        setState(() {
-          _isRecording = true;
-          _recSeconds = 0;
-        });
+        setState(() { _isRecording = true; _recSeconds = 0; });
         _recTimer?.cancel();
         _recTimer = Timer.periodic(const Duration(seconds: 1), (_) {
           if (mounted && _isRecording) {
             setState(() => _recSeconds++);
-            if (_recSeconds >= 60) {
-              _toggleVideoRecording();
-            }
+            if (_recSeconds >= 60) _toggleVideoRecording();
           }
         });
       } catch (_) {}
@@ -284,16 +216,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         if (!mounted) return;
         final res = await Navigator.of(context).push<ProCameraResult>(
           MaterialPageRoute(
-            builder: (_) => _CapturedMediaReviewScreen(
-              filePath: vid.path,
-              isVideo: true,
-              initialCaption: widget.initialCaption,
-            ),
+            builder: (_) => _CapturedMediaReviewScreen(filePath: vid.path, isVideo: true, initialCaption: widget.initialCaption),
           ),
         );
-        if (res != null && mounted) {
-          Navigator.of(context).pop(res);
-        }
+        if (res != null && mounted) Navigator.of(context).pop(res);
       } catch (_) {
         if (mounted) setState(() => _isRecording = false);
       }
@@ -316,222 +242,168 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (ready)
-              LayoutBuilder(
-                builder: (ctx, box) => GestureDetector(
-                  onDoubleTap: _switchCamera,
-                  onTapDown: (d) => _onTapFocus(d, box),
-                  onScaleStart: (_) => _baseZoom = _currentZoom,
-                  onScaleUpdate: (d) async {
-                    final z = (_baseZoom * d.scale).clamp(_minZoom, _maxZoom);
-                    if ((z - _currentZoom).abs() > 0.02) {
-                      setState(() => _currentZoom = z);
-                      try {
-                        await ctrl.setZoomLevel(z);
-                      } catch (_) {}
-                    }
-                  },
-                  child: Center(
-                    child: ColorFiltered(
-                      colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix),
-                      child: CameraPreview(ctrl),
+        child: GestureDetector(
+          onHorizontalDragEnd: (details) {
+            if (_isRecording) return;
+            final vx = details.primaryVelocity ?? 0;
+            if (vx.abs() > 250) {
+              setState(() => _isVideoMode = !_isVideoMode);
+            }
+          },
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (ready)
+                LayoutBuilder(
+                  builder: (ctx, box) => GestureDetector(
+                    onDoubleTap: _switchCamera,
+                    onTapDown: (d) => _onTapFocus(d, box),
+                    onScaleStart: (_) => _baseZoom = _currentZoom,
+                    onScaleUpdate: (d) async {
+                      final z = (_baseZoom * d.scale).clamp(_minZoom, _maxZoom);
+                      if ((z - _currentZoom).abs() > 0.02) {
+                        setState(() => _currentZoom = z);
+                        try { await ctrl.setZoomLevel(z); } catch (_) {}
+                      }
+                    },
+                    child: Center(
+                      child: ColorFiltered(
+                        colorFilter: ColorFilter.matrix(_proFilters[_filterIndex].matrix),
+                        child: CameraPreview(ctrl),
+                      ),
                     ),
                   ),
-                ),
-              )
-            else if (_initError != null)
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_initError!, style: const TextStyle(color: Colors.white70)),
-                ),
-              )
-            else
-              const Center(child: CircularProgressIndicator(color: Colors.white)),
+                )
+              else if (_initError != null)
+                Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_initError!, style: const TextStyle(color: Colors.white70))))
+              else
+                const Center(child: CircularProgressIndicator(color: Colors.white)),
 
-            if (_frontFlashOverlay)
-              Container(color: Colors.white.withValues(alpha: 0.92)),
+              if (_frontFlashOverlay) Container(color: Colors.white.withValues(alpha: 0.92)),
 
-            if (_focusPoint != null)
+              if (_focusPoint != null)
+                Positioned(
+                  left: _focusPoint!.dx - 32,
+                  top: _focusPoint!.dy - 32,
+                  child: Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(border: Border.all(color: const Color(0xFFFACC15), width: 2), shape: BoxShape.circle),
+                  ),
+                ),
+
               Positioned(
-                left: _focusPoint!.dx - 32,
-                top: _focusPoint!.dy - 32,
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: const Color(0xFFFACC15), width: 2),
-                    shape: BoxShape.circle,
-                  ),
+                top: 10, left: 12, right: 12,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                      icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(color: _isRecording ? Colors.red : Colors.black54, borderRadius: BorderRadius.circular(20)),
+                      child: Text(
+                        _isRecording ? 'REC 00:${_recSeconds.toString().padLeft(2, '0')}' : '1080p HD • ${_currentZoom.toStringAsFixed(1)}x',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        IconButton(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                          icon: Icon(
+                            _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : (_flashMode == FlashMode.torch ? Icons.highlight_rounded : Icons.flash_on_rounded)),
+                            color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
+                          ),
+                          onPressed: _cycleFlash,
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                          icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+                          onPressed: _switchCamera,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
 
-            // Top bar: Close, 1080p badge, Flash, Switch camera
-            Positioned(
-              top: 10,
-              left: 12,
-              right: 12,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  IconButton(
-                    style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                    icon: const Icon(Icons.close_rounded, color: Colors.white, size: 26),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: _isRecording ? Colors.red : Colors.black54,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      _isRecording
-                          ? 'REC 00:${_recSeconds.toString().padLeft(2, '0')}'
-                          : '1080p HD • ${_currentZoom.toStringAsFixed(1)}x',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5),
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      IconButton(
-                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                        icon: Icon(
-                          _flashMode == FlashMode.off
-                              ? Icons.flash_off_rounded
-                              : (_flashMode == FlashMode.auto
-                                  ? Icons.flash_auto_rounded
-                                  : (_flashMode == FlashMode.torch
-                                      ? Icons.highlight_rounded
-                                      : Icons.flash_on_rounded)),
-                          color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
-                        ),
-                        onPressed: _cycleFlash,
+              Positioned(
+                left: 0, right: 0, bottom: 14,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: 44,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: _proFilters.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final selected = idx == _filterIndex;
+                          final f = _proFilters[idx];
+                          return GestureDetector(
+                            onTap: () => setState(() => _filterIndex = idx),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: selected ? const Color(0xFF0F172A) : Colors.black54,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: selected ? Colors.white : Colors.white24, width: 1.2),
+                              ),
+                              child: Center(
+                                child: Text(tr(f.arName, f.enName), style: TextStyle(color: Colors.white, fontWeight: selected ? FontWeight.bold : FontWeight.normal, fontSize: 12.5)),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        style: IconButton.styleFrom(backgroundColor: Colors.black54),
-                        icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
-                        onPressed: _switchCamera,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Bottom controls: Live Filters + Mode switcher + Shutter
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 14,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: 44,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: _proFilters.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 8),
-                      itemBuilder: (_, idx) {
-                        final selected = idx == _filterIndex;
-                        final f = _proFilters[idx];
-                        return GestureDetector(
-                          onTap: () => setState(() => _filterIndex = idx),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        GestureDetector(
+                          onTap: _isRecording ? null : () => setState(() => _isVideoMode = false),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: selected ? const Color(0xFF2563EB) : Colors.black54,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: selected ? Colors.white : Colors.white24,
-                                width: 1.2,
-                              ),
-                            ),
-                            child: Center(
-                              child: Text(
-                                tr(f.arName, f.enName),
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                                  fontSize: 12.5,
-                                ),
-                              ),
-                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                            decoration: BoxDecoration(color: !_isVideoMode ? Colors.white24 : Colors.transparent, borderRadius: BorderRadius.circular(16)),
+                            child: Text(tr('صورة', 'Photo'), style: TextStyle(color: !_isVideoMode ? Colors.white : Colors.white60, fontWeight: FontWeight.bold)),
                           ),
-                        );
-                      },
+                        ),
+                        const SizedBox(width: 14),
+                        GestureDetector(
+                          onTap: _isRecording ? null : () => setState(() => _isVideoMode = true),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                            decoration: BoxDecoration(color: _isVideoMode ? Colors.white24 : Colors.transparent, borderRadius: BorderRadius.circular(16)),
+                            child: Text(tr('فيديو', 'Video'), style: TextStyle(color: _isVideoMode ? Colors.white : Colors.white60, fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      GestureDetector(
-                        onTap: _isRecording ? null : () => setState(() => _isVideoMode = false),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: !_isVideoMode ? Colors.white24 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Text(
-                            tr('صورة', 'Photo'),
-                            style: TextStyle(
-                              color: !_isVideoMode ? Colors.white : Colors.white60,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      GestureDetector(
-                        onTap: _isRecording ? null : () => setState(() => _isVideoMode = true),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: _isVideoMode ? Colors.white24 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Text(
-                            tr('فيديو', 'Video'),
-                            style: TextStyle(
-                              color: _isVideoMode ? Colors.white : Colors.white60,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  GestureDetector(
-                    onTap: _isVideoMode ? _toggleVideoRecording : _capturePhoto,
-                    child: Container(
-                      width: 76,
-                      height: 76,
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 4),
-                      ),
+                    const SizedBox(height: 14),
+                    GestureDetector(
+                      onTap: _isVideoMode ? _toggleVideoRecording : _capturePhoto,
                       child: Container(
-                        decoration: BoxDecoration(
-                          color: _isVideoMode ? Colors.red : Colors.white,
-                          borderRadius: BorderRadius.circular(_isRecording ? 10 : 40),
+                        width: 76, height: 76,
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 4)),
+                        child: Container(
+                          decoration: BoxDecoration(color: _isVideoMode ? Colors.red : Colors.white, borderRadius: BorderRadius.circular(_isRecording ? 10 : 40)),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -542,11 +414,7 @@ class _CapturedMediaReviewScreen extends StatefulWidget {
   final String filePath;
   final bool isVideo;
   final String initialCaption;
-  const _CapturedMediaReviewScreen({
-    required this.filePath,
-    required this.isVideo,
-    required this.initialCaption,
-  });
+  const _CapturedMediaReviewScreen({required this.filePath, required this.isVideo, required this.initialCaption});
 
   @override
   State<_CapturedMediaReviewScreen> createState() => _CapturedMediaReviewScreenState();
@@ -555,16 +423,28 @@ class _CapturedMediaReviewScreen extends StatefulWidget {
 class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> {
   late String _path;
   late TextEditingController _capCtrl;
+  VideoPlayerController? _vidCtrl;
 
   @override
   void initState() {
     super.initState();
     _path = widget.filePath;
     _capCtrl = TextEditingController(text: widget.initialCaption);
+    if (widget.isVideo) {
+      _vidCtrl = VideoPlayerController.file(File(_path))
+        ..initialize().then((_) {
+          if (mounted) {
+            setState(() {});
+            _vidCtrl?.setLooping(true);
+            _vidCtrl?.play();
+          }
+        });
+    }
   }
 
   @override
   void dispose() {
+    _vidCtrl?.dispose();
     _capCtrl.dispose();
     super.dispose();
   }
@@ -575,6 +455,23 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
       MaterialPageRoute(
         builder: (_) => ProImageEditor.file(
           File(_path),
+          configs: ProImageEditorConfigs(
+            i18n: I18n(
+              various: I18nVarious(
+                loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...'),
+                closeEditorWarningTitle: tr('إغلاق المحرر؟', 'Close Editor?'),
+                closeEditorWarningMessage: tr('هل تريد تجاهل التعديلات؟', 'Discard your changes?'),
+                closeEditorWarningConfirmBtn: tr('نعم', 'Yes'),
+                closeEditorWarningCancelBtn: tr('إلغاء', 'Cancel'),
+              ),
+              paintEditor: I18nPaintEditor(bottomNavigationBarText: tr('رسم', 'Paint')),
+              textEditor: I18nTextEditor(bottomNavigationBarText: tr('نص', 'Text'), inputHintText: tr('اكتب نصاً...', 'Enter text...')),
+              cropRotateEditor: I18nCropRotateEditor(bottomNavigationBarText: tr('قص وتدوير', 'Crop/Rotate')),
+              tuneEditor: I18nTuneEditor(bottomNavigationBarText: tr('ضبط', 'Tune')),
+              filterEditor: I18nFilterEditor(bottomNavigationBarText: tr('فلاتر', 'Filter')),
+              blurEditor: I18nBlurEditor(bottomNavigationBarText: tr('تمويه', 'Blur')),
+            ),
+          ),
           callbacks: ProImageEditorCallbacks(
             onImageEditingComplete: (bytes) async {
               final dir = await getTemporaryDirectory();
@@ -613,14 +510,23 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
           Expanded(
             child: Center(
               child: widget.isVideo
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.videocam_rounded, color: Colors.white, size: 72),
-                        const SizedBox(height: 10),
-                        Text(name, style: const TextStyle(color: Colors.white70)),
-                      ],
-                    )
+                  ? (_vidCtrl != null && _vidCtrl!.value.isInitialized
+                      ? GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              _vidCtrl!.value.isPlaying ? _vidCtrl!.pause() : _vidCtrl!.play();
+                            });
+                          },
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              AspectRatio(aspectRatio: _vidCtrl!.value.aspectRatio, child: VideoPlayer(_vidCtrl!)),
+                              if (!_vidCtrl!.value.isPlaying)
+                                const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 68),
+                            ],
+                          ),
+                        )
+                      : const CircularProgressIndicator(color: Colors.white))
                   : Image.file(File(_path), fit: BoxFit.contain),
             ),
           ),
@@ -639,10 +545,7 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
                         hintStyle: const TextStyle(color: Colors.white54),
                         filled: true,
                         fillColor: const Color(0xFF1E293B),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide.none,
-                        ),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       ),
                     ),
@@ -652,14 +555,8 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
                     mini: true,
                     backgroundColor: const Color(0xFF047857),
                     onPressed: () {
-                      Navigator.of(context).pop(
-                        ProCameraResult(
-                          filePath: _path,
-                          fileName: name,
-                          caption: _capCtrl.text.trim(),
-                          isVideo: widget.isVideo,
-                        ),
-                      );
+                      _vidCtrl?.pause();
+                      Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: name, caption: _capCtrl.text.trim(), isVideo: widget.isVideo));
                     },
                     child: const Icon(Icons.send_rounded, color: Colors.white),
                   ),
