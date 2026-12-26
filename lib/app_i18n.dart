@@ -32,6 +32,7 @@ String tr(String arText, String enText) {
 
 const Map<String, Map<String, String>> _translations = {
   'fr': {
+    'Last seen': 'Vu à',
     'About Direct': 'À propos de Direct',
     'GNU GPL v3.0 License': 'Licence GNU GPL v3.0',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'Application de messagerie et d’appels audio/vidéo pair-à-pair (P2P) chiffrée de bout en bout sans aucun serveur central.',
@@ -104,6 +105,7 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galerie', 'Camera': 'Caméra', 'Files': 'Fichiers',
   },
   'es': {
+    'Last seen': 'Últ. vez',
     'About Direct': 'Acerca de Direct',
     'GNU GPL v3.0 License': 'Licencia GNU GPL v3.0',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'Aplicación de mensajería y llamadas de audio/vídeo punto a punto (P2P) cifrada de extremo a extremo sin servidores centrales.',
@@ -158,6 +160,7 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galería', 'Camera': 'Cámara', 'Files': 'Archivos',
   },
   'de': {
+    'Last seen': 'Zuletzt',
     'About Direct': 'Über Direct',
     'GNU GPL v3.0 License': 'GNU GPL v3.0 Lizenz',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'Ende-zu-Ende-verschlüsselte Peer-to-Peer (P2P) Messaging- und Audio-/Videoanruf-App ohne zentrale Server.',
@@ -212,6 +215,7 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galerie', 'Camera': 'Kamera', 'Files': 'Dateien',
   },
   'tr': {
+    'Last seen': 'Son görülme',
     'About Direct': 'Direct Hakkında',
     'GNU GPL v3.0 License': 'GNU GPL v3.0 Lisansı',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'Merkezi sunucu olmadan uçtan uca şifreli eşler arası (P2P) mesajlaşma ve sesli/görüntülü arama uygulaması.',
@@ -266,6 +270,7 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galeri', 'Camera': 'Kamera', 'Files': 'Dosyalar',
   },
   'ru': {
+    'Last seen': 'Был(а) в',
     'About Direct': 'О приложении Direct',
     'GNU GPL v3.0 License': 'Лицензия GNU GPL v3.0',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'Приложение для однорангового (P2P) обмена сообщениями и звонков со сквозным шифрованием без центральных серверов.',
@@ -422,6 +427,7 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'गैलरी', 'Camera': 'कैमरा', 'Files': 'फ़ाइलें',
   },
   'ur': {
+    'Last seen': 'آخری بار دیکھا گیا',
     'About Direct': 'Direct کے بارے میں',
     'GNU GPL v3.0 License': 'GNU GPL v3.0 لائسنس',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'بغیر کسی مرکزی سرور کے اینڈ ٹو اینڈ انکرپٹڈ پیئر ٹو پیئر (P2P) میسجنگ اور آڈیو/ویڈیو کالنگ ایپ۔',
@@ -493,6 +499,7 @@ const Map<String, Map<String, String>> _translations = {
     'Gallery': 'Galeri', 'Camera': 'Kamera', 'Files': 'File',
   },
   'fa': {
+    'Last seen': 'آخرین بازدید',
     'About Direct': 'درباره Direct',
     'GNU GPL v3.0 License': 'مجوز GNU GPL v3.0',
     'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.': 'برنامه پیام\u200cرسان و تماس صوتی و تصویری همتابه\u200cهمتا (P2P) با رمزنگاری سرتاسری و بدون سرور مرکزی.',

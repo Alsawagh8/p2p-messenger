@@ -179,10 +179,10 @@ class PeerContact {
       (DateTime.now().millisecondsSinceEpoch - lastSeenMs) < 60000;
 
   String lastSeenLabel(bool ar) {
-    if (isOnline) return tr('متصل الآن', 'Online');
+    if (isOnline) return tr('متصل', 'Online');
     if (lastSeenMs <= 0) return tr('غير متصل', 'Offline');
     final t12 = _format12Hour(lastSeenMs, ar);
-    return tr('غير متصل • آخر ظهور $t12', 'Offline • Last seen $t12');
+    return '${tr('آخر ظهور', 'Last seen')} $t12';
   }
 
   Map<String, dynamic> toJson() => {
@@ -612,6 +612,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _appIsInForeground = (state == AppLifecycleState.resumed);
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       unawaited(_startIrohInternetEngine());
+      for (final c in _contacts.values) {
+        if (!c.nodeId.startsWith('GRP_')) {
+          unawaited(_sendControlSignal(c, 'AWAY', {}));
+        }
+      }
     }
     if (state == AppLifecycleState.resumed) {
       _reloadFromPrefsIfNeeded();
@@ -1070,6 +1075,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } catch (_) {}
 
     _privatePingTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+      if (!_appIsInForeground) return;
       await _broadcastEncryptedPresence();
     });
     _flushTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
@@ -1138,7 +1144,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       final fsiDenied = p.getBool('fsi_user_denied_perm') ?? false;
       final lastFsiVer = p.getString('fsi_prompted_build') ?? '';
-      if (!fsiDenied && lastFsiVer != '157' && mounted && !_fsiDialogShowing) {
+      if (!fsiDenied && lastFsiVer != '158' && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
         final ar = widget.isArabic;
         final allow = await showDialog<bool>(
@@ -1160,7 +1166,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           ),
         );
         _fsiDialogShowing = false;
-        await p.setString('fsi_prompted_build', '157');
+        await p.setString('fsi_prompted_build', '158');
         if (allow == false) {
           await p.setBool('fsi_user_denied_perm', true);
         } else if (allow == true && Platform.isAndroid) {
@@ -1331,7 +1337,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       } else {
         if (senderIp.isNotEmpty) _contacts[fromId]!.lastIp = senderIp;
         if (fromIroh.isNotEmpty) _contacts[fromId]!.irohId = fromIroh;
-        _contacts[fromId]!.lastSeenMs = now;
+        final isActiveForegroundSignal = (kind == 'HELLO' || kind == 'MSG' || kind == 'FILE_CHUNK' || kind == 'TYPING' || kind == 'READ_ACK' || kind == 'REACT');
+        if (isActiveForegroundSignal) {
+          _contacts[fromId]!.lastSeenMs = now;
+        } else if (kind == 'AWAY' && _contacts[fromId]!.lastSeenMs > 0) {
+          _contacts[fromId]!.lastSeenMs = now - 65000;
+        }
         if (fromName.isNotEmpty) _contacts[fromId]!.name = fromName;
       }
 
@@ -3341,7 +3352,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v4.8.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v4.8.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3360,7 +3371,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (4.8.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (4.8.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4831,9 +4842,21 @@ class _ChatProfileScreenState extends State<ChatProfileScreen> {
                   Text(
                     isGroup
                         ? (tr('مجموعة • ${memberIds.length + 1} أعضاء', 'Group • ${memberIds.length + 1} members'))
-                        : (widget.peer.status.isNotEmpty ? widget.peer.status : (tr('متصل مباشر', 'Direct Contact'))),
-                    style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                        : widget.peer.lastSeenLabel(ar),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: (!isGroup && widget.peer.isOnline) ? const Color(0xFF16A34A) : const Color(0xFF64748B),
+                    ),
                   ),
+                  if (!isGroup && widget.peer.status.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.peer.status,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13.5, color: Color(0xFF475569)),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
