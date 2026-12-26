@@ -1208,7 +1208,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.1.1_177';
+      const currentVerTag = 'v5.1.2_178';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1830,14 +1830,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _sendEnvelopeDual(PeerContact peer, String envelope) async {
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
     final tasks = <Future<void>>[];
-    if (peer.irohId.isNotEmpty) {
-      tasks.add(() async {
-        try {
-          RustCryptoBridge().sendIrohEnvelope(peer.irohId, envelope);
-        } catch (_) {}
-      }());
-    }
     if (peer.lastIp.isNotEmpty) {
       tasks.add(() async {
         try {
@@ -1846,6 +1840,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           socket.add(utf8.encode(envelope));
           await socket.flush();
           await socket.close();
+        } catch (_) {}
+      }());
+    }
+    if (peer.irohId.isNotEmpty) {
+      tasks.add(() async {
+        try {
+          final target = peer.irohId;
+          await compute(_bgSendIrohEnvelope, [target, envelope]);
         } catch (_) {}
       }());
     }
@@ -2042,18 +2044,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         } catch (_) {}
       }());
     }
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
-        var res = fileB64 != null
-            ? await compute(_bgSendIrohEnvelope, [target, envelope])
-            : RustCryptoBridge().sendIrohEnvelope(target, envelope);
-        if (res['ok'] != true) {
-          await Future.delayed(const Duration(milliseconds: 450));
+        var res = await compute(_bgSendIrohEnvelope, [target, envelope]);
+        if (res['ok'] != true && fileB64 != null) {
+          await Future.delayed(const Duration(milliseconds: 1200));
           unawaited(_sendAnonymousWakePing(peer.nodeId));
-          res = fileB64 != null
-              ? await compute(_bgSendIrohEnvelope, [target, envelope])
-              : RustCryptoBridge().sendIrohEnvelope(target, envelope);
+          res = await compute(_bgSendIrohEnvelope, [target, envelope]);
         }
         if (res['ok'] == true) {
           if (mounted && _lastSendErr.isNotEmpty) setState(() => _lastSendErr = '');
@@ -2122,11 +2121,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _contacts[peer.nodeId] = peer;
       _messages.add(msg);
     });
-    if (_chatSoundsEnabled) {
+    await _saveLocalData();
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
+    final sentOk = await _transmitMessage(peer, msg);
+    if (sentOk && _chatSoundsEnabled) {
       unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': true}));
     }
-    unawaited(_saveLocalData());
-    unawaited(_transmitMessage(peer, msg));
   }
 
   String _buildCompactQrPayload() {
@@ -2771,7 +2771,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(() async {
         try {
           final s = await Socket.connect(peer.lastIp, peer.port,
-              timeout: const Duration(milliseconds: 250));
+              timeout: const Duration(seconds: 2));
           s.add(utf8.encode(env));
           await s.flush();
           await s.close();
@@ -2779,12 +2779,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }());
     }
     if (peer.irohId.isNotEmpty) {
-      for (int attempt = 0; attempt < 2; attempt++) {
+      for (int attempt = 0; attempt < 3; attempt++) {
         try {
-          final res = RustCryptoBridge().sendIrohEnvelope(peer.irohId, env);
+          final res = await compute(_bgSendIrohEnvelope, [peer.irohId, env]);
           if (res['ok'] == true) break;
         } catch (_) {}
-        await Future.delayed(const Duration(milliseconds: 350));
+        await Future.delayed(const Duration(milliseconds: 1200));
       }
     }
   }
@@ -3649,7 +3649,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.1.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.1.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3668,7 +3668,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.1.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.1.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
