@@ -2478,7 +2478,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               ),
               const SizedBox(height: 8),
               Text(
-                tr('امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً', 'Scan your friend\')s QR code with the camera to start chatting',
+                tr('امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً', "Scan your friend's QR code with the camera to start chatting"),
                 textAlign: TextAlign.center,
                 style: const TextStyle(height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
               ),
@@ -4381,7 +4381,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     color: Colors.red, size: 16),
                                 const SizedBox(width: 6),
                                 Text(
-                                  '${tr('جارٍ التسجيل', 'Recording} ${_recSeconds}s'),
+                                  '${tr('جارٍ التسجيل', 'Recording')} ${_recSeconds}s',
                                   style: const TextStyle(
                                       color: Colors.red, fontWeight: FontWeight.bold),
                                 ),
