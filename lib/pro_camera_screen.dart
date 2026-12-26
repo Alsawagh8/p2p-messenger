@@ -60,11 +60,11 @@ const List<_CamCreativeOption> _snapEffects = [
 const List<_CamCreativeOption> _proBackgrounds = [
   _CamCreativeOption('بدون', 'None', Icons.crop_free_rounded, [Color(0xFF64748B), Color(0xFF475569)]),
   _CamCreativeOption('بورتريه ضبابي', 'Blur BG', Icons.lens_blur_rounded, [Color(0xFF38BDF8), Color(0xFF0284C7)]),
-  _CamCreativeOption('بحر وشاطئ', 'Beach', Icons.beach_access_rounded, [Color(0xFF0284C7), Color(0xFFFDE047)], assetPath: 'assets/backgrounds/beach.png'),
-  _CamCreativeOption('مدينة ليلية', 'City Night', Icons.location_city_rounded, [Color(0xFF090D16), Color(0xFF312E81)], assetPath: 'assets/backgrounds/city.png'),
-  _CamCreativeOption('جبال وطبيعة', 'Mountains', Icons.landscape_rounded, [Color(0xFF065F46), Color(0xFF34D399)], assetPath: 'assets/backgrounds/mountains.png'),
-  _CamCreativeOption('غروب الشمس', 'Sunset', Icons.wb_twilight_rounded, [Color(0xFFEA580C), Color(0xFFBE185D)], assetPath: 'assets/backgrounds/sunset.png'),
-  _CamCreativeOption('استوديو حديث', 'Studio', Icons.apartment_rounded, [Color(0xFF334155), Color(0xFF94A3B8)], assetPath: 'assets/backgrounds/studio.png'),
+  _CamCreativeOption('بحر وشاطئ', 'Beach', Icons.beach_access_rounded, [Color(0xFF0284C7), Color(0xFFFDE047)], assetPath: 'assets/backgrounds/beach.jpg'),
+  _CamCreativeOption('مدينة ليلية', 'City Night', Icons.location_city_rounded, [Color(0xFF090D16), Color(0xFF312E81)], assetPath: 'assets/backgrounds/city.jpg'),
+  _CamCreativeOption('جبال وطبيعة', 'Mountains', Icons.landscape_rounded, [Color(0xFF065F46), Color(0xFF34D399)], assetPath: 'assets/backgrounds/mountains.jpg'),
+  _CamCreativeOption('غروب الشمس', 'Sunset', Icons.wb_twilight_rounded, [Color(0xFFEA580C), Color(0xFFBE185D)], assetPath: 'assets/backgrounds/sunset.jpg'),
+  _CamCreativeOption('استوديو حديث', 'Studio', Icons.apartment_rounded, [Color(0xFF334155), Color(0xFF94A3B8)], assetPath: 'assets/backgrounds/studio.jpg'),
 ];
 
 class ProCameraScreen extends StatefulWidget {
@@ -80,7 +80,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   List<CameraDescription> _cameras = [];
   CameraController? _controller;
   CameraController? _secondaryController;
-  final OpenRustArProcessor _arProcessor = OpenRustArProcessor();
+  final OpenArVisionProcessor _arProcessor = OpenArVisionProcessor();
   bool _streamActive = false;
 
   int _camIdx = 0;
@@ -225,7 +225,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       final s = _secondaryController;
       _secondaryController = null;
       await s?.dispose();
-      if (mounted) setState(() {});
+      final frontIdx = _findCameraByDirection(CameraLensDirection.front);
+      _camIdx = frontIdx;
+      await _startCamera(_camIdx);
     } else {
       final backIdx = _findCameraByDirection(CameraLensDirection.back);
       if (_camIdx != backIdx) {

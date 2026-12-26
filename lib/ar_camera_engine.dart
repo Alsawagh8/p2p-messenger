@@ -1,29 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:ffi' hide Size;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
-import 'package:ffi/ffi.dart';
+import 'package:face_detection_tflite/face_detection_tflite.dart';
 import 'package:flutter/material.dart';
-
-typedef _TrackNativeFn = Pointer<Utf8> Function(
-  Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>,
-  Int32, Int32, Int32, Int32, Int32, Int32, Int32,
-  Pointer<Uint8>, Int32, Int32,
-);
-typedef _TrackDartFn = Pointer<Utf8> Function(
-  Pointer<Uint8>, Pointer<Uint8>, Pointer<Uint8>,
-  int, int, int, int, int, int, int,
-  Pointer<Uint8>, int, int,
-);
-typedef _FreeNativeFn = Void Function(Pointer<Utf8>);
-typedef _FreeDartFn = void Function(Pointer<Utf8>);
+import 'package:tflite_flutter/tflite_flutter.dart';
 
 class TrackedFaceData {
-  final Rect normFaceRect; // normalized 0..1
+  final Rect normFaceRect;
   final Offset normLeftEye;
   final Offset normRightEye;
   final double headAngleRad;
@@ -35,24 +21,102 @@ class TrackedFaceData {
   });
 }
 
-class OpenRustArProcessor {
-  static DynamicLibrary? _lib;
-  static _TrackDartFn? _trackFn;
-  static _FreeDartFn? _freeFn;
-
-  static void _ensureLoaded() {
-    if (_trackFn != null) return;
-    if (Platform.isAndroid) {
-      _lib = DynamicLibrary.open('libp2p_rust_core.so');
-      _trackFn = _lib!.lookupFunction<_TrackNativeFn, _TrackDartFn>('p2p_track_face_and_mask');
-      _freeFn = _lib!.lookupFunction<_FreeNativeFn, _FreeDartFn>('p2p_free_string');
-    }
-  }
-
+class OpenArVisionProcessor {
+  FaceDetector? _faceDetector;
+  Interpreter? _segInterpreter;
+  bool _initialized = false;
   bool _busy = false;
   int _lastMs = 0;
   ui.Image? latestMask;
   TrackedFaceData? latestFace;
+
+  Future<void> ensureInit() async {
+    if (_initialized) return;
+    _initialized = true;
+    try {
+      _faceDetector = FaceDetector();
+      await _faceDetector!.initialize();
+    } catch (_) {}
+    try {
+      _segInterpreter = await Interpreter.fromAsset('assets/models/selfie_segmenter.tflite');
+    } catch (_) {}
+  }
+
+  Uint8List _yuvToRgbResized(CameraImage image, int rot, bool isFront, int dstW, int dstH) {
+    final yPlane = image.planes[0];
+    final uPlane = image.planes[1];
+    final vPlane = image.planes[2];
+    final srcW = image.width;
+    final srcH = image.height;
+    final yStride = yPlane.bytesPerRow;
+    final uvStride = uPlane.bytesPerRow;
+    final uvPix = uPlane.bytesPerPixel ?? 1;
+    final out = Uint8List(dstW * dstH * 3);
+    int p = 0;
+
+    for (int dy = 0; dy < dstH; dy++) {
+      for (int dx = 0; dx < dstW; dx++) {
+        final outX = isFront ? (dstW - 1 - dx) : dx;
+        final nx = outX / (dstW - 1);
+        final ny = dy / (dstH - 1);
+        double sxF, syF;
+        if (rot == 90) {
+          sxF = ny;
+          syF = 1.0 - nx;
+        } else if (rot == 270) {
+          sxF = 1.0 - ny;
+          syF = nx;
+        } else if (rot == 180) {
+          sxF = 1.0 - nx;
+          syF = 1.0 - ny;
+        } else {
+          sxF = nx;
+          syF = ny;
+        }
+        final sx = (sxF * (srcW - 1)).round().clamp(0, srcW - 1);
+        final sy = (syF * (srcH - 1)).round().clamp(0, srcH - 1);
+        final y = yPlane.bytes[sy * yStride + sx] & 0xFF;
+        final uvIdx = (sy >> 1) * uvStride + (sx >> 1) * uvPix;
+        final u = (uPlane.bytes[uvIdx] & 0xFF) - 128;
+        final v = (vPlane.bytes[uvIdx] & 0xFF) - 128;
+        final r = (y + 1.370705 * v).round().clamp(0, 255);
+        final g = (y - 0.337633 * u - 0.698001 * v).round().clamp(0, 255);
+        final b = (y + 1.732446 * u).round().clamp(0, 255);
+        out[p++] = r;
+        out[p++] = g;
+        out[p++] = b;
+      }
+    }
+    return out;
+  }
+
+  Future<Uint8List> _encodeRgbToBmp(Uint8List rgb, int w, int h) async {
+    final rowSize = (w * 3 + 3) & ~3;
+    final pixSize = rowSize * h;
+    final fileSize = 54 + pixSize;
+    final bd = ByteData(fileSize);
+    bd.setUint8(0, 0x42);
+    bd.setUint8(1, 0x4D);
+    bd.setUint32(2, fileSize, Endian.little);
+    bd.setUint32(10, 54, Endian.little);
+    bd.setUint32(14, 40, Endian.little);
+    bd.setInt32(18, w, Endian.little);
+    bd.setInt32(22, -h, Endian.little);
+    bd.setUint16(26, 1, Endian.little);
+    bd.setUint16(28, 24, Endian.little);
+    bd.setUint32(34, pixSize, Endian.little);
+    final bytes = bd.buffer.asUint8List();
+    for (int y = 0; y < h; y++) {
+      int srcRow = y * w * 3;
+      int dstRow = 54 + y * rowSize;
+      for (int x = 0; x < w; x++) {
+        bytes[dstRow + x * 3] = rgb[srcRow + x * 3 + 2];
+        bytes[dstRow + x * 3 + 1] = rgb[srcRow + x * 3 + 1];
+        bytes[dstRow + x * 3 + 2] = rgb[srcRow + x * 3];
+      }
+    }
+    return bytes;
+  }
 
   Future<void> processFrame({
     required CameraImage image,
@@ -63,92 +127,69 @@ class OpenRustArProcessor {
   }) async {
     if (_busy || (!needMask && !needFace) || image.planes.length < 3) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastMs < 55) return; // ~18 FPS ultra-smooth tracking
+    if (now - _lastMs < 65) return;
     _lastMs = now;
     _busy = true;
 
     try {
-      _ensureLoaded();
-      if (_trackFn == null || _freeFn == null) return;
+      await ensureInit();
+      final isFront = cam.lensDirection == CameraLensDirection.front;
 
-      final yBytes = image.planes[0].bytes;
-      final uBytes = image.planes[1].bytes;
-      final vBytes = image.planes[2].bytes;
-      const mw = 96;
-      const mh = 160;
-
-      final pY = calloc<Uint8>(yBytes.length);
-      final pU = calloc<Uint8>(uBytes.length);
-      final pV = calloc<Uint8>(vBytes.length);
-      final pMask = calloc<Uint8>(mw * mh * 4);
-
-      try {
-        pY.asTypedList(yBytes.length).setAll(0, yBytes);
-        pU.asTypedList(uBytes.length).setAll(0, uBytes);
-        pV.asTypedList(vBytes.length).setAll(0, vBytes);
-
-        final isFront = cam.lensDirection == CameraLensDirection.front ? 1 : 0;
-        final resPtr = _trackFn!(
-          pY, pU, pV,
-          image.width, image.height,
-          image.planes[0].bytesPerRow,
-          image.planes[1].bytesPerRow,
-          image.planes[1].bytesPerPixel ?? 1,
-          cam.sensorOrientation,
-          isFront,
-          pMask, mw, mh,
-        );
-        final jsonStr = resPtr.toDartString();
-        _freeFn!(resPtr);
-
-        final map = jsonDecode(jsonStr) as Map<String, dynamic>;
-        final found = map['found'] == true;
-        if (found) {
-          final fx = (map['fx'] as num).toDouble();
-          final fy = (map['fy'] as num).toDouble();
-          final fw = (map['fw'] as num).toDouble();
-          final fh = (map['fh'] as num).toDouble();
-          final lex = (map['lex'] as num).toDouble();
-          final ley = (map['ley'] as num).toDouble();
-          final rex = (map['rex'] as num).toDouble();
-          final rey = (map['rey'] as num).toDouble();
-          final angle = math.atan2(rey - ley, (rex - lex).abs().clamp(0.05, 1.0));
-
-          final rawFace = TrackedFaceData(
-            normFaceRect: Rect.fromLTWH(fx, fy, fw, fh),
-            normLeftEye: Offset(lex, ley),
-            normRightEye: Offset(rex, rey),
-            headAngleRad: angle,
-          );
-
+      if (needFace && _faceDetector != null) {
+        const fw = 192;
+        const fh = 256;
+        final rgb = _yuvToRgbResized(image, cam.sensorOrientation, isFront, fw, fh);
+        final bmp = await _encodeRgbToBmp(rgb, fw, fh);
+        final faces = await _faceDetector!.detectFaces(bmp, mode: FaceDetectionMode.fast);
+        if (faces.isNotEmpty) {
+          final f = faces.first;
+          final bb = f.boundingBox;
+          final rect = Rect.fromLTWH(bb.left / fw, bb.top / fh, bb.width / fw, bb.height / fh);
+          final lePt = f.landmarks[FaceLandmarkType.leftEye];
+          final rePt = f.landmarks[FaceLandmarkType.rightEye];
+          final le = lePt != null ? Offset(lePt.x / fw, lePt.y / fh) : Offset(rect.left + rect.width * 0.32, rect.top + rect.height * 0.38);
+          final re = rePt != null ? Offset(rePt.x / fw, rePt.y / fh) : Offset(rect.left + rect.width * 0.68, rect.top + rect.height * 0.38);
+          final angle = math.atan2(re.dy - le.dy, (re.dx - le.dx).abs().clamp(0.05, 1.0));
+          final raw = TrackedFaceData(normFaceRect: rect, normLeftEye: le, normRightEye: re, headAngleRad: angle);
           if (latestFace == null) {
-            latestFace = rawFace;
+            latestFace = raw;
           } else {
-            // Smooth exponential filter to eliminate jitter
-            const a = 0.45;
-            final prev = latestFace!;
+            const a = 0.55;
+            final p = latestFace!;
             latestFace = TrackedFaceData(
-              normFaceRect: Rect.lerp(prev.normFaceRect, rawFace.normFaceRect, a)!,
-              normLeftEye: Offset.lerp(prev.normLeftEye, rawFace.normLeftEye, a)!,
-              normRightEye: Offset.lerp(prev.normRightEye, rawFace.normRightEye, a)!,
-              headAngleRad: prev.headAngleRad * (1 - a) + rawFace.headAngleRad * a,
+              normFaceRect: Rect.lerp(p.normFaceRect, raw.normFaceRect, a)!,
+              normLeftEye: Offset.lerp(p.normLeftEye, raw.normLeftEye, a)!,
+              normRightEye: Offset.lerp(p.normRightEye, raw.normRightEye, a)!,
+              headAngleRad: p.headAngleRad * (1 - a) + raw.headAngleRad * a,
             );
           }
         }
+      }
 
-        if (needMask) {
-          final rgba = Uint8List.fromList(pMask.asTypedList(mw * mh * 4));
-          final c = Completer<ui.Image>();
-          ui.decodeImageFromPixels(rgba, mw, mh, ui.PixelFormat.rgba8888, c.complete);
-          final img = await c.future;
-          latestMask?.dispose();
-          latestMask = img;
+      if (needMask && _segInterpreter != null) {
+        const sw = 256;
+        const sh = 256;
+        final rgb = _yuvToRgbResized(image, cam.sensorOrientation, isFront, sw, sh);
+        final input = Float32List(sw * sh * 3);
+        for (int i = 0; i < rgb.length; i++) {
+          input[i] = rgb[i] / 255.0;
         }
-      } finally {
-        calloc.free(pY);
-        calloc.free(pU);
-        calloc.free(pV);
-        calloc.free(pMask);
+        final output = Float32List(sw * sh);
+        _segInterpreter!.run(input.reshape([1, sh, sw, 3]), output.reshape([1, sh, sw, 1]));
+        final rgba = Uint8List(sw * sh * 4);
+        for (int i = 0; i < sw * sh; i++) {
+          final conf = output[i];
+          final alpha = conf > 0.58 ? 255 : (conf < 0.25 ? 0 : ((conf - 0.25) / 0.33 * 255).round());
+          rgba[i * 4] = 255;
+          rgba[i * 4 + 1] = 255;
+          rgba[i * 4 + 2] = 255;
+          rgba[i * 4 + 3] = alpha;
+        }
+        final c = Completer<ui.Image>();
+        ui.decodeImageFromPixels(rgba, sw, sh, ui.PixelFormat.rgba8888, c.complete);
+        final maskImg = await c.future;
+        latestMask?.dispose();
+        latestMask = maskImg;
       }
 
       onUpdated();
@@ -161,6 +202,8 @@ class OpenRustArProcessor {
   void dispose() {
     latestMask?.dispose();
     latestMask = null;
+    try { _faceDetector?.dispose(); } catch (_) {}
+    try { _segInterpreter?.close(); } catch (_) {}
   }
 }
 
@@ -172,7 +215,6 @@ class LiveFaceArPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (effectIndex == 5) {
-      // Full-screen vibrant Hearts
       final hp = Paint()..color = const Color(0xEEFF2D55);
       for (final p in [
         Offset(size.width * 0.14, size.height * 0.16),
@@ -190,7 +232,6 @@ class LiveFaceArPainter extends CustomPainter {
     }
 
     if (effectIndex == 6) {
-      // Full-screen large 4-point Sparkle Stars
       final sp = Paint()..color = const Color(0xFFFACC15);
       final spWhite = Paint()..color = Colors.white;
       final stars = [
@@ -223,7 +264,6 @@ class LiveFaceArPainter extends CustomPainter {
     final faceH = faceRect.height;
 
     if (effectIndex == 2) {
-      // Automatic Eye-Tracking Sunglasses
       final le = Offset(f.normLeftEye.dx * size.width, f.normLeftEye.dy * size.height);
       final re = Offset(f.normRightEye.dx * size.width, f.normRightEye.dy * size.height);
       final centerEyes = Offset((le.dx + re.dx) / 2, (le.dy + re.dy) / 2);
@@ -244,7 +284,6 @@ class LiveFaceArPainter extends CustomPainter {
       canvas.drawLine(Offset(-gap / 2, -lensH * 0.15), Offset(gap / 2, -lensH * 0.15), goldFrame);
       canvas.restore();
     } else if (effectIndex == 3) {
-      // Automatic Head-Tracking Royal Gold Crown
       canvas.save();
       canvas.translate(faceRect.center.dx, faceRect.top - faceH * 0.12);
       canvas.rotate(f.headAngleRad);
@@ -258,7 +297,6 @@ class LiveFaceArPainter extends CustomPainter {
       canvas.drawCircle(Offset(0, -ch * 0.12), 6, Paint()..color = const Color(0xFFEF4444));
       canvas.restore();
     } else if (effectIndex == 4) {
-      // Automatic Head-Tracking Bunny Ears
       canvas.save();
       canvas.translate(faceRect.center.dx, faceRect.top - faceH * 0.04);
       canvas.rotate(f.headAngleRad);
