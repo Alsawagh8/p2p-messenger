@@ -2304,34 +2304,38 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       unawaited(_saveLocalData());
       if (WebRtcCallBus.instance.isScreenOpen) return;
       final sdp = (data['sdp'] ?? '').toString();
-      _stopIncomingCallRingLoop();
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute(
-          builder: (_) => WebRtcCallScreen(
-            peerNodeId: peer.nodeId,
-            peerName: peer.name,
-            peerAvatarPath: peer.avatarPath,
-            isIncoming: true,
-            isVideo: isVideo,
-            remoteOfferSdp: sdp,
-            isArabic: ar,
-            onSendSignal: (k, p) {
-              if (k == 'CALL_ANSWER' || k == 'CALL_END') {
-                _stopIncomingCallRingLoop();
-              }
-              return _sendControlSignal(peer, k, p);
-            },
-          ),
-        ),
-      ).then((_) {
-        WebRtcCallBus.instance.isScreenOpen = false;
-        WebRtcCallBus.instance.lastOfferId = null;
-        _stopIncomingCallRingLoop();
-        unawaited(_startIrohInternetEngine());
-      });
       unawaited(_showIncomingCallNotification(peer.name, isVideo));
+      if (mounted) setState(() {});
+      try {
+        Navigator.of(context, rootNavigator: true).push(
+          MaterialPageRoute(
+            builder: (_) => WebRtcCallScreen(
+              peerNodeId: peer.nodeId,
+              peerName: peer.name,
+              peerAvatarPath: peer.avatarPath,
+              isIncoming: true,
+              isVideo: isVideo,
+              remoteOfferSdp: sdp,
+              isArabic: widget.isArabic,
+              onSendSignal: (k, p) {
+                if (k == 'CALL_ANSWER' || k == 'CALL_END') {
+                  _stopIncomingCallRingLoop();
+                }
+                return _sendControlSignal(peer, k, p);
+              },
+            ),
+          ),
+        ).then((_) {
+          WebRtcCallBus.instance.isScreenOpen = false;
+          WebRtcCallBus.instance.lastOfferId = null;
+          _stopIncomingCallRingLoop();
+          unawaited(_startIrohInternetEngine());
+        });
+      } catch (_) {
+        WebRtcCallBus.instance.isScreenOpen = false;
+      }
     } else {
       if (kind == 'CALL_END') {
         WebRtcCallBus.instance.lastOfferId = null;
@@ -3251,7 +3255,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDBEAFE), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF2563EB), size: 26)),
             title: Text(ar ? 'حول التطبيق والرخصة' : 'About & License', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(ar ? 'Direct v4.5.6 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.6 • GNU GPL v3.0 License'),
+            subtitle: Text(ar ? 'Direct v4.5.7 • رخصة GNU GPL v3.0 الحرة' : 'Direct v4.5.7 • GNU GPL v3.0 License'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3271,8 +3275,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       children: [
                         Text(
                           ar
-                              ? 'Direct (الإصدار 4.5.6)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
-                              : 'Direct (Version 4.5.6)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
+                              ? 'Direct (الإصدار 4.5.7)\nتطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.'
+                              : 'Direct (Version 4.5.7)\nEnd-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.',
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
