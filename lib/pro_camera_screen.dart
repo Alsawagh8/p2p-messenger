@@ -102,6 +102,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   int _effectIndex = 0;
   int _bgIndex = 0;
   _DualMode _dualMode = _DualMode.off;
+  bool _supportsDualCamera = false;
   bool _showDualDialog = false;
   bool _capturingDual = false;
   Offset? _focusPoint;
@@ -123,6 +124,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   Future<void> _initCameras() async {
     try {
       _cameras = await availableCameras();
+      try { _supportsDualCamera = await const MethodChannel('p2p_direct/native').invokeMethod<bool>('supportsConcurrentCamera') ?? false; } catch (_) { _supportsDualCamera = false; }
       if (_cameras.isEmpty) {
         if (mounted) setState(() => _initError = tr('لا توجد كاميرا متاحة', 'No camera available'));
         return;
@@ -730,7 +732,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (_cameras.length > 1)
+                          if (_supportsDualCamera && _cameras.length > 1)
                             IconButton(
                               icon: Icon(_dualMode == _DualMode.off ? Icons.picture_in_picture_alt_outlined : Icons.picture_in_picture_alt_rounded, color: _dualMode == _DualMode.off ? Colors.white : const Color(0xFFFACC15), size: 22),
                               onPressed: () => setState(() => _showDualDialog = !_showDualDialog),
