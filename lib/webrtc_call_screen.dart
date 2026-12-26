@@ -180,7 +180,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
       if (kind == 'CALL_ANSWER') {
         if (!_connected) {
-          final sdp = (data['sdp'] ?? '').toString();
+          final sdp = _optimizeSdp((data['sdp'] ?? '').toString());
           if (sdp.isNotEmpty) {
             await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
             for (final cand in _pendingCandidates) {
@@ -217,11 +217,14 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       try {
         await _attachLocalMedia(enableVideo: widget.isVideo);
       } catch (_) {}
-      final offer = await _pc!.createOffer();
+      final rawOffer = await _pc!.createOffer();
+      final optOfferSdp = _optimizeSdp(rawOffer.sdp ?? '');
+      final offer = RTCSessionDescription(optOfferSdp, rawOffer.type);
       await _pc!.setLocalDescription(offer);
+      await _boostSendersUnlimitedQuality();
       final offerPayload = {
         'video': widget.isVideo,
-        'sdp': offer.sdp ?? '',
+        'sdp': optOfferSdp,
         'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
       await widget.onSendSignal('CALL_OFFER', offerPayload);
@@ -235,15 +238,115 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     }
   }
 
+  String _optimizeSdp(String sdp) {
+    if (sdp.isEmpty) return sdp;
+    final lines = sdp.split('\r\n');
+    final vp8Pts = <String>{};
+    final av1Pts = <String>[];
+    final opusPts = <String>[];
+
+    for (final line in lines) {
+      final m = RegExp(r'^a=rtpmap:(\d+)\s+([A-Za-z0-9_-]+)/').firstMatch(line);
+      if (m != null) {
+        final pt = m.group(1)!;
+        final codec = m.group(2)!.toUpperCase();
+        if (codec == 'VP8') vp8Pts.add(pt);
+        if (codec == 'AV1' || codec == 'AV1X') av1Pts.add(pt);
+        if (codec == 'OPUS') opusPts.add(pt);
+      }
+    }
+
+    // Remove associated RTX/red/ulpfec payload types tied to VP8
+    final extraRemove = <String>{};
+    for (final line in lines) {
+      final m = RegExp(r'^a=fmtp:(\d+)\s+apt=(\d+)').firstMatch(line);
+      if (m != null && vp8Pts.contains(m.group(2))) {
+        extraRemove.add(m.group(1)!);
+      }
+    }
+    vp8Pts.addAll(extraRemove);
+
+    final out = <String>[];
+    for (final line in lines) {
+      // Remove any bandwidth limit lines (b=AS: / b=TIAS:) so calls have zero internet speed cap
+      if (line.startsWith('b=AS:') || line.startsWith('b=TIAS:')) continue;
+
+      if (line.startsWith('m=video ')) {
+        final parts = line.split(' ');
+        if (parts.length > 3) {
+          final header = parts.sublist(0, 3);
+          final payloads = parts.sublist(3).where((pt) => !vp8Pts.contains(pt)).toList();
+          final prioritized = <String>[
+            ...av1Pts.where((pt) => payloads.contains(pt)),
+            ...payloads.where((pt) => !av1Pts.contains(pt)),
+          ];
+          out.add([...header, ...prioritized].join(' '));
+          continue;
+        }
+      }
+
+      final ptMatch = RegExp(r'^a=(?:rtpmap|fmtp|rtcp-fb):(\d+)\b').firstMatch(line);
+      if (ptMatch != null && vp8Pts.contains(ptMatch.group(1))) {
+        continue;
+      }
+
+      if (line.startsWith('a=fmtp:')) {
+        final fm = RegExp(r'^a=fmtp:(\d+)\s+(.*)$').firstMatch(line);
+        if (fm != null) {
+          final pt = fm.group(1)!;
+          final params = fm.group(2)!;
+          if (av1Pts.contains(pt)) {
+            out.add('a=fmtp:$pt $params;x-google-min-bitrate=1500;x-google-start-bitrate=5000;x-google-max-bitrate=30000');
+            continue;
+          }
+          if (opusPts.contains(pt)) {
+            out.add('a=fmtp:$pt $params;maxaveragebitrate=510000;stereo=1;sprop-stereo=1;useinbandfec=1');
+            continue;
+          }
+        }
+      }
+
+      out.add(line);
+    }
+    return out.join('\r\n');
+  }
+
+  Future<void> _boostSendersUnlimitedQuality() async {
+    if (_pc == null) return;
+    try {
+      final senders = await _pc!.getSenders();
+      for (final s in senders) {
+        final kind = s.track?.kind;
+        final params = s.parameters;
+        if (params.encodings != null && params.encodings!.isNotEmpty) {
+          for (final enc in params.encodings!) {
+            if (kind == 'video') {
+              enc.maxBitrate = 30000000; // 30 Mbps ceiling (effectively uncapped)
+              enc.minBitrate = 1200000;  // 1.2 Mbps floor to preserve 560p+ clarity
+              enc.maxFramerate = 30;
+              enc.scaleResolutionDownBy = 1.0;
+            } else if (kind == 'audio') {
+              enc.maxBitrate = 510000;   // Opus maximum 510 kbps fullband audio
+            }
+          }
+          if (kind == 'video') {
+            params.degradationPreference = RTCDegradationPreference.MAINTAIN_RESOLUTION;
+          }
+          await s.setParameters(params);
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _attachLocalMedia({required bool enableVideo}) async {
     _localStream = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       'video': enableVideo
           ? {
               'facingMode': 'user',
-              'width': {'ideal': 1280, 'min': 640},
-              'height': {'ideal': 720, 'min': 480},
-              'frameRate': {'ideal': 30, 'min': 15},
+              'width': {'ideal': 1920, 'min': 996, 'max': 1920},
+              'height': {'ideal': 1080, 'min': 560, 'max': 1080},
+              'frameRate': {'ideal': 30, 'min': 24, 'max': 30},
             }
           : false,
     });
@@ -270,18 +373,21 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       await _attachLocalMedia(enableVideo: widget.isVideo);
     } catch (_) {}
     try {
-      final offerSdp = widget.remoteOfferSdp ?? '';
+      final offerSdp = _optimizeSdp(widget.remoteOfferSdp ?? '');
       if (offerSdp.isNotEmpty) {
         await _pc!.setRemoteDescription(RTCSessionDescription(offerSdp, 'offer'));
         for (final cand in _pendingCandidates) {
           await _pc!.addCandidate(cand);
         }
         _pendingCandidates.clear();
-        final answer = await _pc!.createAnswer();
+        final rawAnswer = await _pc!.createAnswer();
+        final optAnsSdp = _optimizeSdp(rawAnswer.sdp ?? '');
+        final answer = RTCSessionDescription(optAnsSdp, rawAnswer.type);
         await _pc!.setLocalDescription(answer);
+        await _boostSendersUnlimitedQuality();
         final ansPayload = {
           'video': widget.isVideo,
-          'sdp': answer.sdp ?? '',
+          'sdp': optAnsSdp,
         };
         unawaited(widget.onSendSignal('CALL_ANSWER', ansPayload));
         for (int i = 1; i <= 3; i++) {
