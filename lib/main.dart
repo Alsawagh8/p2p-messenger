@@ -609,6 +609,92 @@ Future<void> _showCenterStatusOverlay(BuildContext context, {required bool succe
   closed = true;
 }
 
+class _TypingDotsBubble extends StatefulWidget {
+  final String? senderName;
+  const _TypingDotsBubble({this.senderName});
+
+  @override
+  State<_TypingDotsBubble> createState() => _TypingDotsBubbleState();
+}
+
+class _TypingDotsBubbleState extends State<_TypingDotsBubble> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final dotColor = isDark ? Colors.white70 : const Color(0xFF475569);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Container(
+        margin: const EdgeInsetsDirectional.fromSTEB(14, 4, 14, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9),
+          borderRadius: const BorderRadiusDirectional.only(
+            topStart: Radius.circular(18),
+            topEnd: Radius.circular(18),
+            bottomEnd: Radius.circular(18),
+            bottomStart: Radius.circular(4),
+          ),
+          border: Border.all(
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.senderName != null && widget.senderName!.isNotEmpty) ...[
+              Text(
+                widget.senderName!,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: dotColor),
+              ),
+              const SizedBox(width: 6),
+            ],
+            AnimatedBuilder(
+              animation: _ctrl,
+              builder: (_, __) {
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(3, (i) {
+                    final phase = ((_ctrl.value * 3.0) - i) % 3.0;
+                    final active = phase >= 0.0 && phase < 1.0;
+                    final dy = active ? -3.5 * (1.0 - (phase - 0.5).abs() * 2.0) : 0.0;
+                    return Transform.translate(
+                      offset: Offset(0, dy),
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        margin: const EdgeInsets.symmetric(horizontal: 2.2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: dotColor.withValues(alpha: active ? 1.0 : 0.45),
+                        ),
+                      ),
+                    );
+                  }),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 Color _adaptiveInk(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? Colors.white : const Color(0xFF0F172A);
 
 class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserver {
@@ -1208,7 +1294,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.3.7_202';
+      const currentVerTag = 'v5.3.8_203';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1481,10 +1567,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final typerName = _contacts[fromId]?.name ?? fromName;
         _typingUsers[targetChat] = typerName;
         _typingTimers[targetChat]?.cancel();
-        _typingTimers[targetChat] = Timer(const Duration(milliseconds: 2800), () {
+        _typingTimers[targetChat] = Timer(const Duration(seconds: 6), () {
           _typingUsers.remove(targetChat);
+          _messagesRevision.value++;
           if (mounted) setState(() {});
         });
+        _messagesRevision.value++;
         if (mounted) setState(() {});
         return;
       }
@@ -3558,7 +3646,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.3.7 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.3.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3577,7 +3665,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.3.7)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.3.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4154,13 +4242,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     Text(widget.peer.name, style: const TextStyle(fontSize: 16), overflow: TextOverflow.ellipsis),
               Builder(builder: (_) {
                 final isGrpHdr = widget.peer.nodeId.startsWith('GRP_');
-                final isTypingNow = widget.typingUserName != null && widget.typingUserName!.isNotEmpty;
+                const bool isTypingNow = false;
                 String subLine;
-                if (isTypingNow) {
-                  subLine = isGrpHdr
-                      ? (tr('${widget.typingUserName} يكتب الآن...', '${widget.typingUserName} is typing...'))
-                      : (tr('يكتب الآن...', 'typing...'));
-                } else if (isGrpHdr) {
+                if (isGrpHdr) {
                   final ids = widget.peer.irohId.split(',').where((e) => e.isNotEmpty).toList();
                   final names = <String>[tr('أنت', 'You')];
                   for (final id in ids) {
@@ -4382,14 +4466,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       Positioned.fill(child: _VideoThumbPreview(filePath: m.filePath!)),
                                     Container(color: Colors.black26),
                                     const Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white),
-                                    Positioned(
-                                      bottom: 8, left: 10, right: 10,
-                                      child: Text(
-                                        tr('اضغط لتشغيل الفيديو', 'Tap to play video'),
-                                        textAlign: TextAlign.center,
-                                        style: const TextStyle(color: Colors.white, fontSize: 11.5, shadows: [Shadow(blurRadius: 4, color: Colors.black)]),
-                                      ),
-                                    ),
                                   ],
                                 ),
                               ),
@@ -4576,6 +4652,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   label: widget.peer.nodeId.startsWith('GRP_') ? widget.typingUserName! : '',
                 ),
               ),
+            ),
+          if (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
+            _TypingDotsBubble(
+              senderName: widget.peer.nodeId.startsWith('GRP_') ? widget.typingUserName : null,
             ),
           if (widget.peer.nodeId.startsWith('GRP_') && !widget.isGroupAdmin && widget.isGroupLocked)
             SafeArea(
