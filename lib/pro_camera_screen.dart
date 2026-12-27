@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:camera/camera.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_image_editor/pro_image_editor.dart';
@@ -103,10 +104,11 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     if (_actionLock || _isRecording) return;
     _actionLock = true;
     try {
-      final path = await const MethodChannel('p2p_direct/native').invokeMethod<String>(
-        'openNativeSystemCamera',
-        {'isVideo': _isVideoMode},
-      );
+      final picker = ImagePicker();
+      final XFile? picked = _isVideoMode
+          ? await picker.pickVideo(source: ImageSource.camera)
+          : await picker.pickImage(source: ImageSource.camera);
+      final path = picked?.path;
       if (path != null && path.isNotEmpty && File(path).existsSync() && mounted) {
         final finalPath = _isVideoMode ? path : await _applyColorFilterToPhoto(path);
         if (!mounted) return;
