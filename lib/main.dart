@@ -743,10 +743,9 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
 
     return GestureDetector(
       onTap: () async {
-        final uri = Uri.tryParse(widget.url);
-        if (uri != null) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
+        try {
+          await AndroidIntent(action: 'android.intent.action.VIEW', data: widget.url).launch();
+        } catch (_) {}
       },
       child: Container(
         margin: const EdgeInsets.only(bottom: 6),
@@ -846,7 +845,8 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
 
 class _TypingDotsBubble extends StatefulWidget {
   final String? senderName;
-  const _TypingDotsBubble({this.senderName});
+  final String? label;
+  const _TypingDotsBubble({this.senderName, this.label});
 
   @override
   State<_TypingDotsBubble> createState() => _TypingDotsBubbleState();
@@ -891,9 +891,9 @@ class _TypingDotsBubbleState extends State<_TypingDotsBubble> with SingleTickerP
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (widget.senderName != null && widget.senderName!.isNotEmpty) ...[
+            if (((widget.senderName ?? widget.label) ?? '').isNotEmpty) ...[
               Text(
-                widget.senderName!,
+                (widget.senderName ?? widget.label)!,
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: dotColor),
               ),
               const SizedBox(width: 6),
@@ -1529,7 +1529,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.1_206';
+      const currentVerTag = 'v5.4.2_207';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3881,7 +3881,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3900,7 +3900,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5242,34 +5242,161 @@ class _DirectChatWallpaperPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = (isDark ? Colors.white : const Color(0xFF786B56)).withOpacity(isDark ? 0.075 : 0.125)
+      ..color = (isDark ? Colors.white : const Color(0xFF786B56)).withOpacity(isDark ? 0.075 : 0.13)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    const step = 88.0;
-    for (double y = 24; y < size.height; y += step) {
-      for (double x = 20; x < size.width; x += step) {
-        final idx = ((x ~/ step) + (y ~/ step)) % 4;
-        if (idx == 0) {
-          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x, y, 26, 18), const Radius.circular(6)), p);
-          canvas.drawLine(Offset(x + 6, y + 7), Offset(x + 20, y + 7), p);
-          canvas.drawLine(Offset(x + 6, y + 12), Offset(x + 15, y + 12), p);
-        } else if (idx == 1) {
-          canvas.drawCircle(Offset(x + 14, y + 14), 10, p);
-          canvas.drawArc(Rect.fromCircle(center: Offset(x + 14, y + 14), radius: 16), -0.8, 1.6, false, p);
-        } else if (idx == 2) {
-          canvas.drawPath(
-            Path()
-              ..moveTo(x + 6, y + 6)
-              ..quadraticBezierTo(x + 10, y + 22, x + 22, y + 20),
-            p,
-          );
-          canvas.drawCircle(Offset(x + 6, y + 6), 3.5, p);
-          canvas.drawCircle(Offset(x + 22, y + 20), 3.5, p);
-        } else {
-          canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(x + 4, y + 8, 20, 14), const Radius.circular(4)), p);
-          canvas.drawPath(Path()..moveTo(x + 10, y + 8)..lineTo(x + 10, y + 4)..lineTo(x + 18, y + 4)..lineTo(x + 18, y + 8), p);
+      ..strokeWidth = 1.35
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    const step = 46.0;
+    int row = 0;
+    for (double y = 14; y < size.height + step; y += step) {
+      final rowOffset = (row % 2 == 1) ? step * 0.5 : 0.0;
+      int col = 0;
+      for (double x = 12 - rowOffset; x < size.width + step; x += step) {
+        final idx = ((row * 7) + (col * 5)) % 16;
+        final angle = (((row + col) % 5) - 2) * 0.14;
+        canvas.save();
+        canvas.translate(x + 13, y + 13);
+        canvas.rotate(angle);
+        canvas.translate(-13, -13);
+
+        switch (idx) {
+          case 0:
+            canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(2, 4, 22, 15), const Radius.circular(5)), p);
+            canvas.drawLine(const Offset(6, 9), const Offset(19, 9), p);
+            canvas.drawLine(const Offset(6, 14), const Offset(14, 14), p);
+            break;
+          case 1:
+            canvas.drawCircle(const Offset(13, 13), 4.5, p);
+            canvas.drawArc(Rect.fromCircle(center: const Offset(13, 13), radius: 9), -0.8, 1.6, false, p);
+            canvas.drawArc(Rect.fromCircle(center: const Offset(13, 13), radius: 9), 2.34, 1.6, false, p);
+            break;
+          case 2:
+            canvas.drawPath(
+              Path()
+                ..moveTo(6, 6)
+                ..quadraticBezierTo(8, 20, 20, 20),
+              p,
+            );
+            canvas.drawCircle(const Offset(6, 6), 3.0, p);
+            canvas.drawCircle(const Offset(20, 20), 3.0, p);
+            break;
+          case 3:
+            canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(5, 11, 16, 12), const Radius.circular(3.5)), p);
+            canvas.drawPath(Path()..moveTo(9, 11)..lineTo(9, 7)..arcToPoint(const Offset(17, 7), radius: const Radius.circular(4))..lineTo(17, 11), p);
+            canvas.drawCircle(const Offset(13, 17), 1.5, p);
+            break;
+          case 4:
+            canvas.drawPath(
+              Path()
+                ..moveTo(3, 13)
+                ..lineTo(22, 5)
+                ..lineTo(16, 22)
+                ..lineTo(12, 15)
+                ..close(),
+              p,
+            );
+            canvas.drawLine(const Offset(12, 15), const Offset(22, 5), p);
+            break;
+          case 5:
+            canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 8, 20, 14), const Radius.circular(4)), p);
+            canvas.drawPath(Path()..moveTo(8, 8)..lineTo(10, 5)..lineTo(16, 5)..lineTo(18, 8), p);
+            canvas.drawCircle(const Offset(13, 15), 3.5, p);
+            break;
+          case 6:
+            canvas.drawPath(
+              Path()
+                ..moveTo(13, 21)
+                ..cubicTo(3, 14, 4, 6, 9.5, 6)
+                ..cubicTo(11.5, 6, 13, 7.8, 13, 9.2)
+                ..cubicTo(13, 7.8, 14.5, 6, 16.5, 6)
+                ..cubicTo(22, 6, 23, 14, 13, 21),
+              p,
+            );
+            break;
+          case 7:
+            canvas.drawPath(
+              Path()
+                ..moveTo(13, 3)
+                ..lineTo(15.6, 9.5)
+                ..lineTo(22.5, 10)
+                ..lineTo(17.2, 14.5)
+                ..lineTo(18.8, 21.5)
+                ..lineTo(13, 17.8)
+                ..lineTo(7.2, 21.5)
+                ..lineTo(8.8, 14.5)
+                ..lineTo(3.5, 10)
+                ..lineTo(10.4, 9.5)
+                ..close(),
+              p,
+            );
+            break;
+          case 8:
+            canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(10, 3, 6, 11), const Radius.circular(3)), p);
+            canvas.drawArc(const Rect.fromLTWH(7, 7, 12, 11), 0.1, 2.94, false, p);
+            canvas.drawLine(const Offset(13, 18), const Offset(13, 22), p);
+            canvas.drawLine(const Offset(9, 22), const Offset(17, 22), p);
+            break;
+          case 9:
+            canvas.drawCircle(const Offset(8, 19), 3, p);
+            canvas.drawCircle(const Offset(18, 17), 3, p);
+            canvas.drawPath(Path()..moveTo(11, 19)..lineTo(11, 6)..lineTo(21, 4)..lineTo(21, 17), p);
+            break;
+          case 10:
+            canvas.drawPath(
+              Path()
+                ..moveTo(7, 19)
+                ..lineTo(19, 19)
+                ..arcToPoint(const Offset(19, 11), radius: const Radius.circular(4), clockwise: false)
+                ..arcToPoint(const Offset(10, 9), radius: const Radius.circular(5), clockwise: false)
+                ..arcToPoint(const Offset(7, 19), radius: const Radius.circular(4.5), clockwise: false),
+              p,
+            );
+            break;
+          case 11:
+            canvas.drawPath(
+              Path()
+                ..moveTo(16, 4)
+                ..arcToPoint(const Offset(16, 22), radius: const Radius.circular(9), clockwise: false)
+                ..arcToPoint(const Offset(16, 4), radius: const Radius.circular(6.5), clockwise: true),
+              p,
+            );
+            break;
+          case 12:
+            canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(3, 6, 20, 14), const Radius.circular(3)), p);
+            canvas.drawPath(Path()..moveTo(4, 7)..lineTo(13, 14)..lineTo(22, 7), p);
+            break;
+          case 13:
+            canvas.drawCircle(const Offset(13, 13), 9.5, p);
+            canvas.drawCircle(const Offset(10, 10.5), 1.0, p);
+            canvas.drawCircle(const Offset(16, 10.5), 1.0, p);
+            canvas.drawArc(const Rect.fromLTWH(8.5, 10, 9, 8), 0.3, 2.54, false, p);
+            break;
+          case 14:
+            canvas.drawPath(Path()..moveTo(5, 10)..lineTo(18, 10)..lineTo(16.5, 20)..lineTo(6.5, 20)..close(), p);
+            canvas.drawArc(const Rect.fromLTWH(16, 11, 5, 6), -1.5, 3.14, false, p);
+            canvas.drawLine(const Offset(9, 5), const Offset(9, 7.5), p);
+            canvas.drawLine(const Offset(13, 5), const Offset(13, 7.5), p);
+            break;
+          default:
+            canvas.drawPath(
+              Path()
+                ..moveTo(14, 3)
+                ..lineTo(6, 14)
+                ..lineTo(13, 14)
+                ..lineTo(11, 23)
+                ..lineTo(20, 12)
+                ..lineTo(13, 12)
+                ..close(),
+              p,
+            );
+            break;
         }
+        canvas.restore();
+        col++;
       }
+      row++;
     }
   }
 
