@@ -609,6 +609,241 @@ Future<void> _showCenterStatusOverlay(BuildContext context, {required bool succe
   closed = true;
 }
 
+final ValueNotifier<bool> _warmBeigeBubbleTheme = ValueNotifier<bool>(true);
+
+class _RichLinkPreviewCard extends StatefulWidget {
+  final String url;
+  final bool isMe;
+  final bool isArabic;
+  const _RichLinkPreviewCard({required this.url, required this.isMe, required this.isArabic});
+
+  @override
+  State<_RichLinkPreviewCard> createState() => _RichLinkPreviewCardState();
+}
+
+class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
+  static final Map<String, Map<String, String>> _cache = {};
+  Map<String, String>? _meta;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMeta();
+  }
+
+  Future<void> _loadMeta() async {
+    final u = widget.url.trim();
+    if (_cache.containsKey(u)) {
+      if (mounted) setState(() => _meta = _cache[u]);
+      return;
+    }
+    final uri = Uri.tryParse(u);
+    final host = (uri?.host ?? '').toLowerCase().replaceFirst('www.', '');
+    String title = host;
+    String desc = u;
+    String thumb = '';
+    String badgeType = 'web';
+
+    if (host.contains('mega.nz') || host.contains('mega.io')) {
+      badgeType = 'cloud';
+      title = 'MEGA Cloud Storage';
+      desc = widget.isArabic ? 'ملف أو مجلد مشترك على سحابة MEGA' : 'Shared file or folder on MEGA Cloud';
+    } else if (host.contains('google.com') || host.contains('google.com')) {
+      badgeType = 'cloud';
+      title = 'Google Drive';
+      desc = widget.isArabic ? 'مستند أو ملف مشترك على Google Drive' : 'Shared item on Google Drive';
+    } else if (host.contains('dropbox.com') || host.contains('icloud.com') || host.contains('live.com') || host.contains('1drv.ms')) {
+      badgeType = 'cloud';
+      title = host.toUpperCase();
+      desc = widget.isArabic ? 'رابط تخزين سحابي' : 'Cloud storage link';
+    } else if (host.contains('bank') || host.contains('kfh.com') || host.contains('nbk.com') || host.contains('boubyan') || host.contains('gulibank') || host.contains('cbk.com') || host.contains('abk') || host.contains('burgan') || host.contains('warba') || host.contains('alrajhi') || host.contains('alahli')) {
+      badgeType = 'bank';
+      title = host.toUpperCase();
+      desc = widget.isArabic ? 'بوابة مصرفية / رابط دفع إلكتروني' : 'Banking / Payment Portal';
+    } else if (host.contains('youtube.com') || host.contains('youtu.be')) {
+      badgeType = 'youtube';
+      String vid = '';
+      if (host.contains('youtu.be') && (uri?.pathSegments.isNotEmpty ?? false)) {
+        vid = uri!.pathSegments.first;
+      } else {
+        vid = uri?.queryParameters['v'] ?? '';
+        if (vid.isEmpty && (uri?.pathSegments.length ?? 0) >= 2 && (uri!.pathSegments[0] == 'shorts' || uri.pathSegments[0] == 'live')) {
+          vid = uri.pathSegments[1];
+        }
+      }
+      if (vid.isNotEmpty) {
+        thumb = 'https://youtube.com';
+      }
+      title = 'YouTube';
+      desc = widget.isArabic ? 'فيديو يوتيوب' : 'YouTube Video';
+    }
+
+    final initial = {'title': title, 'desc': desc, 'thumb': thumb, 'badge': badgeType, 'host': host};
+    _cache[u] = initial;
+    if (mounted) setState(() => _meta = initial);
+
+    try {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+      final req = await client.getUrl(Uri.parse(u));
+      req.headers.set('User-Agent', 'Mozilla/5.0 (compatible; LinkPreview/1.0)');
+      final resp = await req.close().timeout(const Duration(seconds: 5));
+      if (resp.statusCode >= 200 && resp.statusCode < 400) {
+        final bytes = await resp.fold<List<int>>(<int>[], (acc, chunk) {
+          if (acc.length < 65536) acc.addAll(chunk);
+          return acc;
+        });
+        final html = utf8.decode(bytes, allowMalformed: true);
+        String extractMeta(String prop) {
+          final m1 = RegExp('<meta[^>]+(?:property|name)=["\']$prop["\'][^>]+content=["\']([^"\']+)["\']', caseSensitive: false).firstMatch(html);
+          if (m1 != null) return m1.group(1)!.trim();
+          final m2 = RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']$prop["\']', caseSensitive: false).firstMatch(html);
+          return m2?.group(1)?.trim() ?? '';
+        }
+        final ogTitle = extractMeta('og:title');
+        final ogDesc = extractMeta('og:description');
+        final ogImg = extractMeta('og:image');
+        String pageTitle = ogTitle;
+        if (pageTitle.isEmpty) {
+          final tm = RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(html);
+          pageTitle = tm?.group(1)?.trim() ?? '';
+        }
+        final updated = {
+          'title': pageTitle.isNotEmpty ? pageTitle : title,
+          'desc': ogDesc.isNotEmpty ? ogDesc : desc,
+          'thumb': ogImg.startsWith('http') ? ogImg : thumb,
+          'badge': badgeType,
+          'host': host,
+        };
+        _cache[u] = updated;
+        if (mounted) setState(() => _meta = updated);
+      }
+      client.close(force: true);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = _meta;
+    if (m == null) return const SizedBox.shrink();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final badge = m['badge'] ?? 'web';
+    final thumb = m['thumb'] ?? '';
+    IconData badgeIcon = Icons.language_rounded;
+    Color badgeBg = const Color(0xFF475569);
+    if (badge == 'cloud') {
+      badgeIcon = Icons.cloud_done_rounded;
+      badgeBg = const Color(0xFFDC2626);
+    } else if (badge == 'bank') {
+      badgeIcon = Icons.account_balance_rounded;
+      badgeBg = const Color(0xFF0F766E);
+    } else if (badge == 'youtube') {
+      badgeIcon = Icons.play_circle_fill_rounded;
+      badgeBg = const Color(0xFFEF4444);
+    }
+
+    return GestureDetector(
+      onTap: () async {
+        final uri = Uri.tryParse(widget.url);
+        if (uri != null) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.black26 : Colors.black.withValues(alpha: 0.045),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: isDark ? Colors.white12 : Colors.black12),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (thumb.isNotEmpty)
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  Image.network(
+                    thumb,
+                    width: double.infinity,
+                    height: 132,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                  if (badge == 'youtube')
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+                    ),
+                ],
+              ),
+            Padding(
+              padding: const EdgeInsets.all(9),
+              child: Row(
+                children: [
+                  if (thumb.isEmpty) ...[
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(badgeIcon, color: Colors.white, size: 22),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          m['title'] ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          m['desc'] ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white70 : const Color(0xFF475569),
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          m['host'] ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _TypingDotsBubble extends StatefulWidget {
   final String? senderName;
   const _TypingDotsBubble({this.senderName});
@@ -1294,7 +1529,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.3.8_203';
+      const currentVerTag = 'v5.4.0_205';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3646,7 +3881,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.3.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3665,7 +3900,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.3.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -3776,12 +4011,16 @@ class AudioBubblePlayer extends StatefulWidget {
   final String filePath;
   final bool isMe;
   final bool isArabic;
+  final String avatarPath;
+  final String senderInitial;
 
   const AudioBubblePlayer({
     super.key,
     required this.filePath,
     required this.isMe,
     required this.isArabic,
+    this.avatarPath = '',
+    this.senderInitial = '?',
   });
 
   @override
@@ -3793,6 +4032,13 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
   bool _playing = false;
   Duration _pos = Duration.zero;
   Duration _dur = Duration.zero;
+  double _speed = 1.0;
+
+  static const List<double> _waveHeights = [
+    0.32, 0.58, 0.85, 0.45, 0.92, 0.68, 0.38, 0.78, 0.95, 0.52,
+    0.40, 0.74, 0.88, 0.60, 0.35, 0.82, 0.96, 0.64, 0.48, 0.76,
+    0.55, 0.86, 0.42, 0.70, 0.90, 0.50, 0.62, 0.36,
+  ];
 
   @override
   void initState() {
@@ -3817,28 +4063,57 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
     super.dispose();
   }
 
+  Future<void> _cycleSpeed() async {
+    final next = _speed == 1.0 ? 1.5 : (_speed == 1.5 ? 2.0 : 1.0);
+    setState(() => _speed = next);
+    try {
+      await _player.setPlaybackRate(next);
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final maxMs = _dur.inMilliseconds > 0 ? _dur.inMilliseconds.toDouble() : 1.0;
-    final valMs = _pos.inMilliseconds.clamp(0, maxMs.toInt()).toDouble();
+    final progress = (_pos.inMilliseconds / maxMs).clamp(0.0, 1.0);
+    final activeWaveColor = isDark ? const Color(0xFFE2E8F0) : const Color(0xFF475569);
+    final inactiveWaveColor = isDark ? const Color(0xFF64748B) : const Color(0xFFCBD5E1);
+    final playBtnBg = isDark ? const Color(0xFF64748B) : const Color(0xFF64748B);
+
+    final avatarWidget = CircleAvatar(
+      radius: 18,
+      backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFD6D3D1),
+      backgroundImage: (widget.avatarPath.isNotEmpty && File(widget.avatarPath).existsSync())
+          ? FileImage(File(widget.avatarPath))
+          : null,
+      child: (widget.avatarPath.isEmpty || !File(widget.avatarPath).existsSync())
+          ? Text(
+              widget.senderInitial.isNotEmpty ? widget.senderInitial[0].toUpperCase() : '?',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: isDark ? Colors.white : const Color(0xFF1E293B)),
+            )
+          : null,
+    );
+
     return SizedBox(
-      width: 245,
-      height: 32,
+      width: 268,
       child: Row(
         children: [
+          avatarWidget,
+          const SizedBox(width: 8),
           GestureDetector(
             onTap: () async {
               if (_playing) {
                 await _player.pause();
               } else {
                 await _player.play(DeviceFileSource(widget.filePath));
+                try { await _player.setPlaybackRate(_speed); } catch (_) {}
               }
             },
             child: Container(
               width: 32,
               height: 32,
-              decoration: const BoxDecoration(
-                color: Color(0xFF2563EB),
+              decoration: BoxDecoration(
+                color: playBtnBg,
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -3848,29 +4123,76 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
               ),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
-                overlayShape: SliderComponentShape.noOverlay,
-              ),
-              child: Slider(
-                value: valMs,
-                max: maxMs,
-                activeColor: const Color(0xFF2563EB),
-                inactiveColor: const Color(0xFF93C5FD),
-                onChanged: (v) async {
-                  await _player.seek(Duration(milliseconds: v.toInt()));
-                },
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LayoutBuilder(
+                  builder: (ctx, box) {
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: (d) async {
+                        if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
+                          final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
+                          await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+                        }
+                      },
+                      onHorizontalDragUpdate: (d) async {
+                        if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
+                          final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
+                          await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+                        }
+                      },
+                      child: SizedBox(
+                        height: 24,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: List.generate(_waveHeights.length, (i) {
+                            final barRatio = i / _waveHeights.length;
+                            final isPlayed = barRatio <= progress;
+                            return Container(
+                              width: 2.5,
+                              height: 22 * _waveHeights[i],
+                              decoration: BoxDecoration(
+                                color: isPlayed ? activeWaveColor : inactiveWaveColor,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            );
+                          }),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
+                  style: TextStyle(fontSize: 10.5, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 6),
-          Text(
-            '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
-            style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+          GestureDetector(
+            onTap: _cycleSpeed,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? Colors.white : const Color(0xFF334155),
+                ),
+              ),
+            ),
           ),
         ],
       ),
@@ -4351,8 +4673,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
                       color: Theme.of(context).brightness == Brightness.dark
-                          ? (m.isMe ? const Color(0xFF065F46) : const Color(0xFF1F2C34))
-                          : (m.isMe ? const Color(0xFFD1FAE5) : Colors.white),
+                          ? (m.isMe
+                              ? (_warmBeigeBubbleTheme.value ? const Color(0xFF3B332A) : const Color(0xFF065F46))
+                              : const Color(0xFF1F242D))
+                          : (m.isMe
+                              ? (_warmBeigeBubbleTheme.value ? const Color(0xFFE7DEC8) : const Color(0xFFD1FAE5))
+                              : Colors.white),
                       borderRadius: hasValidAudio
                           ? BorderRadius.circular(28)
                           : BorderRadius.only(
@@ -4433,9 +4759,14 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           )
                         else if (hasValidAudio)
                           Padding(
-                            padding: const EdgeInsets.only(top: 4),
+                            padding: const EdgeInsets.only(top: 2),
                             child: AudioBubblePlayer(
-                                filePath: m.filePath!, isMe: m.isMe, isArabic: ar),
+                              filePath: m.filePath!,
+                              isMe: m.isMe,
+                              isArabic: ar,
+                              avatarPath: m.isMe ? '' : widget.peer.avatarPath,
+                              senderInitial: m.isMe ? (tr('أ', 'Y')) : widget.peer.name,
+                            ),
                           )
                         else if (m.isVideo && fileExists)
                           GestureDetector(
@@ -4529,6 +4860,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  if (hasUrl)
+                                    _RichLinkPreviewCard(
+                                      url: urlMatch!.group(0)!,
+                                      isMe: m.isMe,
+                                      isArabic: ar,
+                                    ),
                                   if (senderHeader.isNotEmpty)
                                     Padding(
                                       padding: const EdgeInsets.only(bottom: 3),
@@ -4895,78 +5232,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             ),
           ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TypingDotsBubble extends StatefulWidget {
-  final String label;
-  const _TypingDotsBubble({this.label = ''});
-
-  @override
-  State<_TypingDotsBubble> createState() => _TypingDotsBubbleState();
-}
-
-class _TypingDotsBubbleState extends State<_TypingDotsBubble> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 6, offset: const Offset(0, 2))],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (widget.label.isNotEmpty) ...[
-            Text(widget.label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF008069))),
-            const SizedBox(width: 8),
-          ],
-          AnimatedBuilder(
-            animation: _ctrl,
-            builder: (_, __) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: List.generate(3, (i) {
-                  final phase = (_ctrl.value - i * 0.2) % 1.0;
-                  final scale = 0.65 + 0.45 * (1.0 - (phase - 0.5).abs() * 2.0).clamp(0.0, 1.0);
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2.5),
-                    child: Transform.scale(
-                      scale: scale,
-                      child: Container(
-                        width: 7,
-                        height: 7,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF008069),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-              );
-            },
           ),
         ],
       ),
