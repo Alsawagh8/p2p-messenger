@@ -144,7 +144,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       }
       _primaryBackIdx = bIdx >= 0 ? bIdx : 0;
       _primaryFrontIdx = frontIndices.isNotEmpty ? frontIndices.first : _primaryBackIdx;
-      _wideFrontIdx = frontIndices.length >= 2 ? frontIndices[1] : null;
+      _wideFrontIdx = null;
       _camIdx = _primaryBackIdx;
       await _startCamera(_camIdx);
     } catch (e) {
@@ -637,7 +637,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                             valueListenable: _zoomNotifier,
                             builder: (_, zVal, __) {
                               final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-                              final hasRealDualFront = _wideFrontIdx != null || (stops.length >= 2 && stops.first < 0.98);
+                              final hasRealDualFront = stops.length >= 2 && stops.first < 0.98;
                               if (isFrontCam && hasRealDualFront) {
                                 final hasZoomWide = stops.length >= 2 && stops.first < 0.98;
                                 final wideZ = hasZoomWide ? stops.first : _minZoom;
