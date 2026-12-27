@@ -235,7 +235,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
 
       // اختيار العدسة الافتراضية: الشخص الواحد (last stop) للأمامية، و 1.0x للخلفية
       final double initialTarget = isFront
-          ? (_hardwareZoomStops.isNotEmpty ? _hardwareZoomStops.last : 1.0)
+          ? (_hardwareZoomStops.isNotEmpty ? _hardwareZoomStops.first : 1.0)
           : ((_minZoom <= 1.0 && _maxZoom >= 1.0) ? 1.0 : _minZoom);
       final clampedInitial = initialTarget.clamp(_minZoom, _maxZoom);
       _zoomNotifier.value = clampedInitial;
@@ -639,12 +639,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                               final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
                               final hasRealDualFront = stops.length >= 2;
                               if (isFrontCam && hasRealDualFront) {
-                                final hasZoomWide = stops.length >= 2 && stops.first < 0.98;
-                                final wideZ = hasZoomWide ? stops.first : _minZoom;
-                                final singleZ = stops.isNotEmpty ? stops.last : 1.0;
-                                final isWideActive = _wideFrontIdx != null
-                                    ? (_camIdx == _wideFrontIdx)
-                                    : (hasZoomWide ? ((zVal - wideZ).abs() < (zVal - singleZ).abs()) : _frontWideMode);
+                                final wideZ = stops.first;
+                                final singleZ = stops.last;
+                                final isWideActive = (zVal - wideZ).abs() <= (zVal - singleZ).abs();
                                 return Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                                   decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
@@ -652,17 +649,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       GestureDetector(
-                                        onTap: () async {
-                                          if (_wideFrontIdx != null && _camIdx != _wideFrontIdx) {
-                                            _camIdx = _wideFrontIdx!;
-                                            await _startCamera(_camIdx);
-                                          } else if (hasZoomWide) {
-                                            _setZoomInstant(wideZ);
-                                          } else if (!_frontWideMode) {
-                                            _frontWideMode = true;
-                                            await _startCamera(_camIdx);
-                                          }
-                                        },
+                                        onTap: () => _setZoomInstant(wideZ),
                                         child: Container(
                                           width: 38, height: 38,
                                           margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -672,17 +659,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                         ),
                                       ),
                                       GestureDetector(
-                                        onTap: () async {
-                                          if (_wideFrontIdx != null && _camIdx != _primaryFrontIdx) {
-                                            _camIdx = _primaryFrontIdx;
-                                            await _startCamera(_camIdx);
-                                          } else if (hasZoomWide) {
-                                            _setZoomInstant(singleZ);
-                                          } else if (_frontWideMode) {
-                                            _frontWideMode = false;
-                                            await _startCamera(_camIdx);
-                                          }
-                                        },
+                                        onTap: () => _setZoomInstant(singleZ),
                                         child: Container(
                                           width: 38, height: 38,
                                           margin: const EdgeInsets.symmetric(horizontal: 3),

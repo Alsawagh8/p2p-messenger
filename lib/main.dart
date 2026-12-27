@@ -1529,7 +1529,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.4_209';
+      const currentVerTag = 'v5.4.5_210';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3882,7 +3882,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3901,7 +3901,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4126,55 +4126,49 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LayoutBuilder(
-                  builder: (ctx, box) {
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) async {
-                        if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
-                          final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
-                          await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
-                        }
-                      },
-                      onHorizontalDragUpdate: (d) async {
-                        if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
-                          final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
-                          await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
-                        }
-                      },
-                      child: SizedBox(
-                        height: 24,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: List.generate(_waveHeights.length, (i) {
-                            final barRatio = i / _waveHeights.length;
-                            final isPlayed = barRatio <= progress;
-                            return Container(
-                              width: 2.5,
-                              height: 22 * _waveHeights[i],
-                              decoration: BoxDecoration(
-                                color: isPlayed ? activeWaveColor : inactiveWaveColor,
-                                borderRadius: BorderRadius.circular(2),
-                              ),
-                            );
-                          }),
-                        ),
-                      ),
-                    );
+            child: LayoutBuilder(
+              builder: (ctx, box) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (d) async {
+                    if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
+                      final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
+                      await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+                    }
                   },
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
-                  style: TextStyle(fontSize: 10.5, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
-                ),
-              ],
+                  onHorizontalDragUpdate: (d) async {
+                    if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
+                      final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
+                      await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+                    }
+                  },
+                  child: SizedBox(
+                    height: 28,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: List.generate(_waveHeights.length, (i) {
+                        final barRatio = i / _waveHeights.length;
+                        final isPlayed = barRatio <= progress;
+                        return Container(
+                          width: 2.5,
+                          height: 24 * _waveHeights[i],
+                          decoration: BoxDecoration(
+                            color: isPlayed ? activeWaveColor : inactiveWaveColor,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                );
+              },
             ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
           ),
           const SizedBox(width: 6),
           GestureDetector(
@@ -4681,7 +4675,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           ? (m.isMe ? const Color(0xFF065F46) : const Color(0xFF1F2C34))
                           : (m.isMe ? const Color(0xFFD1FAE5) : Colors.white),
                       borderRadius: hasValidAudio
-                          ? BorderRadius.circular(28)
+                          ? BorderRadius.circular(50)
                           : BorderRadius.only(
                               topLeft: Radius.circular(m.isMe ? 22 : 6),
                               topRight: Radius.circular(m.isMe ? 6 : 22),

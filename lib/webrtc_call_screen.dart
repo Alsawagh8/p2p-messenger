@@ -67,6 +67,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   bool _muted = false;
   bool _speakerOn = false;
   bool _hasRemoteVideo = false;
+  bool _isFrontCam = true;
   bool _disposed = false;
   int _seconds = 0;
   Timer? _callTimer;
@@ -527,7 +528,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                     borderRadius: BorderRadius.circular(16),
                     child: RTCVideoView(
                       _localRenderer,
-                      mirror: true,
+                      mirror: _isFrontCam,
                       objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                     ),
                   ),
@@ -646,6 +647,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                                         _localStream?.getVideoTracks() ?? [];
                                     if (vTracks.isNotEmpty) {
                                       await Helper.switchCamera(vTracks.first);
+                                      if (mounted) setState(() => _isFrontCam = !_isFrontCam);
                                     }
                                   },
                                 ),
