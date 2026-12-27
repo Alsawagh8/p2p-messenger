@@ -1028,10 +1028,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (state == AppLifecycleState.resumed) {
       _reloadFromPrefsIfNeeded();
       _broadcastEncryptedPresence();
+      _irohPollStarted = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_runImmediateStartupSync());
-    });
+        unawaited(_runImmediateStartupSync());
+      });
       unawaited(_startIrohInternetEngine());
+      unawaited(_flushPendingMessages());
+      unawaited(_flushPendingReactions());
       Future.delayed(const Duration(seconds: 2), () {
         if (mounted) {
           _flushPendingMessages();
@@ -1530,7 +1533,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.9_214';
+      const currentVerTag = 'v5.5.0_215';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2041,6 +2044,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               m.reaction = emoji.isEmpty ? null : emoji;
             }
           }
+          _messagesRevision.value++;
           await _saveLocalData();
           if (mounted) setState(() {});
         }
@@ -2355,12 +2359,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _contacts[peer.nodeId] = peer;
       _messages.add(msg);
     });
-    await _saveLocalData();
-    unawaited(_sendAnonymousWakePing(peer.nodeId));
-    final sentOk = await _transmitMessage(peer, msg);
-    if (sentOk && _chatSoundsEnabled) {
+    if (_chatSoundsEnabled) {
       unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': true}));
     }
+    await _saveLocalData();
+    unawaited(_sendAnonymousWakePing(peer.nodeId));
+    await _transmitMessage(peer, msg);
   }
 
   String _buildCompactQrPayload() {
@@ -2843,6 +2847,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     setState(() {
       targetMsg.reaction = emoji;
     });
+    _messagesRevision.value++;
+    unawaited(_saveLocalData());
     _pendingReactions.removeWhere((r) => r['targetMsgId'] == targetMsg.id);
     _pendingReactions.add({
       'peerNodeId': peer.nodeId,
@@ -3189,8 +3195,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   },
                   onVoiceCall: () => _startWebRtcCall(peer, false),
                   onVideoCall: () => _startWebRtcCall(peer, true),
-                  onForwardToPeer: (targetPeer, fPath, fName) =>
-                      _sendMessageToPeer(targetPeer, '',
+                  onForwardToPeer: (targetPeer, fPath, fName) => fPath.isEmpty
+                      ? _sendMessageToPeer(targetPeer, fName)
+                      : _sendMessageToPeer(targetPeer, '',
                           fileName: fName, filePath: fPath),
                   onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
                       peer, txt,
@@ -3887,7 +3894,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.9 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.5.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3906,7 +3913,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.9)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.5.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4351,6 +4358,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _openForwardMessagePicker(m);
+                    },
+                    icon: const Icon(Icons.forward_rounded, color: Color(0xFF38BDF8), size: 19),
+                    label: Text(widget.isArabic ? 'تحويل' : 'Forward', style: const TextStyle(color: Color(0xFF38BDF8))),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton.icon(
                     onPressed: () async {
                       Navigator.pop(ctx);
                       await widget.onDeleteMessage(m, false);
@@ -4378,6 +4394,62 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openForwardMessagePicker(ChatMessage m) async {
+    final targets = widget.allPeers.where((p) => p.nodeId.isNotEmpty).toList();
+    if (targets.isEmpty) return;
+    final picked = await showModalBottomSheet<PeerContact>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Text(
+                widget.isArabic ? 'تحويل الرسالة إلى...' : 'Forward message to...',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            for (final p in targets)
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundImage: (p.avatarPath.isNotEmpty && File(p.avatarPath).existsSync())
+                      ? FileImage(File(p.avatarPath))
+                      : null,
+                  child: (p.avatarPath.isEmpty || !File(p.avatarPath).existsSync())
+                      ? Text(p.name.isNotEmpty ? p.name[0].toUpperCase() : '?')
+                      : null,
+                ),
+                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(p.nodeId.startsWith('GRP_')
+                    ? (widget.isArabic ? 'مجموعة' : 'Group')
+                    : (widget.isArabic ? 'جهة اتصال' : 'Contact')),
+                onTap: () => Navigator.pop(ctx, p),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    final hasFile = m.filePath != null && File(m.filePath!).existsSync();
+    final isGrpSrc = widget.peer.nodeId.startsWith('GRP_') && !m.isMe && m.text.contains('\n');
+    final cleanTxt = isGrpSrc ? m.text.substring(m.text.indexOf('\n') + 1) : m.text;
+    if (hasFile) {
+      await widget.onForwardToPeer(picked, m.filePath!, m.fileName ?? 'file');
+    } else if (cleanTxt.trim().isNotEmpty) {
+      await widget.onForwardToPeer(picked, '', cleanTxt);
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(widget.isArabic ? 'تم تحويل الرسالة إلى ${picked.name}' : 'Forwarded to ${picked.name}'),
+        ),
+      );
+    }
   }
 
   String _fmtTime(int ms) => _format12Hour(ms, widget.isArabic);
