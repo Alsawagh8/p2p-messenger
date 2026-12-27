@@ -1403,6 +1403,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
     await _startPrivateNetworkEngines();
     await _startIrohInternetEngine();
+    try {
+      final initShare = await _nativeCh.invokeMethod('getInitialSharedPayload');
+      if (initShare is Map) {
+        unawaited(_handleExternalSharedPayload(Map<String, dynamic>.from(initShare)));
+      }
+    } catch (_) {}
     for (final peer in _contacts.values) {
       unawaited(_sendHandshakeToPeer(peer));
     }
@@ -1537,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.5.4_219';
+      const currentVerTag = 'v5.5.5_220';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2338,6 +2344,73 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
     } finally {
       _isFlushing = false;
+    }
+  }
+
+  Future<void> _handleExternalSharedPayload(Map<String, dynamic> payload) async {
+    if (!mounted) return;
+    final sharedText = (payload['text'] ?? '').toString().trim();
+    final rawFiles = (payload['files'] is List) ? (payload['files'] as List) : const [];
+    if (sharedText.isEmpty && rawFiles.isEmpty) return;
+    final targets = _contacts.values.where((p) => p.nodeId.isNotEmpty).toList();
+    if (targets.isEmpty) return;
+    final ar = widget.isArabic;
+    final picked = await showModalBottomSheet<PeerContact>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Text(
+                ar ? 'مشاركة إلى...' : 'Share to...',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+            ),
+            for (final p in targets)
+              ListTile(
+                leading: CircleAvatar(
+                  backgroundImage: (p.avatarPath.isNotEmpty && File(p.avatarPath).existsSync())
+                      ? FileImage(File(p.avatarPath))
+                      : null,
+                  child: (p.avatarPath.isEmpty || !File(p.avatarPath).existsSync())
+                      ? Text(p.name.isNotEmpty ? p.name[0].toUpperCase() : '?')
+                      : null,
+                ),
+                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(p.nodeId.startsWith('GRP_') ? (ar ? 'مجموعة' : 'Group') : (ar ? 'جهة اتصال' : 'Contact')),
+                onTap: () => Navigator.pop(ctx, p),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    if (rawFiles.isEmpty) {
+      if (sharedText.isNotEmpty) {
+        await _sendMessageToPeer(picked, sharedText);
+      }
+    } else {
+      for (int i = 0; i < rawFiles.length; i++) {
+        final item = rawFiles[i];
+        if (item is Map) {
+          final p = (item['path'] ?? '').toString();
+          final n = (item['name'] ?? 'shared_file').toString();
+          if (p.isNotEmpty && File(p).existsSync()) {
+            await _sendMessageToPeer(picked, i == 0 ? sharedText : '', fileName: n, filePath: p);
+          }
+        }
+      }
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(ar ? 'تمت المشاركة مع ${picked.name}' : 'Shared with ${picked.name}'),
+        ),
+      );
     }
   }
 
@@ -3902,7 +3975,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.5.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.5.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3921,7 +3994,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.5.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.5.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
