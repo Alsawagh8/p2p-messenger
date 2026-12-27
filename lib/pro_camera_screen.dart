@@ -52,7 +52,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   bool _isRecording = false;
   int _recSeconds = 0;
   Timer? _recTimer;
-  FlashMode _flashMode = FlashMode.auto;
+  FlashMode _flashMode = FlashMode.off;
+  bool _nightModeSupported = false;
+  bool _nightModeEnabled = false;
   double _minZoom = 1.0;
   double _maxZoom = 1.0;
   static List<double>? _savedBackStops;
@@ -70,12 +72,57 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   bool _actionLock = false;
   String? _initError;
 
+  Future<void> _loadCameraPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('saved_camera_flash_mode') ?? 'off';
+      final mode = saved == 'torch'
+          ? FlashMode.torch
+          : (saved == 'auto' ? FlashMode.auto : FlashMode.off);
+      bool nightOk = false;
+      try {
+        nightOk = await const MethodChannel('p2p_direct/native').invokeMethod<bool>('isNightModeSupported') ?? false;
+      } catch (_) {}
+      if (mounted) {
+        setState(() {
+          _flashMode = mode;
+          _nightModeSupported = nightOk;
+        });
+      }
+      if (_controller != null && _controller!.value.isInitialized) {
+        try { await _controller!.setFlashMode(mode); } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleNightMode() async {
+    final ctrl = _controller;
+    if (ctrl == null || !ctrl.value.isInitialized) return;
+    final next = !_nightModeEnabled;
+    setState(() => _nightModeEnabled = next);
+    try {
+      if (next) {
+        if (_flashMode != FlashMode.off) {
+          setState(() => _flashMode = FlashMode.off);
+          try { await ctrl.setFlashMode(FlashMode.off); } catch (_) {}
+        }
+        final maxExp = await ctrl.getMaxExposureOffset();
+        if (maxExp > 0) {
+          await ctrl.setExposureOffset((maxExp * 0.65).clamp(0.0, maxExp));
+        }
+      } else {
+        await ctrl.setExposureOffset(0.0);
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(WakelockPlus.enable());
     _isVideoMode = widget.startInVideoMode;
+    unawaited(_loadCameraPreferences());
     _initCameras();
   }
 
@@ -178,13 +225,25 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       try { await ctrl.setZoomLevel(clampedInitial); } catch (_) {}
       try { await ctrl.setFlashMode(_flashMode); } catch (_) {}
       if (!mounted) { await ctrl.dispose(); return; }
+      if (_nightModeEnabled) {
+        try {
+          final maxExp = await ctrl.getMaxExposureOffset();
+          if (maxExp > 0) {
+            await ctrl.setExposureOffset((maxExp * 0.65).clamp(0.0, maxExp));
+          }
+        } catch (_) {}
+      }
       setState(() { _controller = ctrl; _initError = null; });
-      // إجبار CameraX CaptureSession بعد ربط سطح المعاينة على تطبيق نسبة التكبير الحقيقية (1x / الشخص) وعدم البقاء على الواسعة
-      for (final delayMs in [160, 420]) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _controller == ctrl && ctrl.value.isInitialized) {
+          _setZoomInstant(clampedInitial);
+        }
+      });
+      for (final delayMs in [180, 450]) {
         Future.delayed(Duration(milliseconds: delayMs), () async {
           if (!mounted || _controller != ctrl || !ctrl.value.isInitialized) return;
           try {
-            final nudge = (clampedInitial + 0.002).clamp(_minZoom, _maxZoom);
+            final nudge = (clampedInitial + 0.004).clamp(_minZoom, _maxZoom);
             await ctrl.setZoomLevel(nudge);
             await ctrl.setZoomLevel(clampedInitial);
             _zoomNotifier.value = clampedInitial;
@@ -199,19 +258,32 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   void _setZoomInstant(double target) {
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) return;
-    final clamped = target.clamp(_minZoom, _maxZoom);
+    final double exactTarget = target < 0.95 ? _minZoom : target;
+    final double clamped = exactTarget.clamp(_minZoom, _maxZoom);
+    final double prevZoom = _zoomNotifier.value;
     _zoomNotifier.value = clamped;
     if (_zoomBusy) {
       _queuedZoom = clamped;
       return;
     }
     _zoomBusy = true;
-    ctrl.setZoomLevel(clamped).whenComplete(() {
-      _zoomBusy = false;
-      final q = _queuedZoom;
-      _queuedZoom = null;
-      if (q != null && (q - clamped).abs() > 0.005) _setZoomInstant(q);
-    });
+    () async {
+      try {
+        if (clamped < 0.98 && prevZoom > 1.4 && _minZoom <= 1.0 && _maxZoom >= 1.0) {
+          await ctrl.setZoomLevel(1.0);
+        }
+        await ctrl.setZoomLevel(clamped);
+      } catch (_) {
+        try { await ctrl.setZoomLevel(clamped); } catch (_) {}
+      } finally {
+        _zoomBusy = false;
+        final q = _queuedZoom;
+        _queuedZoom = null;
+        if (q != null && (q - clamped).abs() > 0.005) {
+          _setZoomInstant(q);
+        }
+      }
+    }();
   }
 
   List<double> _buildDeviceZoomStops() {
@@ -261,8 +333,18 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     final next = _flashMode == FlashMode.off
         ? FlashMode.torch
         : (_flashMode == FlashMode.torch ? FlashMode.auto : FlashMode.off);
-    setState(() => _flashMode = next);
+    setState(() {
+      _flashMode = next;
+      if (next != FlashMode.off) _nightModeEnabled = false;
+    });
     try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('saved_camera_flash_mode', next == FlashMode.torch ? 'torch' : (next == FlashMode.auto ? 'auto' : 'off'));
+    } catch (_) {}
+    try {
+      if (next != FlashMode.off) {
+        await _controller?.setExposureOffset(0.0);
+      }
       await _controller?.setFlashMode(next);
     } catch (_) {
       if (next == FlashMode.torch) {
@@ -458,14 +540,32 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                         decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(16)),
                         child: Text('00:${_recSeconds.toString().padLeft(2, '0')}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
                       ),
-                    IconButton(
-                      style: IconButton.styleFrom(backgroundColor: Colors.black45),
-                      icon: Icon(
-                        _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : Icons.flash_on_rounded),
-                        color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
-                        size: 24,
-                      ),
-                      onPressed: _cycleFlash,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_nightModeSupported) ...[
+                          IconButton(
+                            style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                            tooltip: tr('التصوير الليلي', 'Night Mode'),
+                            icon: Icon(
+                              _nightModeEnabled ? Icons.nightlight_round : Icons.nightlight_outlined,
+                              color: _nightModeEnabled ? const Color(0xFFFACC15) : Colors.white,
+                              size: 22,
+                            ),
+                            onPressed: _toggleNightMode,
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        IconButton(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                          icon: Icon(
+                            _flashMode == FlashMode.off ? Icons.flash_off_rounded : (_flashMode == FlashMode.auto ? Icons.flash_auto_rounded : Icons.flash_on_rounded),
+                            color: _flashMode == FlashMode.off ? Colors.white : const Color(0xFFFACC15),
+                            size: 24,
+                          ),
+                          onPressed: _cycleFlash,
+                        ),
+                      ],
                     ),
                   ],
                 ),
