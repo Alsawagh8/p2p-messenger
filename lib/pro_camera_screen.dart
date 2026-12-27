@@ -637,7 +637,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                             valueListenable: _zoomNotifier,
                             builder: (_, zVal, __) {
                               final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-                              final hasRealDualFront = stops.length >= 2 && stops.first < 0.98;
+                              final hasRealDualFront = stops.length >= 2;
                               if (isFrontCam && hasRealDualFront) {
                                 final hasZoomWide = stops.length >= 2 && stops.first < 0.98;
                                 final wideZ = hasZoomWide ? stops.first : _minZoom;

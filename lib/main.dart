@@ -1529,7 +1529,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.2_207';
+      const currentVerTag = 'v5.4.3_208';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3100,6 +3100,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               MaterialPageRoute(
                 builder: (_) => DirectChatScreen(
                   peer: peer,
+                  myAvatarPath: _myAvatarPath,
                   allPeers: _contacts.values.toList(),
                   isArabic: ar,
                   messages: _messages,
@@ -3881,7 +3882,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3900,7 +3901,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4179,17 +4180,19 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
           GestureDetector(
             onTap: _cycleSpeed,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+              constraints: const BoxConstraints(minWidth: 42),
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
-                color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
+                color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.09),
+                borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
                 _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF334155),
+                  color: isDark ? Colors.white : const Color(0xFF1E293B),
                 ),
               ),
             ),
@@ -4202,6 +4205,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
 
 class DirectChatScreen extends StatefulWidget {
   final PeerContact peer;
+  final String myAvatarPath;
   final VoidCallback onVoiceCall;
   final VoidCallback onVideoCall;
   final List<PeerContact> allPeers;
@@ -4229,6 +4233,7 @@ class DirectChatScreen extends StatefulWidget {
   const DirectChatScreen({
     super.key,
     required this.peer,
+    this.myAvatarPath = '',
     required this.onVoiceCall,
     required this.onVideoCall,
     required this.allPeers,
@@ -4754,17 +4759,34 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             ),
                           )
                         else if (hasValidAudio)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: AudioBubblePlayer(
-                              filePath: m.filePath!,
-                              isMe: m.isMe,
-                              isArabic: ar,
-                              avatarPath: m.isMe ? '' : widget.peer.avatarPath,
-                              senderInitial: m.isMe ? (tr('أ', 'Y')) : widget.peer.name,
-                            ),
-                          )
-                        else if (m.isVideo && fileExists)
+                          Builder(builder: (_) {
+                            final isGrpAudio = widget.peer.nodeId.startsWith('GRP_');
+                            final senderClean = m.isMe
+                                ? (tr('أنت', 'You'))
+                                : (m.text.contains('
+') ? m.text.split('
+').first.trim() : (m.text.trim().isNotEmpty ? m.text.trim() : widget.peer.name));
+                            String speakerAvatar = '';
+                            if (m.isMe) {
+                              speakerAvatar = widget.myAvatarPath;
+                            } else if (isGrpAudio) {
+                              final matchedMember = widget.allPeers.where((p) => p.name.trim() == senderClean).firstOrNull;
+                              speakerAvatar = matchedMember?.avatarPath ?? '';
+                            } else {
+                              speakerAvatar = widget.peer.avatarPath;
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: AudioBubblePlayer(
+                                filePath: m.filePath!,
+                                isMe: m.isMe,
+                                isArabic: ar,
+                                avatarPath: speakerAvatar,
+                                senderInitial: senderClean.isNotEmpty ? senderClean : widget.peer.name,
+                              ),
+                            );
+                          })
+                        else if (m.isVideo && m.filePath != null && File(m.filePath!).existsSync())
                           GestureDetector(
                             onTap: () => Navigator.push(
                               context,
