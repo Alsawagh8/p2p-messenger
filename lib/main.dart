@@ -1537,7 +1537,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.5.1_216';
+      const currentVerTag = 'v5.5.2_217';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3902,7 +3902,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.5.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.5.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3921,7 +3921,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.5.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.5.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4034,6 +4034,8 @@ class AudioBubblePlayer extends StatefulWidget {
   final bool isArabic;
   final String avatarPath;
   final String senderInitial;
+  final String sentTimeText;
+  final bool delivered;
 
   const AudioBubblePlayer({
     super.key,
@@ -4042,6 +4044,8 @@ class AudioBubblePlayer extends StatefulWidget {
     required this.isArabic,
     this.avatarPath = '',
     this.senderInitial = '?',
+    this.sentTimeText = '',
+    this.delivered = false,
   });
 
   @override
@@ -4191,26 +4195,55 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
           ),
           const SizedBox(width: 6),
-          GestureDetector(
-            onTap: _cycleSpeed,
-            child: Container(
-              constraints: const BoxConstraints(minWidth: 42),
-              alignment: Alignment.center,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.09),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : const Color(0xFF1E293B),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              GestureDetector(
+                onTap: _cycleSpeed,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 40),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.09),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Text(
+                    _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    ),
+                  ),
                 ),
               ),
-            ),
+              if (widget.sentTimeText.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.sentTimeText,
+                      style: TextStyle(fontSize: 9.8, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
+                    ),
+                    if (widget.isMe) ...[
+                      const SizedBox(width: 2.5),
+                      Icon(
+                        widget.delivered ? Icons.done_all_rounded : Icons.done_rounded,
+                        size: 13.5,
+                        color: widget.delivered
+                            ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0F172A))
+                            : (isDark ? Colors.white70 : const Color(0xFF64748B)),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
           ),
+          const SizedBox(width: 4),
         ],
       ),
     );
@@ -4339,7 +4372,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final emoji in ['❤️', '👍', '😂', '😮', '😢', '🙏'])
+                  for (final emoji in ['❤️', '😍', '👍', '😂', '😮', '😢', '🙏'])
                     InkWell(
                       onTap: () async {
                         Navigator.pop(ctx);
@@ -4348,10 +4381,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         if (mounted) setState(() {});
                       },
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 7),
-                        child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                        padding: const EdgeInsets.symmetric(horizontal: 5.5),
+                        child: Text(emoji, style: const TextStyle(fontSize: 25)),
                       ),
                     ),
+                  InkWell(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _openExtendedReactionPicker(m);
+                    },
+                    child: Container(
+                      margin: const EdgeInsetsDirectional.only(start: 4),
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.white12,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.add_rounded, color: Colors.white, size: 20),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -4399,6 +4448,46 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openExtendedReactionPicker(ChatMessage m) async {
+    const allEmojis = [
+      '❤️', '😍', '🥰', '😘', '👍', '👎', '😂', '🤣', '😊', '🥹',
+      '😮', '😱', '😢', '😭', '😡', '🤬', '🙏', '👏', '🔥', '💯',
+      '🎉', '🥳', '🌹', '💐', '✨', '⭐', '🤝', '💪', '🤲', '🤍',
+      '💙', '💚', '💛', '🧡', '💜', '🖤', '🤩', '😎', '🤔', '😴',
+    ];
+    await showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: GridView.builder(
+            shrinkWrap: true,
+            itemCount: allEmojis.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 8,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+            ),
+            itemBuilder: (_, i) {
+              final e = allEmojis[i];
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final next = (m.reaction == e) ? null : e;
+                  await widget.onReactToMessage(m, next);
+                  if (mounted) setState(() {});
+                },
+                child: Center(child: Text(e, style: const TextStyle(fontSize: 26))),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -4852,18 +4941,17 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             } else {
                               speakerAvatar = widget.peer.avatarPath;
                             }
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: AudioBubblePlayer(
-                                filePath: m.filePath!,
-                                isMe: m.isMe,
-                                isArabic: ar,
-                                avatarPath: speakerAvatar,
-                                senderInitial: senderClean.isNotEmpty ? senderClean : widget.peer.name,
-                              ),
+                            return AudioBubblePlayer(
+                              filePath: m.filePath!,
+                              isMe: m.isMe,
+                              isArabic: ar,
+                              avatarPath: speakerAvatar,
+                              senderInitial: senderClean.isNotEmpty ? senderClean : widget.peer.name,
+                              sentTimeText: _fmtTime(m.timestampMs),
+                              delivered: m.delivered,
                             );
                           })
-                        else if (m.isVideo && m.filePath != null && File(m.filePath!).existsSync())
+                        else if (m.isVideo)
                           GestureDetector(
                             onTap: () => Navigator.push(
                               context,
@@ -5017,13 +5105,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             }),
                             );
                           }),
-                        SizedBox(height: hasValidAudio ? 1 : 3),
+                        if (!hasValidAudio) ...[
+                        const SizedBox(height: 3),
                         Padding(
-                          padding: hasValidAudio
-                              ? const EdgeInsets.symmetric(horizontal: 14, vertical: 1)
-                              : ((hasValidImage || m.isVideo)
-                                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
-                                  : EdgeInsets.zero),
+                          padding: (hasValidImage || m.isVideo)
+                              ? const EdgeInsets.symmetric(horizontal: 6, vertical: 2)
+                              : EdgeInsets.zero,
                           child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -5049,6 +5136,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           ],
                           ),
                         ),
+                        ],
                         if (m.reaction != null && m.reaction!.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
