@@ -1537,7 +1537,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.5.2_217';
+      const currentVerTag = 'v5.5.3_218';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3902,7 +3902,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.5.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.5.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3921,7 +3921,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.5.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.5.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4120,130 +4120,135 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
     );
 
     return SizedBox(
-      width: 268,
-      child: Row(
+      width: 274,
+      height: 48,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          avatarWidget,
-          const SizedBox(width: 8),
-          GestureDetector(
-            onTap: () async {
-              if (_playing) {
-                await _player.pause();
-              } else {
-                await _player.play(DeviceFileSource(widget.filePath));
-                try { await _player.setPlaybackRate(_speed); } catch (_) {}
-              }
-            },
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: playBtnBg,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                color: Colors.white,
-                size: 20,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, box) {
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (d) async {
-                    if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
-                      final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
-                      await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+          Positioned.fill(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                avatarWidget,
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: () async {
+                    if (_playing) {
+                      await _player.pause();
+                    } else {
+                      await _player.play(DeviceFileSource(widget.filePath));
+                      try { await _player.setPlaybackRate(_speed); } catch (_) {}
                     }
                   },
-                  onHorizontalDragUpdate: (d) async {
-                    if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
-                      final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
-                      await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
-                    }
-                  },
-                  child: SizedBox(
-                    height: 28,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: List.generate(_waveHeights.length, (i) {
-                        final barRatio = i / _waveHeights.length;
-                        final isPlayed = barRatio <= progress;
-                        return Container(
-                          width: 2.5,
-                          height: 24 * _waveHeights[i],
-                          decoration: BoxDecoration(
-                            color: isPlayed ? activeWaveColor : inactiveWaveColor,
-                            borderRadius: BorderRadius.circular(2),
+                  child: Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: playBtnBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (ctx, box) {
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (d) async {
+                          if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
+                            final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
+                            await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+                          }
+                        },
+                        onHorizontalDragUpdate: (d) async {
+                          if (_dur.inMilliseconds > 0 && box.maxWidth > 0) {
+                            final ratio = (d.localPosition.dx / box.maxWidth).clamp(0.0, 1.0);
+                            await _player.seek(Duration(milliseconds: (_dur.inMilliseconds * ratio).toInt()));
+                          }
+                        },
+                        child: SizedBox(
+                          height: 28,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: List.generate(_waveHeights.length, (i) {
+                              final barRatio = i / _waveHeights.length;
+                              final isPlayed = barRatio <= progress;
+                              return Container(
+                                width: 2.5,
+                                height: 22 * _waveHeights[i],
+                                decoration: BoxDecoration(
+                                  color: isPlayed ? activeWaveColor : inactiveWaveColor,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              );
+                            }),
                           ),
-                        );
-                      }),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
+                ),
+                const SizedBox(width: 6),
+                GestureDetector(
+                  onTap: _cycleSpeed,
+                  child: Container(
+                    constraints: const BoxConstraints(minWidth: 40),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: Text(
+                      _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                      ),
                     ),
                   ),
-                );
-              },
+                ),
+                const SizedBox(width: 6),
+              ],
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            '${_pos.inMinutes}:${(_pos.inSeconds % 60).toString().padLeft(2, '0')}',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
-          ),
-          const SizedBox(width: 6),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              GestureDetector(
-                onTap: _cycleSpeed,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 40),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.09),
-                    borderRadius: BorderRadius.circular(11),
+          if (widget.sentTimeText.isNotEmpty)
+            PositionedDirectional(
+              bottom: -2,
+              end: 14,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.sentTimeText,
+                    style: TextStyle(fontSize: 9.2, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
                   ),
-                  child: Text(
-                    _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : const Color(0xFF1E293B),
+                  if (widget.isMe) ...[
+                    const SizedBox(width: 2.5),
+                    Icon(
+                      widget.delivered ? Icons.done_all_rounded : Icons.done_rounded,
+                      size: 13,
+                      color: widget.delivered
+                          ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0F172A))
+                          : (isDark ? Colors.white70 : const Color(0xFF64748B)),
                     ),
-                  ),
-                ),
-              ),
-              if (widget.sentTimeText.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.sentTimeText,
-                      style: TextStyle(fontSize: 9.8, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
-                    ),
-                    if (widget.isMe) ...[
-                      const SizedBox(width: 2.5),
-                      Icon(
-                        widget.delivered ? Icons.done_all_rounded : Icons.done_rounded,
-                        size: 13.5,
-                        color: widget.delivered
-                            ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0F172A))
-                            : (isDark ? Colors.white70 : const Color(0xFF64748B)),
-                      ),
-                    ],
                   ],
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(width: 4),
+                ],
+              ),
+            ),
         ],
       ),
     );
