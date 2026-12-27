@@ -50,6 +50,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   int _camIdx = 0;
   int _primaryBackIdx = 0;
   int _primaryFrontIdx = 1;
+  int? _wideFrontIdx;
+  bool _frontWideMode = false;
   bool _isVideoMode = false;
   bool _isRecording = false;
   int _recSeconds = 0;
@@ -136,9 +138,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         return;
       }
       final bIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.back);
-      final fIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+      final frontIndices = <int>[];
+      for (int i = 0; i < _cameras.length; i++) {
+        if (_cameras[i].lensDirection == CameraLensDirection.front) frontIndices.add(i);
+      }
       _primaryBackIdx = bIdx >= 0 ? bIdx : 0;
-      _primaryFrontIdx = fIdx >= 0 ? fIdx : _primaryBackIdx;
+      _primaryFrontIdx = frontIndices.isNotEmpty ? frontIndices.first : _primaryBackIdx;
+      _wideFrontIdx = frontIndices.length >= 2 ? frontIndices[1] : null;
       _camIdx = _primaryBackIdx;
       await _startCamera(_camIdx);
     } catch (e) {
@@ -153,7 +159,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     await prev?.dispose();
 
     final cam = _cameras[index % _cameras.length];
-    final ctrl = CameraController(cam, ResolutionPreset.high, enableAudio: true);
+    final isFrontTarget = cam.lensDirection == CameraLensDirection.front;
+    final ctrl = CameraController(cam, (isFrontTarget && _frontWideMode) ? ResolutionPreset.max : ResolutionPreset.high, enableAudio: true);
     try {
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
@@ -327,7 +334,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     if (_primaryBackIdx == _primaryFrontIdx || _isRecording || _actionLock) return;
     _actionLock = true;
     try {
-      _camIdx = (_camIdx == _primaryBackIdx) ? _primaryFrontIdx : _primaryBackIdx;
+      final currentlyFront = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
+      _frontWideMode = false;
+      _camIdx = currentlyFront ? _primaryBackIdx : _primaryFrontIdx;
       await _startCamera(_camIdx);
     } finally {
       _actionLock = false;
@@ -623,10 +632,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                             valueListenable: _zoomNotifier,
                             builder: (_, zVal, __) {
                               final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-                              if (isFrontCam && stops.length >= 2) {
-                                final wideZ = stops.first;
-                                final singleZ = stops.last;
-                                final isWideActive = (zVal - wideZ).abs() < (zVal - singleZ).abs();
+                              if (isFrontCam) {
+                                final hasZoomWide = stops.length >= 2 && stops.first < 0.98;
+                                final wideZ = hasZoomWide ? stops.first : _minZoom;
+                                final singleZ = stops.isNotEmpty ? stops.last : 1.0;
+                                final isWideActive = _wideFrontIdx != null
+                                    ? (_camIdx == _wideFrontIdx)
+                                    : (hasZoomWide ? ((zVal - wideZ).abs() < (zVal - singleZ).abs()) : _frontWideMode);
                                 return Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
                                   decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24)),
@@ -634,7 +646,17 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       GestureDetector(
-                                        onTap: () => _setZoomInstant(wideZ),
+                                        onTap: () async {
+                                          if (_wideFrontIdx != null && _camIdx != _wideFrontIdx) {
+                                            _camIdx = _wideFrontIdx!;
+                                            await _startCamera(_camIdx);
+                                          } else if (hasZoomWide) {
+                                            _setZoomInstant(wideZ);
+                                          } else if (!_frontWideMode) {
+                                            _frontWideMode = true;
+                                            await _startCamera(_camIdx);
+                                          }
+                                        },
                                         child: Container(
                                           width: 38, height: 38,
                                           margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -644,7 +666,17 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                                         ),
                                       ),
                                       GestureDetector(
-                                        onTap: () => _setZoomInstant(singleZ),
+                                        onTap: () async {
+                                          if (_wideFrontIdx != null && _camIdx != _primaryFrontIdx) {
+                                            _camIdx = _primaryFrontIdx;
+                                            await _startCamera(_camIdx);
+                                          } else if (hasZoomWide) {
+                                            _setZoomInstant(singleZ);
+                                          } else if (_frontWideMode) {
+                                            _frontWideMode = false;
+                                            await _startCamera(_camIdx);
+                                          }
+                                        },
                                         child: Container(
                                           width: 38, height: 38,
                                           margin: const EdgeInsets.symmetric(horizontal: 3),
