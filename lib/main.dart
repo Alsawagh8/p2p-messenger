@@ -1529,7 +1529,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.3_208';
+      const currentVerTag = 'v5.4.4_209';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3882,7 +3882,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3901,7 +3901,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5205,37 +5205,61 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  // 4. Merged Mic / Send button (WhatsApp style: Mic when empty, Send when typing)
-                  if (_msgCtrl.text.trim().isEmpty && !_isRecording)
+                  // 4. Merged Mic / Send button (WhatsApp style: Hold Mic to record, Release to send, Slide to cancel)
+                  if (_msgCtrl.text.trim().isEmpty)
                     GestureDetector(
-                      onTap: () {
+                      onTap: () async {
+                        if (_isRecording) {
+                          await _toggleVoiceRecord();
+                          return;
+                        }
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             duration: const Duration(seconds: 2),
-                            content: Text(tr('اضغط مطولاً للتسجيل الصوتي', 'Hold to record voice message')),
+                            content: Text(tr('اضغط مطولاً للتسجيل وارفع إصبعك للإرسال', 'Hold to record, release to send')),
                           ),
                         );
                       },
-                      onLongPressStart: (_) { if (!_isRecording) _toggleVoiceRecord(); },
-                      onLongPressEnd: (_) { if (_isRecording) _toggleVoiceRecord(); },
-                      child: const CircleAvatar(
-                        radius: 21,
-                        backgroundColor: Color(0xFF047857),
-                        child: Icon(Icons.mic_rounded, color: Colors.white, size: 22),
+                      onLongPressStart: (_) async {
+                        if (!_isRecording) await _toggleVoiceRecord();
+                      },
+                      onLongPressMoveUpdate: (details) async {
+                        if (_isRecording && details.offsetFromOrigin.distance > 75) {
+                          await _cancelVoiceRecord();
+                        }
+                      },
+                      onLongPressEnd: (_) async {
+                        if (_isRecording) await _toggleVoiceRecord();
+                      },
+                      onLongPressCancel: () async {
+                        if (_isRecording) await _cancelVoiceRecord();
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        width: _isRecording ? 52 : 42,
+                        height: _isRecording ? 52 : 42,
+                        decoration: BoxDecoration(
+                          color: _isRecording ? Colors.red : const Color(0xFF047857),
+                          shape: BoxShape.circle,
+                          boxShadow: _isRecording
+                              ? [BoxShadow(color: Colors.red.withValues(alpha: 0.4), blurRadius: 10, spreadRadius: 2)]
+                              : null,
+                        ),
+                        child: Icon(
+                          Icons.mic_rounded,
+                          color: Colors.white,
+                          size: _isRecording ? 26 : 22,
+                        ),
                       ),
                     )
                   else
                     CircleAvatar(
                       radius: 21,
-                      backgroundColor: _isRecording ? Colors.red : const Color(0xFF047857),
+                      backgroundColor: const Color(0xFF047857),
                       child: IconButton(
                         padding: EdgeInsets.zero,
-                        icon: Icon(_isRecording ? Icons.stop_rounded : Icons.send_rounded, color: Colors.white, size: 20),
+                        icon: const Icon(Icons.send_rounded, color: Colors.white, size: 20),
                         onPressed: () async {
-                          if (_isRecording) {
-                            await _toggleVoiceRecord();
-                            return;
-                          }
                           final t = _msgCtrl.text.trim();
                           if (t.isEmpty) return;
                           _msgCtrl.clear();
