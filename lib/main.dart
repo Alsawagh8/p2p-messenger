@@ -1250,6 +1250,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         'Direct Incoming Calls',
         importance: Importance.max,
         priority: Priority.max,
+        onlyAlertOnce: true,
         playSound: false,
         enableVibration: false,
         fullScreenIntent: true,
@@ -1529,7 +1530,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.8_213';
+      const currentVerTag = 'v5.4.9_214';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2877,14 +2878,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
       _currentCallIsIncoming = true;
       _incomingCallerPeer = peer;
+      if (WebRtcCallBus.instance.isScreenOpen) return;
+      WebRtcCallBus.instance.isScreenOpen = true;
       WebRtcCallBus.instance.openedFromBackground = !_appIsInForeground;
       _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: DateTime.now().millisecondsSinceEpoch));
       unawaited(_saveLocalData());
-      if (WebRtcCallBus.instance.isScreenOpen) return;
       final sdp = (data['sdp'] ?? '').toString();
       final isVideo =
           (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      unawaited(_showIncomingCallNotification(peer.name, isVideo));
+      if (!_appIsInForeground) {
+        unawaited(_showIncomingCallNotification(peer.name, isVideo));
+      }
       if (mounted) setState(() {});
       try {
         Navigator.of(context, rootNavigator: true).push(
@@ -2916,6 +2920,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
     } else {
       if (kind == 'CALL_END') {
+        WebRtcCallBus.instance.isScreenOpen = false;
         WebRtcCallBus.instance.lastOfferId = null;
         _stopIncomingCallRingLoop();
         unawaited(_startIrohInternetEngine());
@@ -3882,7 +3887,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.9 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3901,7 +3906,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.9)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
