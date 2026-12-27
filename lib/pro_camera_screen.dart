@@ -99,6 +99,34 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     } catch (_) {}
   }
 
+  Future<void> _openSystemCameraApp() async {
+    if (_actionLock || _isRecording) return;
+    _actionLock = true;
+    try {
+      final path = await const MethodChannel('p2p_direct/native').invokeMethod<String>(
+        'openNativeSystemCamera',
+        {'isVideo': _isVideoMode},
+      );
+      if (path != null && path.isNotEmpty && File(path).existsSync() && mounted) {
+        final finalPath = _isVideoMode ? path : await _applyColorFilterToPhoto(path);
+        if (!mounted) return;
+        final res = await Navigator.of(context).push<ProCameraResult>(
+          MaterialPageRoute(
+            builder: (_) => _CapturedMediaReviewScreen(
+              filePath: finalPath,
+              isVideo: _isVideoMode,
+              initialCaption: widget.initialCaption,
+            ),
+          ),
+        );
+        if (res != null && mounted) Navigator.of(context).pop(res);
+      }
+    } catch (_) {
+    } finally {
+      _actionLock = false;
+    }
+  }
+
   Future<void> _toggleNightMode() async {
     final ctrl = _controller;
     if (ctrl == null || !ctrl.value.isInitialized) return;
@@ -562,6 +590,13 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        IconButton(
+                          style: IconButton.styleFrom(backgroundColor: Colors.black45),
+                          tooltip: tr('كاميرا الهاتف الافتراضية', 'System Camera'),
+                          icon: const Icon(Icons.camera_alt_outlined, color: Colors.white, size: 22),
+                          onPressed: _openSystemCameraApp,
+                        ),
+                        const SizedBox(width: 8),
                         if (_nightModeSupported) ...[
                           IconButton(
                             style: IconButton.styleFrom(backgroundColor: Colors.black45),
@@ -637,7 +672,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                             valueListenable: _zoomNotifier,
                             builder: (_, zVal, __) {
                               final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-                              final hasRealDualFront = stops.length >= 2;
+                              final hasRealDualFront = stops.length >= 2 && stops.first < 0.98;
+                              if (isFrontCam && !hasRealDualFront) return const SizedBox.shrink();
                               if (isFrontCam && hasRealDualFront) {
                                 final wideZ = stops.first;
                                 final singleZ = stops.last;
