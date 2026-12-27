@@ -48,6 +48,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   List<CameraDescription> _cameras = [];
   CameraController? _controller;
   int _camIdx = 0;
+  int _primaryBackIdx = 0;
+  int _primaryFrontIdx = 1;
   bool _isVideoMode = false;
   bool _isRecording = false;
   int _recSeconds = 0;
@@ -133,6 +135,11 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         if (mounted) setState(() => _initError = tr('لا توجد كاميرا متاحة', 'No camera available'));
         return;
       }
+      final bIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.back);
+      final fIdx = _cameras.indexWhere((c) => c.lensDirection == CameraLensDirection.front);
+      _primaryBackIdx = bIdx >= 0 ? bIdx : 0;
+      _primaryFrontIdx = fIdx >= 0 ? fIdx : _primaryBackIdx;
+      _camIdx = _primaryBackIdx;
       await _startCamera(_camIdx);
     } catch (e) {
       if (mounted) setState(() => _initError = e.toString());
@@ -157,22 +164,20 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
 
       if (isFront) {
         if (_savedFrontStops == null) {
-          final cachedF = prefs.getStringList('cached_front_zoom_stops_v2');
+          final cachedF = prefs.getStringList('cached_front_zoom_stops_v3');
           if (cachedF != null && cachedF.isNotEmpty) {
             _savedFrontStops = cachedF.map((e) => double.tryParse(e) ?? 1.0).toList();
           } else {
             final fStops = <double>[];
             if (_minZoom < 0.96) {
-              // العدسة العريضة للمجموعة (_minZoom) + زاوية الشخص الطبيعية (1.0x)
               fStops.add(double.parse(_minZoom.toStringAsFixed(1)));
               fStops.add(1.0);
             } else {
-              // زاوية واسعة للمجموعة (1.0x) + زاوية الشخص الطبيعية المتوازنة (1.10x غير مقربة للوجه)
+              // سعة العدسة الأمامية الأصلية (1.0x) دون أي تقريب مصطنع
               fStops.add(1.0);
-              if (_maxZoom >= 1.15) fStops.add(1.10);
             }
             _savedFrontStops = fStops;
-            await prefs.setStringList('cached_front_zoom_stops_v2', fStops.map((e) => e.toString()).toList());
+            await prefs.setStringList('cached_front_zoom_stops_v3', fStops.map((e) => e.toString()).toList());
           }
         }
         _hardwareZoomStops = _savedFrontStops!;
@@ -319,10 +324,10 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 
   Future<void> _switchCamera() async {
-    if (_cameras.length < 2 || _isRecording || _actionLock) return;
+    if (_primaryBackIdx == _primaryFrontIdx || _isRecording || _actionLock) return;
     _actionLock = true;
     try {
-      _camIdx = (_camIdx + 1) % _cameras.length;
+      _camIdx = (_camIdx == _primaryBackIdx) ? _primaryFrontIdx : _primaryBackIdx;
       await _startCamera(_camIdx);
     } finally {
       _actionLock = false;
