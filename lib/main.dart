@@ -1529,7 +1529,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.4.7_212';
+      const currentVerTag = 'v5.4.8_213';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3882,7 +3882,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.4.7 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.4.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3901,7 +3901,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.4.7)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.4.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4082,7 +4082,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
     final playBtnBg = isDark ? const Color(0xFF64748B) : const Color(0xFF64748B);
 
     final avatarWidget = CircleAvatar(
-      radius: 22,
+      radius: 24,
       backgroundColor: isDark ? const Color(0xFF334155) : const Color(0xFFD6D3D1),
       backgroundImage: (widget.avatarPath.isNotEmpty && File(widget.avatarPath).existsSync())
           ? FileImage(File(widget.avatarPath))
@@ -4666,7 +4666,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     padding: (hasValidImage || m.isVideo)
                         ? const EdgeInsets.all(3)
                         : (hasValidAudio
-                            ? const EdgeInsets.fromLTRB(8, 8, 8, 6)
+                            ? const EdgeInsets.fromLTRB(5, 5, 5, 5)
                             : const EdgeInsets.all(10)),
                     constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
@@ -4675,7 +4675,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           ? (m.isMe ? const Color(0xFF065F46) : const Color(0xFF1F2C34))
                           : (m.isMe ? const Color(0xFFD1FAE5) : Colors.white),
                       borderRadius: hasValidAudio
-                          ? BorderRadius.circular(36)
+                          ? BorderRadius.circular(29)
                           : BorderRadius.only(
                               topLeft: Radius.circular(m.isMe ? 22 : 6),
                               topRight: Radius.circular(m.isMe ? 6 : 22),
@@ -4695,7 +4695,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       children: [
                         if (widget.peer.nodeId.startsWith('GRP_') && (hasValidImage || hasValidAudio || m.isVideo || m.fileName != null))
                           Padding(
-                            padding: const EdgeInsets.only(bottom: 4, left: 4, right: 4),
+                            padding: const EdgeInsetsDirectional.only(bottom: 4, start: 12, end: 12, top: 2),
                             child: Text(
                               m.isMe
                                   ? (tr('أنت', 'You'))
@@ -4878,7 +4878,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     ),
                                   if (senderHeader.isNotEmpty)
                                     Padding(
-                                      padding: const EdgeInsets.only(bottom: 3),
+                                      padding: const EdgeInsetsDirectional.only(bottom: 4, start: 6, end: 6),
                                       child: Text(
                                         senderHeader,
                                         style: TextStyle(
