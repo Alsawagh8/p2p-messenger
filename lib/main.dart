@@ -1543,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.5.5_220';
+      const currentVerTag = 'v5.5.6_221';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3975,7 +3975,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.5.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.5.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3994,7 +3994,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.5.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.5.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4277,46 +4277,51 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
                 GestureDetector(
                   onTap: _cycleSpeed,
                   child: Container(
-                    constraints: const BoxConstraints(minWidth: 40),
+                    height: 22,
+                    constraints: const BoxConstraints(minWidth: 42),
                     alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 1),
                     decoration: BoxDecoration(
                       color: isDark ? Colors.white12 : Colors.black.withValues(alpha: 0.09),
-                      borderRadius: BorderRadius.circular(11),
+                      borderRadius: BorderRadius.circular(7),
                     ),
                     child: Text(
                       _speed == 1.0 ? '1x' : (_speed == 1.5 ? '1.5x' : '2x'),
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white : const Color(0xFF1E293B),
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
               ],
             ),
           ),
           if (widget.sentTimeText.isNotEmpty)
             PositionedDirectional(
-              bottom: -2,
+              bottom: 0,
               end: 14,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
                     widget.sentTimeText,
-                    style: TextStyle(fontSize: 9.2, color: isDark ? Colors.white70 : const Color(0xFF64748B)),
+                    style: TextStyle(
+                      fontSize: 10.2,
+                      fontWeight: FontWeight.w500,
+                      color: isDark ? Colors.white70 : const Color(0xFF475569),
+                    ),
                   ),
                   if (widget.isMe) ...[
-                    const SizedBox(width: 2.5),
+                    const SizedBox(width: 3),
                     Icon(
                       widget.delivered ? Icons.done_all_rounded : Icons.done_rounded,
-                      size: 13,
+                      size: 14,
                       color: widget.delivered
                           ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0F172A))
-                          : (isDark ? Colors.white70 : const Color(0xFF64748B)),
+                          : (isDark ? Colors.white70 : const Color(0xFF475569)),
                     ),
                   ],
                 ],
@@ -4999,7 +5004,14 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               ),
                             ),
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: widget.peer.nodeId.startsWith('GRP_')
+                                  ? BorderRadius.circular(14)
+                                  : BorderRadius.only(
+                                      topLeft: Radius.circular(m.isMe ? 19 : 5),
+                                      topRight: Radius.circular(m.isMe ? 5 : 19),
+                                      bottomLeft: const Radius.circular(14),
+                                      bottomRight: const Radius.circular(14),
+                                    ),
                               child: Image.file(File(m.filePath!),
                                   width: 230, height: 230, cacheWidth: 540, fit: BoxFit.cover),
                             ),
@@ -5059,10 +5071,24 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               height: 140,
                               decoration: BoxDecoration(
                                 color: const Color(0xFF0F172A),
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: widget.peer.nodeId.startsWith('GRP_')
+                                    ? BorderRadius.circular(14)
+                                    : BorderRadius.only(
+                                        topLeft: Radius.circular(m.isMe ? 19 : 5),
+                                        topRight: Radius.circular(m.isMe ? 5 : 19),
+                                        bottomLeft: const Radius.circular(14),
+                                        bottomRight: const Radius.circular(14),
+                                      ),
                               ),
                               child: ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: widget.peer.nodeId.startsWith('GRP_')
+                                    ? BorderRadius.circular(14)
+                                    : BorderRadius.only(
+                                        topLeft: Radius.circular(m.isMe ? 19 : 5),
+                                        topRight: Radius.circular(m.isMe ? 5 : 19),
+                                        bottomLeft: const Radius.circular(14),
+                                        bottomRight: const Radius.circular(14),
+                                      ),
                                 child: Stack(
                                   alignment: Alignment.center,
                                   children: [
