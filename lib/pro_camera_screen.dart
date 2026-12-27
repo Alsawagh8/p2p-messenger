@@ -159,8 +159,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
     await prev?.dispose();
 
     final cam = _cameras[index % _cameras.length];
-    final isFrontTarget = cam.lensDirection == CameraLensDirection.front;
-    final ctrl = CameraController(cam, (isFrontTarget && _frontWideMode) ? ResolutionPreset.max : ResolutionPreset.high, enableAudio: true);
+    final ctrl = CameraController(cam, ResolutionPreset.high, enableAudio: true);
     try {
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
@@ -171,20 +170,26 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
 
       if (isFront) {
         if (_savedFrontStops == null) {
-          final cachedF = prefs.getStringList('cached_front_zoom_stops_v3');
+          final cachedF = prefs.getStringList('cached_front_zoom_stops_v4');
           if (cachedF != null && cachedF.isNotEmpty) {
             _savedFrontStops = cachedF.map((e) => double.tryParse(e) ?? 1.0).toList();
           } else {
-            final fStops = <double>[];
-            if (_minZoom < 0.96) {
-              fStops.add(double.parse(_minZoom.toStringAsFixed(1)));
-              fStops.add(1.0);
-            } else {
-              // سعة العدسة الأمامية الأصلية (1.0x) دون أي تقريب مصطنع
+            List<double> fStops = [];
+            try {
+              final rawFront = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': true});
+              fStops = rawFront?.map((e) => (e as num).toDouble()).toList() ?? [];
+            } catch (_) {}
+            fStops = fStops.where((s) => s >= _minZoom - 0.05 && s <= _maxZoom + 0.05).toList();
+            if (_minZoom < 0.96 && !fStops.any((s) => s < 0.96)) {
+              fStops.insert(0, double.parse(_minZoom.toStringAsFixed(1)));
+            }
+            if (!fStops.contains(1.0) && _minZoom <= 1.0 && _maxZoom >= 1.0) {
               fStops.add(1.0);
             }
+            if (fStops.isEmpty) fStops.add(1.0);
+            fStops = fStops.toSet().toList()..sort();
             _savedFrontStops = fStops;
-            await prefs.setStringList('cached_front_zoom_stops_v3', fStops.map((e) => e.toString()).toList());
+            await prefs.setStringList('cached_front_zoom_stops_v4', fStops.map((e) => e.toString()).toList());
           }
         }
         _hardwareZoomStops = _savedFrontStops!;
@@ -632,7 +637,8 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
                             valueListenable: _zoomNotifier,
                             builder: (_, zVal, __) {
                               final isFrontCam = _cameras.isNotEmpty && _cameras[_camIdx].lensDirection == CameraLensDirection.front;
-                              if (isFrontCam) {
+                              final hasRealDualFront = _wideFrontIdx != null || (stops.length >= 2 && stops.first < 0.98);
+                              if (isFrontCam && hasRealDualFront) {
                                 final hasZoomWide = stops.length >= 2 && stops.first < 0.98;
                                 final wideZ = hasZoomWide ? stops.first : _minZoom;
                                 final singleZ = stops.isNotEmpty ? stops.last : 1.0;
