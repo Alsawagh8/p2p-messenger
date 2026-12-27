@@ -125,8 +125,10 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
     final config = <String, dynamic>{
       'iceServers': [
-        {'urls': 'stun:stun.l.google.com:19302'},
-        {'urls': 'stun:stun1.l.google.com:19302'},
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:cloudflare.com'},
         {
           'urls': 'turn:openrelay.metered.ca:80',
           'username': 'openrelayproject',
@@ -134,6 +136,11 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         },
         {
           'urls': 'turn:openrelay.metered.ca:443',
+          'username': 'openrelayproject',
+          'credential': 'openrelayproject',
+        },
+        {
+          'urls': 'turns:openrelay.metered.ca:443?transport=tcp',
           'username': 'openrelayproject',
           'credential': 'openrelayproject',
         },
@@ -166,12 +173,24 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       }
     };
 
-    _pc!.onConnectionState = (RTCPeerConnectionState state) {
+    bool _restartingIce = false;
+    _pc!.onConnectionState = (RTCPeerConnectionState state) async {
       if (_disposed || !mounted) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _restartingIce = false;
         _markConnected();
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
-          state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+          state == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        if (!widget.isIncoming && !_restartingIce && _pc != null) {
+          _restartingIce = true;
+          try {
+            final restartOffer = await _pc!.createOffer({'iceRestart': true});
+            final optSdp = _optimizeSdp(restartOffer.sdp ?? '');
+            await _pc!.setLocalDescription(RTCSessionDescription(optSdp, restartOffer.type));
+            unawaited(widget.onSendSignal('CALL_OFFER', {'sdp': optSdp, 'video': widget.isVideo}));
+          } catch (_) {}
+        }
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         _hangup(notifyPeer: false);
       }
     };
@@ -300,7 +319,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
             continue;
           }
           if (opusPts.contains(pt)) {
-            out.add('a=fmtp:$pt $params;maxaveragebitrate=510000;stereo=1;sprop-stereo=1;useinbandfec=1');
+            out.add('a=fmtp:$pt $params;maxaveragebitrate=48000;stereo=0;sprop-stereo=0;useinbandfec=1;usedtx=1');
             continue;
           }
         }
