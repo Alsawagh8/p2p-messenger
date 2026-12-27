@@ -1208,7 +1208,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.2.7_192';
+      const currentVerTag = 'v5.3.0_195';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3338,12 +3338,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         return ListTile(
           leading: CircleAvatar(
             backgroundColor: log.isMissed
-                ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF450A0A) : const Color(0xFFFEE2E2))
+                ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF7F1D1D) : const Color(0xFFFECACA))
                 : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0)),
             child: Icon(
               log.isMissed ? Icons.call_missed_rounded : (log.isIncoming ? Icons.call_received_rounded : Icons.call_made_rounded),
               color: log.isMissed
-                  ? Colors.redAccent
+                  ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFF1E1E) : const Color(0xFFDC2626))
                   : (log.isIncoming
                       ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A))
                       : (Theme.of(context).brightness == Brightness.dark ? const Color(0xFF38BDF8) : const Color(0xFF0284C7))),
@@ -3558,7 +3558,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.2.7 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.3.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3577,7 +3577,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.2.7)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.3.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4215,41 +4215,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
         ),
         actions: [
           IconButton(
-            icon: Icon(
-              widget.disappearHours > 0 ? Icons.timer_rounded : Icons.timer_outlined,
-              color: widget.disappearHours > 0 ? const Color(0xFF16A34A) : _adaptiveInk(context),
-            ),
-            tooltip: tr('الرسائل ذاتية الاختفاء', 'Disappearing Messages'),
-            onPressed: () {
-              showModalBottomSheet(
-                context: context,
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-                builder: (ctx) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ListTile(title: Text(tr('الرسائل ذاتية الاختفاء (تُحذف تلقائياً لتوفير المساحة)', 'Disappearing Messages'), style: const TextStyle(fontWeight: FontWeight.bold))),
-                      for (final opt in [
-                        [0, tr('إيقاف', 'Off')],
-                        [24, tr('24 ساعة', '24 Hours')],
-                        [168, tr('7 أيام', '7 Days')],
-                        [720, tr('30 يوماً', '30 Days')],
-                      ])
-                        ListTile(
-                          leading: Icon(widget.disappearHours == opt[0] ? Icons.radio_button_checked : Icons.radio_button_off, color: _adaptiveInk(context)),
-                          title: Text(opt[1] as String),
-                          onTap: () async {
-                            Navigator.pop(ctx);
-                            await widget.onSetDisappearHours(opt[0] as int);
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-          IconButton(
             icon: Icon(Icons.videocam_rounded, color: _adaptiveInk(context)),
             tooltip: tr('مكالمة فيديو', 'Video Call'),
             onPressed: widget.onVideoCall,
@@ -4258,16 +4223,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             icon: Icon(Icons.call_rounded, color: _adaptiveInk(context)),
             tooltip: tr('مكالمة صوتية', 'Voice Call'),
             onPressed: widget.onVoiceCall,
-          ),
-          IconButton(
-            icon: const Icon(Icons.perm_media_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => PeerMediaScreen(
-                    peer: widget.peer, isArabic: ar, messages: widget.messages),
-              ),
-            ),
           ),
         ],
       ),

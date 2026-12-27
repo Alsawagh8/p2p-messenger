@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:io';
@@ -103,48 +104,87 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       await ctrl.initialize();
       _minZoom = await ctrl.getMinZoomLevel();
       _maxZoom = await ctrl.getMaxZoomLevel();
+      if (_maxZoom < _minZoom) _maxZoom = _minZoom;
       final isFront = cam.lensDirection == CameraLensDirection.front;
+      final prefs = await SharedPreferences.getInstance();
+
       if (isFront) {
         if (_savedFrontStops == null) {
-          final fStops = <double>[];
-          if (_minZoom < 0.96) {
-            fStops.add(double.parse(_minZoom.toStringAsFixed(1)));
-            fStops.add(1.0);
+          final cachedF = prefs.getStringList('cached_front_zoom_stops_v2');
+          if (cachedF != null && cachedF.isNotEmpty) {
+            _savedFrontStops = cachedF.map((e) => double.tryParse(e) ?? 1.0).toList();
           } else {
-            fStops.add(1.0);
-            if (_maxZoom >= 1.25) fStops.add(1.3);
+            final fStops = <double>[];
+            if (_minZoom < 0.96) {
+              // العدسة العريضة للمجموعة (_minZoom) + زاوية الشخص الطبيعية (1.0x)
+              fStops.add(double.parse(_minZoom.toStringAsFixed(1)));
+              fStops.add(1.0);
+            } else {
+              // زاوية واسعة للمجموعة (1.0x) + زاوية الشخص الطبيعية المتوازنة (1.10x غير مقربة للوجه)
+              fStops.add(1.0);
+              if (_maxZoom >= 1.15) fStops.add(1.10);
+            }
+            _savedFrontStops = fStops;
+            await prefs.setStringList('cached_front_zoom_stops_v2', fStops.map((e) => e.toString()).toList());
           }
-          _savedFrontStops = fStops;
         }
         _hardwareZoomStops = _savedFrontStops!;
       } else {
         if (_savedBackStops == null) {
-          List<double> bStops = [];
-          try {
-            final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': false});
-            bStops = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
-          } catch (_) {}
-          if (bStops.isEmpty) {
-            if (_minZoom < 0.85) bStops.add(double.parse(_minZoom.toStringAsFixed(1)));
-            bStops.add(1.0);
-            if (_maxZoom >= 2.0) bStops.add(2.0);
-            if (_maxZoom >= 3.0) bStops.add(3.0);
+          final cachedB = prefs.getStringList('cached_back_zoom_stops_v2');
+          if (cachedB != null && cachedB.isNotEmpty) {
+            _savedBackStops = cachedB.map((e) => double.tryParse(e) ?? 1.0).toList();
+          } else {
+            List<double> bStops = [];
+            try {
+              final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': false});
+              bStops = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
+            } catch (_) {}
+            // تصفية العدسات المكتشفة ضمن الحدود الفعلية للمستشعر (_minZoom.._maxZoom)
+            bStops = bStops.where((s) => s >= _minZoom - 0.05 && s <= _maxZoom + 0.05).toList();
+            if (_minZoom < 0.85 && !bStops.any((s) => s < 0.95)) {
+              bStops.insert(0, double.parse(_minZoom.toStringAsFixed(1)));
+            }
+            if (!bStops.contains(1.0) && _minZoom <= 1.0 && _maxZoom >= 1.0) {
+              bStops.add(1.0);
+            }
+            if ((bStops.contains(5.0) || bStops.contains(10.0)) && !bStops.contains(2.0) && _maxZoom >= 2.0) {
+              bStops.add(2.0);
+            }
+            if (bStops.length <= 1) {
+              if (_minZoom < 0.85) bStops.add(double.parse(_minZoom.toStringAsFixed(1)));
+              if (!bStops.contains(1.0)) bStops.add(1.0);
+              if (_maxZoom >= 2.0) bStops.add(2.0);
+              if (_maxZoom >= 3.0) bStops.add(3.0);
+              if (_maxZoom >= 5.0) bStops.add(5.0);
+              if (_maxZoom >= 10.0) bStops.add(10.0);
+            }
+            bStops = bStops.toSet().toList()..sort();
+            _savedBackStops = bStops;
+            await prefs.setStringList('cached_back_zoom_stops_v2', bStops.map((e) => e.toString()).toList());
           }
-          // If device has 5x/10x periscope (flagship), include 2x intermediate; if 3-lens 30x phone, keep exact physical stops
-          if ((bStops.contains(5.0) || bStops.contains(10.0)) && !bStops.contains(2.0)) {
-            final idx1 = bStops.indexOf(1.0);
-            if (idx1 >= 0) bStops.insert(idx1 + 1, 2.0);
-          }
-          _savedBackStops = bStops;
         }
         _hardwareZoomStops = _savedBackStops!;
       }
-      if (_maxZoom < _minZoom) _maxZoom = _minZoom;
-      _zoomNotifier.value = (_minZoom <= 1.0 && _maxZoom >= 1.0) ? 1.0 : _minZoom;
-      try { await ctrl.setZoomLevel(_zoomNotifier.value); } catch (_) {}
+
+      // اختيار العدسة الافتراضية: الشخص الواحد (last stop) للأمامية، و 1.0x للخلفية
+      final double initialTarget = isFront
+          ? (_hardwareZoomStops.isNotEmpty ? _hardwareZoomStops.last : 1.0)
+          : ((_minZoom <= 1.0 && _maxZoom >= 1.0) ? 1.0 : _minZoom);
+      final clampedInitial = initialTarget.clamp(_minZoom, _maxZoom);
+      _zoomNotifier.value = clampedInitial;
+      try { await ctrl.setZoomLevel(clampedInitial); } catch (_) {}
       try { await ctrl.setFlashMode(_flashMode); } catch (_) {}
       if (!mounted) { await ctrl.dispose(); return; }
       setState(() { _controller = ctrl; _initError = null; });
+      // تأكيد ثانٍ بعد 140ms لضمان استقرار المستشعر على العدسة المحددة (1x / الشخص) وعدم بقائه على الواسعة
+      Future.delayed(const Duration(milliseconds: 140), () async {
+        if (!mounted || _controller != ctrl || !ctrl.value.isInitialized) return;
+        try {
+          await ctrl.setZoomLevel(clampedInitial);
+          _zoomNotifier.value = clampedInitial;
+        } catch (_) {}
+      });
     } catch (e) {
       if (mounted) setState(() => _initError = e.toString());
     }
