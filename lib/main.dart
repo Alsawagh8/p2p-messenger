@@ -4763,9 +4763,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             final isGrpAudio = widget.peer.nodeId.startsWith('GRP_');
                             final senderClean = m.isMe
                                 ? (tr('أنت', 'You'))
-                                : (m.text.contains('
-') ? m.text.split('
-').first.trim() : (m.text.trim().isNotEmpty ? m.text.trim() : widget.peer.name));
+                                : (m.text.contains('\n') ? m.text.split('\n').first.trim() : (m.text.trim().isNotEmpty ? m.text.trim() : widget.peer.name));
                             String speakerAvatar = '';
                             if (m.isMe) {
                               speakerAvatar = widget.myAvatarPath;
