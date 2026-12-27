@@ -131,7 +131,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         _hardwareZoomStops = _savedFrontStops!;
       } else {
         if (_savedBackStops == null) {
-          final cachedB = prefs.getStringList('cached_back_zoom_stops_v2');
+          final cachedB = prefs.getStringList('cached_back_zoom_stops_v3');
           if (cachedB != null && cachedB.isNotEmpty) {
             _savedBackStops = cachedB.map((e) => double.tryParse(e) ?? 1.0).toList();
           } else {
@@ -140,7 +140,6 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
               final rawStops = await const MethodChannel('p2p_direct/native').invokeMethod<List<dynamic>>('getCameraZoomStops', {'isFront': false});
               bStops = rawStops?.map((e) => (e as num).toDouble()).toList() ?? [];
             } catch (_) {}
-            // تصفية العدسات المكتشفة ضمن الحدود الفعلية للمستشعر (_minZoom.._maxZoom)
             bStops = bStops.where((s) => s >= _minZoom - 0.05 && s <= _maxZoom + 0.05).toList();
             if (_minZoom < 0.85 && !bStops.any((s) => s < 0.95)) {
               bStops.insert(0, double.parse(_minZoom.toStringAsFixed(1)));
@@ -150,6 +149,9 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
             }
             if ((bStops.contains(5.0) || bStops.contains(10.0)) && !bStops.contains(2.0) && _maxZoom >= 2.0) {
               bStops.add(2.0);
+            }
+            if (bStops.contains(5.0) && !bStops.contains(10.0) && _maxZoom >= 10.0) {
+              bStops.add(10.0);
             }
             if (bStops.length <= 1) {
               if (_minZoom < 0.85) bStops.add(double.parse(_minZoom.toStringAsFixed(1)));
@@ -161,7 +163,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
             }
             bStops = bStops.toSet().toList()..sort();
             _savedBackStops = bStops;
-            await prefs.setStringList('cached_back_zoom_stops_v2', bStops.map((e) => e.toString()).toList());
+            await prefs.setStringList('cached_back_zoom_stops_v3', bStops.map((e) => e.toString()).toList());
           }
         }
         _hardwareZoomStops = _savedBackStops!;
@@ -177,14 +179,18 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       try { await ctrl.setFlashMode(_flashMode); } catch (_) {}
       if (!mounted) { await ctrl.dispose(); return; }
       setState(() { _controller = ctrl; _initError = null; });
-      // تأكيد ثانٍ بعد 140ms لضمان استقرار المستشعر على العدسة المحددة (1x / الشخص) وعدم بقائه على الواسعة
-      Future.delayed(const Duration(milliseconds: 140), () async {
-        if (!mounted || _controller != ctrl || !ctrl.value.isInitialized) return;
-        try {
-          await ctrl.setZoomLevel(clampedInitial);
-          _zoomNotifier.value = clampedInitial;
-        } catch (_) {}
-      });
+      // إجبار CameraX CaptureSession بعد ربط سطح المعاينة على تطبيق نسبة التكبير الحقيقية (1x / الشخص) وعدم البقاء على الواسعة
+      for (final delayMs in [160, 420]) {
+        Future.delayed(Duration(milliseconds: delayMs), () async {
+          if (!mounted || _controller != ctrl || !ctrl.value.isInitialized) return;
+          try {
+            final nudge = (clampedInitial + 0.002).clamp(_minZoom, _maxZoom);
+            await ctrl.setZoomLevel(nudge);
+            await ctrl.setZoomLevel(clampedInitial);
+            _zoomNotifier.value = clampedInitial;
+          } catch (_) {}
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _initError = e.toString());
     }
