@@ -71,6 +71,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   bool _disposed = false;
   int _seconds = 0;
   Timer? _callTimer;
+  Timer? _ringbackTimer;
 
   @override
   void initState() {
@@ -252,6 +253,13 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
       await widget.onSendSignal('CALL_OFFER', offerPayload);
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playChatBeep', {'isSend': false}));
+      _ringbackTimer?.cancel();
+      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 2400), (_) {
+        if (!_disposed && !_connected) {
+          unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playChatBeep', {'isSend': false}));
+        }
+      });
       for (int i = 1; i <= 2; i++) {
         Future.delayed(Duration(milliseconds: 1200 * i), () {
           if (!_disposed && !_connected) {
@@ -428,6 +436,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   void _markConnected() {
     if (_connected || _disposed) return;
+    _ringbackTimer?.cancel();
+    _ringbackTimer = null;
     WebRtcCallBus.instance.wasAnswered = true;
     unawaited(Helper.setSpeakerphoneOn(_speakerOn));
     setState(() {
@@ -442,6 +452,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _hangup({required bool notifyPeer}) async {
     if (_disposed) return;
+    _ringbackTimer?.cancel();
+    _ringbackTimer = null;
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
     if (notifyPeer) {
       unawaited(widget.onSendSignal('CALL_END', {}));

@@ -471,7 +471,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v5.8.3_238)');
+  DirectDiagLog.instance.log('APP', 'App started (v5.8.4_239)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1616,7 +1616,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.8.3_238';
+      const currentVerTag = 'v5.8.4_239';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2392,7 +2392,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           if (mounted && _lastSendErr.isNotEmpty) setState(() => _lastSendErr = '');
           return true;
         }
-        if (mounted) setState(() => _lastSendErr = (res['error'] ?? 'send_failed').toString());
+        final errStr = (res['error'] ?? 'send_failed').toString();
+        DirectDiagLog.instance.log('TX_ERR', 'peer=${peer.name} err=$errStr');
+        if (mounted) setState(() => _lastSendErr = errStr);
       } catch (e) {
         if (mounted) setState(() => _lastSendErr = e.toString());
       }
@@ -3279,7 +3281,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ),
       );
       unawaited(_saveLocalData());
-      unawaited(_nativeCh.invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': !_appIsInForeground}));
+      final wasOutsideGrp = !_appIsInForeground;
+      unawaited(_nativeCh.invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': wasOutsideGrp}));
       unawaited(_showIncomingCallNotification(displayTitle, isVideo));
       if (mounted) setState(() {});
       final allGrpMembers = <String, PeerContact>{};
@@ -3317,6 +3320,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       ).then((_) {
         GroupCallBus.instance.isScreenOpen = false;
         _stopIncomingCallRingLoop();
+        unawaited(_nativeCh.invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOutsideGrp}));
+        if (wasOutsideGrp) {
+          unawaited(SystemNavigator.pop());
+        }
         unawaited(_startIrohInternetEngine());
       });
       return;
@@ -4297,7 +4304,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.3');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.4');
                     },
                   ),
                   IconButton(
@@ -4424,7 +4431,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.8.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.8.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4443,7 +4450,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.8.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.8.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
