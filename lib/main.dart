@@ -220,6 +220,7 @@ class ChatMessage {
   final String? fileName;
   final String? filePath;
   final int timestampMs;
+  bool sentToNet;
   bool delivered;
   String? reaction;
 
@@ -231,6 +232,7 @@ class ChatMessage {
     this.fileName,
     this.filePath,
     required this.timestampMs,
+    this.sentToNet = false,
     this.delivered = false,
     this.reaction,
   });
@@ -1544,7 +1546,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.7.2_230';
+      const currentVerTag = 'v5.7.3_231';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2447,12 +2449,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _contacts[peer.nodeId] = peer;
       _messages.add(msg);
     });
-    if (_chatSoundsEnabled) {
-      unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': true}));
-    }
     await _saveLocalData();
     unawaited(_sendAnonymousWakePing(peer.nodeId));
-    await _transmitMessage(peer, msg);
+    final okSent = await _transmitMessage(peer, msg);
+    if (okSent && !msg.sentToNet) {
+      msg.sentToNet = true;
+      if (_chatSoundsEnabled) {
+        unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': true}));
+      }
+      await _saveLocalData();
+      _messagesRevision.value++;
+      if (mounted) setState(() {});
+    }
   }
 
   String _buildCompactQrPayload() {
@@ -3111,9 +3119,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           roomId: roomId,
           groupId: groupPeer.nodeId,
           groupName: groupPeer.name,
+          groupAvatarPath: groupPeer.avatarPath,
           myNodeId: _myNodeId,
           myName: _myName,
           members: membersMap,
+          allGroupMembers: membersMap,
           isIncoming: false,
           isVideo: isVideo,
           isArabic: ar,
@@ -3163,19 +3173,28 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ),
       );
       unawaited(_saveLocalData());
-      if (!_appIsInForeground) {
-        unawaited(_showIncomingCallNotification(displayTitle, isVideo));
-      }
+      unawaited(_nativeCh.invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': !_appIsInForeground}));
+      unawaited(_showIncomingCallNotification(displayTitle, isVideo));
       if (mounted) setState(() {});
+      final allGrpMembers = <String, PeerContact>{};
+      final grpObj = _contacts[groupId];
+      if (grpObj != null) {
+        for (final mid in grpObj.irohId.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty && e != _myNodeId)) {
+          if (_contacts.containsKey(mid)) allGrpMembers[mid] = _contacts[mid]!;
+        }
+      }
+      allGrpMembers.addAll(membersMap);
       Navigator.of(context, rootNavigator: true).push(
         MaterialPageRoute(
           builder: (_) => GroupWebRtcCallScreen(
             roomId: roomId,
             groupId: groupId,
             groupName: displayTitle,
+            groupAvatarPath: grpObj?.avatarPath ?? '',
             myNodeId: _myNodeId,
             myName: _myName,
             members: membersMap,
+            allGroupMembers: allGrpMembers,
             isIncoming: true,
             isVideo: isVideo,
             isArabic: ar,
@@ -3413,6 +3432,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     }
                   } : null,
                   typingUserName: _typingUsers[peer.nodeId],
+                  typingListenable: _messagesRevision,
+                  typingLookup: () => _typingUsers[peer.nodeId],
                   onTyping: () {
                     if (peer.nodeId.startsWith('GRP_')) {
                       for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
@@ -3517,7 +3538,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                             Icon(
                               lastMsg.delivered
                                   ? Icons.done_all_rounded
-                                  : Icons.access_time_rounded,
+                                  : (lastMsg.sentToNet ? Icons.done_rounded : Icons.access_time_rounded),
                               size: 16,
                               color: lastMsg.delivered
                                   ? const Color(0xFF3B82F6)
@@ -4233,7 +4254,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.7.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.7.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4252,7 +4273,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.7.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.7.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4366,6 +4387,7 @@ class AudioBubblePlayer extends StatefulWidget {
   final String avatarPath;
   final String senderInitial;
   final String sentTimeText;
+  final bool sentToNet;
   final bool delivered;
 
   const AudioBubblePlayer({
@@ -4575,7 +4597,7 @@ class _AudioBubblePlayerState extends State<AudioBubblePlayer> {
                   if (widget.isMe) ...[
                     const SizedBox(width: 3),
                     Icon(
-                      widget.delivered ? Icons.done_all_rounded : Icons.done_rounded,
+                      widget.delivered ? Icons.done_all_rounded : (widget.sentToNet ? Icons.done_rounded : Icons.access_time_rounded),
                       size: 14,
                       color: widget.delivered
                           ? (isDark ? const Color(0xFF38BDF8) : const Color(0xFF0F172A))
@@ -4613,6 +4635,8 @@ class DirectChatScreen extends StatefulWidget {
   final Future<void> Function(String memberId)? onKickGroupMember;
   final Future<void> Function(bool locked, String quietHours)? onUpdateGroupSettings;
   final String? typingUserName;
+  final ValueListenable<int>? typingListenable;
+  final String? Function()? typingLookup;
   final VoidCallback? onTyping;
   final Future<void> Function(PeerContact target, String filePath, String fileName)
       onForwardToPeer;
@@ -4641,6 +4665,8 @@ class DirectChatScreen extends StatefulWidget {
     this.onKickGroupMember,
     this.onUpdateGroupSettings,
     this.typingUserName,
+    this.typingListenable,
+    this.typingLookup,
     this.onTyping,
     required this.onForwardToPeer,
     required this.onSend,
@@ -5304,6 +5330,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               avatarPath: speakerAvatar,
                               senderInitial: senderClean.isNotEmpty ? senderClean : widget.peer.name,
                               sentTimeText: _fmtTime(m.timestampMs),
+                              sentToNet: m.sentToNet,
                               delivered: m.delivered,
                             );
                           })
@@ -5512,7 +5539,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               Icon(
                                 m.delivered
                                     ? Icons.done_all_rounded
-                                    : Icons.done_rounded,
+                                    : (m.sentToNet ? Icons.done_rounded : Icons.access_time_rounded),
                                 size: 16,
                                 color: m.delivered
                                     ? (Theme.of(context).brightness == Brightness.dark
@@ -5555,20 +5582,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               },
             ),
           ),
-          if (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: 14, bottom: 6),
-                child: _TypingDotsBubble(
-                  label: widget.peer.nodeId.startsWith('GRP_') ? widget.typingUserName! : '',
+          ValueListenableBuilder<int>(
+            valueListenable: widget.typingListenable ?? ValueNotifier<int>(0),
+            builder: (_, __, ___) {
+              final activeTyper = widget.typingLookup?.call() ?? widget.typingUserName;
+              if (activeTyper == null || activeTyper.isEmpty) return const SizedBox.shrink();
+              return Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 14, bottom: 6),
+                  child: _TypingDotsBubble(
+                    label: widget.peer.nodeId.startsWith('GRP_') ? activeTyper : '',
+                  ),
                 ),
-              ),
-            ),
-          if (widget.typingUserName != null && widget.typingUserName!.isNotEmpty)
-            _TypingDotsBubble(
-              senderName: widget.peer.nodeId.startsWith('GRP_') ? widget.typingUserName : null,
-            ),
+              );
+            },
+          ),
           if (widget.peer.nodeId.startsWith('GRP_') && !widget.isGroupAdmin && widget.isGroupLocked)
             SafeArea(
               child: Container(
@@ -7316,9 +7345,11 @@ class GroupWebRtcCallScreen extends StatefulWidget {
   final String roomId;
   final String groupId;
   final String groupName;
+  final String groupAvatarPath;
   final String myNodeId;
   final String myName;
   final Map<String, PeerContact> members;
+  final Map<String, PeerContact> allGroupMembers;
   final bool isIncoming;
   final bool isVideo;
   final bool isArabic;
@@ -7329,9 +7360,11 @@ class GroupWebRtcCallScreen extends StatefulWidget {
     required this.roomId,
     required this.groupId,
     required this.groupName,
+    this.groupAvatarPath = '',
     required this.myNodeId,
     required this.myName,
     required this.members,
+    this.allGroupMembers = const {},
     required this.isIncoming,
     required this.isVideo,
     required this.isArabic,
@@ -7349,6 +7382,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   final Map<String, RTCPeerConnection> _pcs = {};
   final Map<String, RTCVideoRenderer> _remoteRenderers = {};
   final Map<String, PeerContact> _activePeers = {};
+  final Map<String, int> _ringStartedAtMs = {};
   final Map<String, List<RTCIceCandidate>> _pendingIce = {};
   final Set<String> _connectedPeerIds = {};
   bool _answered = false;
@@ -7366,7 +7400,12 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   void initState() {
     super.initState();
     _camEnabled = widget.isVideo;
+    final now = DateTime.now().millisecondsSinceEpoch;
     _activePeers.addAll(widget.members);
+    for (final id in widget.members.keys) {
+      _ringStartedAtMs[id] = now;
+    }
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': widget.isIncoming}));
     unawaited(WakelockPlus.enable());
     GroupCallBus.instance.attach(_onSignal);
     unawaited(_initMediaAndCall());
@@ -7399,12 +7438,22 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       _answered = true;
       _startCallClock();
       _broadcastRingToMembers();
-      _ringRepeatTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      _ringRepeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
         if (!mounted) return;
-        if (_connectedPeerIds.length < _activePeers.length && _elapsedSec < 32) {
-          _broadcastRingToMembers();
-        } else {
-          _ringRepeatTimer?.cancel();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        final expired = _activePeers.keys
+            .where((id) => !_connectedPeerIds.contains(id) && (now - (_ringStartedAtMs[id] ?? now)) >= 30000)
+            .toList();
+        if (expired.isNotEmpty) {
+          for (final eid in expired) {
+            _activePeers.remove(eid);
+            _ringStartedAtMs.remove(eid);
+          }
+          if (mounted) setState(() {});
+        }
+        final stillRinging = _activePeers.keys.where((id) => !_connectedPeerIds.contains(id)).toList();
+        if (stillRinging.isNotEmpty) {
+          _broadcastRingToMembers(onlyIds: stillRinging);
         }
       });
     } else {
@@ -7412,9 +7461,12 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     }
   }
 
-  void _broadcastRingToMembers() {
+  void _broadcastRingToMembers({List<String>? onlyIds}) {
     final allParticipantIds = [widget.myNodeId, ..._activePeers.keys].take(maxParticipants).toList();
-    for (final p in _activePeers.values.take(maxParticipants - 1)) {
+    final targets = onlyIds != null
+        ? onlyIds.map((id) => _activePeers[id]).whereType<PeerContact>()
+        : _activePeers.values.take(maxParticipants - 1);
+    for (final p in targets) {
       unawaited(widget.onSendToMember(p, 'GRP_CALL_RING', {
         'roomId': widget.roomId,
         'groupId': widget.groupId,
@@ -7423,6 +7475,58 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         'participants': allParticipantIds,
       }));
     }
+  }
+
+  Future<void> _inviteMemberDuringCall(PeerContact member) async {
+    if (_activePeers.length >= maxParticipants - 1) return;
+    _activePeers[member.nodeId] = member;
+    _ringStartedAtMs[member.nodeId] = DateTime.now().millisecondsSinceEpoch;
+    if (mounted) setState(() {});
+    _broadcastRingToMembers(onlyIds: [member.nodeId]);
+  }
+
+  void _showAddParticipantSheet() {
+    final candidates = widget.allGroupMembers.values
+        .where((p) => p.nodeId != widget.myNodeId && !_activePeers.containsKey(p.nodeId))
+        .toList();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF131D29),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr('إضافة عضو للمكالمة', 'Add Member to Call'), style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              if (candidates.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(tr('جميع أعضاء المجموعة موجودون في المكالمة بالفعل', 'All group members are already in the call'), style: const TextStyle(color: Colors.white70)),
+                )
+              else
+                for (final m in candidates)
+                  ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: const Color(0xFF1E293B),
+                      backgroundImage: (m.avatarPath.isNotEmpty && File(m.avatarPath).existsSync()) ? FileImage(File(m.avatarPath)) : null,
+                      child: (m.avatarPath.isEmpty || !File(m.avatarPath).existsSync()) ? Text(m.name.isNotEmpty ? m.name[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white)) : null,
+                    ),
+                    title: Text(m.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    trailing: const Icon(Icons.call_made_rounded, color: Color(0xFF34D399)),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      unawaited(_inviteMemberDuringCall(m));
+                    },
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _startCallClock() {
@@ -7654,7 +7758,52 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final totalCount = (1 + _activePeers.length).clamp(1, maxParticipants);
+    if (!_answered && widget.isIncoming) {
+      final hasGrpAv = widget.groupAvatarPath.isNotEmpty && File(widget.groupAvatarPath).existsSync();
+      return Scaffold(
+        backgroundColor: const Color(0xFF090F16),
+        body: SafeArea(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const SizedBox(height: 36),
+              Column(
+                children: [
+                  CircleAvatar(
+                    radius: 54,
+                    backgroundColor: const Color(0xFF1E293B),
+                    backgroundImage: hasGrpAv ? FileImage(File(widget.groupAvatarPath)) : null,
+                    child: hasGrpAv ? null : const Icon(Icons.groups_rounded, color: Color(0xFF34D399), size: 52),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(widget.groupName, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+                  const SizedBox(height: 8),
+                  Text(
+                    widget.isVideo ? tr('مكالمة فيديو جماعية واردة...', 'Incoming group video call...') : tr('مكالمة صوتية جماعية واردة...', 'Incoming group voice call...'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 15),
+                  ),
+                ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 44),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    FloatingActionButton.large(heroTag: 'grp_decline', backgroundColor: Colors.redAccent, onPressed: _hangUpAndClose, child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 32)),
+                    FloatingActionButton.large(heroTag: 'grp_accept', backgroundColor: const Color(0xFF10B981), onPressed: _acceptIncomingGroupCall, child: Icon(widget.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: Colors.white, size: 32)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final connectedPeers = _activePeers.values.where((p) => _connectedPeerIds.contains(p.nodeId)).toList()
+      ..sort((a, b) => (_remoteRenderers[a.nodeId]?.srcObject != null ? 0 : 1).compareTo(_remoteRenderers[b.nodeId]?.srcObject != null ? 0 : 1));
+    final ringingPeers = _activePeers.values.where((p) => !_connectedPeerIds.contains(p.nodeId)).toList();
+
     final tiles = <Widget>[
       _buildParticipantTile(
         name: '${tr('أنت', 'You')} (${widget.myName})',
@@ -7664,17 +7813,18 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         isMirror: _frontCam,
         isConnected: true,
       ),
-      for (final p in _activePeers.values.take(maxParticipants - 1))
+      for (final p in connectedPeers)
         _buildParticipantTile(
           name: p.name,
           avatarPath: p.avatarPath,
           renderer: _remoteRenderers[p.nodeId],
           hasVideo: widget.isVideo && (_remoteRenderers[p.nodeId]?.srcObject != null),
           isMirror: false,
-          isConnected: _connectedPeerIds.contains(p.nodeId),
+          isConnected: true,
         ),
     ];
 
+    final totalCount = tiles.length;
     final crossAxisCount = tiles.length <= 2 ? 1 : (tiles.length <= 6 ? 2 : 3);
 
     return Scaffold(
@@ -7699,15 +7849,16 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          _answered
-                              ? '${_fmtDuration(_elapsedSec)} • $totalCount / $maxParticipants ${tr('مشاركين', 'participants')}'
-                              : (widget.isVideo
-                                  ? tr('مكالمة فيديو جماعية واردة...', 'Incoming group video call...')
-                                  : tr('مكالمة صوتية جماعية واردة...', 'Incoming group voice call...')),
+                          '${_fmtDuration(_elapsedSec)} • $totalCount / $maxParticipants ${tr('متصلون', 'connected')}',
                           style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                         ),
                       ],
                     ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white),
+                    tooltip: tr('إضافة عضو للمكالمة', 'Add Member'),
+                    onPressed: _showAddParticipantSheet,
                   ),
                 ],
               ),
@@ -7727,6 +7878,43 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                 ),
               ),
             ),
+            if (ringingPeers.isNotEmpty)
+              SizedBox(
+                height: 88,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  scrollDirection: Axis.horizontal,
+                  itemCount: ringingPeers.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) {
+                    final rp = ringingPeers[i];
+                    final hasF = rp.avatarPath.isNotEmpty && File(rp.avatarPath).existsSync();
+                    return Container(
+                      width: 108,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF131D29),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          CircleAvatar(
+                            radius: 15,
+                            backgroundColor: const Color(0xFF1E293B),
+                            backgroundImage: hasF ? FileImage(File(rp.avatarPath)) : null,
+                            child: hasF ? null : Text(rp.name.isNotEmpty ? rp.name[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(rp.name, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text(tr('يرنّ...', 'Ringing...'), style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
               child: !_answered && widget.isIncoming
