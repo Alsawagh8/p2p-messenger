@@ -109,20 +109,24 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       });
     }
 
-    Future.delayed(const Duration(milliseconds: 220), () {
-      if (!_disposed) _initWebRtc();
-    });
+    unawaited(_initWebRtc());
   }
 
   Future<void> _initWebRtc() async {
-    final micStatus = await Permission.microphone.request();
-    if (!micStatus.isGranted) return;
-    if (widget.isVideo) {
-      await Permission.camera.request();
+    await Future.wait([
+      _localRenderer.initialize(),
+      _remoteRenderer.initialize(),
+    ]);
+    var micGranted = await Permission.microphone.isGranted;
+    if (!micGranted) {
+      micGranted = (await Permission.microphone.request()).isGranted;
     }
-
-    await _localRenderer.initialize();
-    await _remoteRenderer.initialize();
+    if (!micGranted) return;
+    if (widget.isVideo) {
+      if (!await Permission.camera.isGranted) {
+        await Permission.camera.request();
+      }
+    }
 
     final config = <String, dynamic>{
       'iceServers': [
@@ -233,7 +237,12 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       }
     };
 
-    if (!widget.isIncoming) {
+    if (widget.isIncoming) {
+      try {
+        await _attachLocalMedia(enableVideo: widget.isVideo);
+        _localStream?.getAudioTracks().forEach((t) => t.enabled = false);
+      } catch (_) {}
+    } else {
       try {
         await _attachLocalMedia(enableVideo: widget.isVideo);
       } catch (_) {}
@@ -382,6 +391,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   }
 
   Future<void> _answerIncomingCall() async {
+    _localStream?.getAudioTracks().forEach((t) => t.enabled = !_muted);
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
     int waitMs = 0;
     while (_pc == null && !_disposed && waitMs < 2500) {
