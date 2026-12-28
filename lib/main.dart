@@ -1543,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.5.9_224';
+      const currentVerTag = 'v5.6.0_225';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -4090,7 +4090,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.5.9 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.6.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4109,7 +4109,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.5.9)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.6.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5085,8 +5085,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           GestureDetector(
                             onTap: () => Navigator.push(
                               context,
-                              MaterialPageRoute(
-                                builder: (_) => FullscreenImageViewer(
+                              PageRouteBuilder(
+                                opaque: false,
+                                transitionDuration: const Duration(milliseconds: 200),
+                                reverseTransitionDuration: const Duration(milliseconds: 180),
+                                transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+                                pageBuilder: (_, __, ___) => FullscreenImageViewer(
                                   imagePath: m.filePath!,
                                   senderName: m.isMe ? (tr('أنت', 'You')) : widget.peer.name,
                                   sentTime: _fmtTime(m.timestampMs),
@@ -5171,8 +5175,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               }
                               Navigator.push(
                                 context,
-                                MaterialPageRoute(
-                                  builder: (_) => FullscreenVideoPlayer(
+                                PageRouteBuilder(
+                                  opaque: false,
+                                  transitionDuration: const Duration(milliseconds: 200),
+                                  reverseTransitionDuration: const Duration(milliseconds: 180),
+                                  transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+                                  pageBuilder: (_, __, ___) => FullscreenVideoPlayer(
                                     videoPath: vPath,
                                     senderName: m.isMe ? (tr('أنت', 'You')) : widget.peer.name,
                                     sentTime: _fmtTime(m.timestampMs),
@@ -6434,6 +6442,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   final TextEditingController _replyCtrl = TextEditingController();
   bool _showReactionPicker = false;
   String? _activeReaction;
+  double _dragDy = 0.0;
 
   @override
   void initState() {
@@ -6605,8 +6614,10 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
+    final bgAlpha = (1.0 - (_dragDy / 420.0)).clamp(0.15, 1.0);
+    final dragScale = (1.0 - (_dragDy / 950.0)).clamp(0.72, 1.0);
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.black.withValues(alpha: bgAlpha),
       appBar: AppBar(
         backgroundColor: Colors.black87,
         foregroundColor: Colors.white,
@@ -6644,9 +6655,15 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             children: [
               Expanded(
                 child: GestureDetector(
+                  onVerticalDragUpdate: (details) {
+                    final next = (_dragDy + details.delta.dy).clamp(0.0, 500.0);
+                    if (next != _dragDy) setState(() => _dragDy = next);
+                  },
                   onVerticalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0) > 350) {
+                    if (_dragDy > 115 || (details.primaryVelocity ?? 0) > 480) {
                       Navigator.of(context).pop();
+                    } else if (_dragDy != 0.0) {
+                      setState(() => _dragDy = 0.0);
                     }
                   },
                   onTap: () {
@@ -6654,11 +6671,17 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                       setState(() => _showReactionPicker = false);
                     }
                   },
-                  child: Center(
-                    child: InteractiveViewer(
+                  child: Transform.translate(
+                    offset: Offset(0, _dragDy),
+                    child: Transform.scale(
+                      scale: dragScale,
+                      child: Center(
+                        child: InteractiveViewer(
                       minScale: 0.5,
                       maxScale: 4.5,
                       child: Image.file(File(widget.imagePath)),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -6805,6 +6828,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   bool _muted = false;
   bool _showOverlay = true;
   bool _forcedLandscape = false;
+  double _dragDy = 0.0;
   Timer? _hideTimer;
 
   void _resetHideTimer() {
@@ -6857,23 +6881,35 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
+    final bgAlpha = (1.0 - (_dragDy / 420.0)).clamp(0.15, 1.0);
+    final dragScale = (1.0 - (_dragDy / 950.0)).clamp(0.72, 1.0);
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: Colors.black.withValues(alpha: bgAlpha),
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onVerticalDragUpdate: (details) {
+          final next = (_dragDy + details.delta.dy).clamp(0.0, 500.0);
+          if (next != _dragDy) setState(() => _dragDy = next);
+        },
         onVerticalDragEnd: (details) {
-          if ((details.primaryVelocity ?? 0) > 350) {
+          if (_dragDy > 115 || (details.primaryVelocity ?? 0) > 480) {
             Navigator.of(context).pop();
+          } else if (_dragDy != 0.0) {
+            setState(() => _dragDy = 0.0);
           }
         },
         onTap: () {
           setState(() => _showOverlay = !_showOverlay);
           if (_showOverlay) _resetHideTimer();
         },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
+        child: Transform.translate(
+          offset: Offset(0, _dragDy),
+          child: Transform.scale(
+            scale: dragScale,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Center(
               child: _ready
                   ? AspectRatio(
                       aspectRatio: _ctrl.value.aspectRatio > 0 ? _ctrl.value.aspectRatio : 16 / 9,
@@ -7002,7 +7038,9 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                   ),
                 ),
               ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
