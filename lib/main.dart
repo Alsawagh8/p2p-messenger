@@ -1543,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.6.2_227';
+      const currentVerTag = 'v5.7.0_228';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1799,6 +1799,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       if (kind.startsWith('CALL_')) {
         _handleWebRtcSignal(kind, fromId, fromName, decMap);
+        return;
+      }
+      if (kind.startsWith('GRP_CALL_')) {
+        _handleGroupWebRtcSignal(kind, fromId, fromName, decMap);
         return;
       }
       if (kind == 'GRP_AVATAR') {
@@ -2762,7 +2766,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             ? FloatingActionButton(backgroundColor: const Color(0xFF047857), foregroundColor: Colors.white, onPressed: _showNewChatSheet, child: const Icon(Icons.add_rounded, size: 28))
             : null,
         bottomNavigationBar: NavigationBar(
-          indicatorColor: const Color(0xFFE2E8F0),
+          indicatorColor: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF1D4ED8).withValues(alpha: 0.42)
+              : const Color(0xFFBFDBFE),
           selectedIndex: _tabIndex,
           onDestinationSelected: (i) {
             setState(() {
@@ -3065,7 +3071,138 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
   }
 
+  final Set<String> _handledGroupCallIds = <String>{};
+
+  void _startGroupWebRtcCall(PeerContact groupPeer, bool isVideo) {
+    if (WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) return;
+    final memberIds = (_groupMembers[groupPeer.nodeId] ?? const <String>[])
+        .where((id) => id != _myNodeId && _contacts.containsKey(id))
+        .take(9)
+        .toList();
+    if (memberIds.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('لا يوجد أعضاء متاحون في المجموعة حالياً', 'No group members available right now'))),
+      );
+      return;
+    }
+    final roomId = 'gcall_${groupPeer.nodeId}_${DateTime.now().millisecondsSinceEpoch}';
+    GroupCallBus.instance.isScreenOpen = true;
+    unawaited(_startIrohInternetEngine());
+    _callLogs.insert(
+      0,
+      CallLogItem(
+        id: '${DateTime.now().millisecondsSinceEpoch}',
+        peerNodeId: groupPeer.nodeId,
+        peerName: groupPeer.name,
+        isVideo: isVideo,
+        isIncoming: false,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    unawaited(_saveLocalData());
+    final membersMap = <String, PeerContact>{
+      for (final id in memberIds) id: _contacts[id]!,
+    };
+    Navigator.of(context, rootNavigator: true).push(
+      MaterialPageRoute(
+        builder: (_) => GroupWebRtcCallScreen(
+          roomId: roomId,
+          groupId: groupPeer.nodeId,
+          groupName: groupPeer.name,
+          myNodeId: _myNodeId,
+          myName: _myName,
+          members: membersMap,
+          isIncoming: false,
+          isVideo: isVideo,
+          isArabic: ar,
+          onSendToMember: (targetPeer, sigKind, payload) => _sendControlSignal(targetPeer, sigKind, payload),
+        ),
+      ),
+    ).then((_) {
+      GroupCallBus.instance.isScreenOpen = false;
+      _stopIncomingCallRingLoop();
+      unawaited(_startIrohInternetEngine());
+    });
+  }
+
+  void _handleGroupWebRtcSignal(String kind, String fromId, String fromName, Map<String, dynamic> data) {
+    final roomId = (data['roomId'] ?? '').toString();
+    final groupId = (data['groupId'] ?? '').toString();
+    final groupName = (data['groupName'] ?? '').toString();
+    if (kind == 'GRP_CALL_RING') {
+      if (roomId.isEmpty || _handledGroupCallIds.contains(roomId)) return;
+      _handledGroupCallIds.add(roomId);
+      if (_handledGroupCallIds.length > 40) {
+        _handledGroupCallIds.remove(_handledGroupCallIds.first);
+      }
+      if (WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) return;
+      final isVideo = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      final rawParticipants = (data['participants'] is List) ? List<String>.from(data['participants']) : <String>[];
+      final allIds = <String>{fromId, ...rawParticipants}..remove(_myNodeId);
+      final membersMap = <String, PeerContact>{};
+      for (final id in allIds.take(9)) {
+        if (_contacts.containsKey(id)) {
+          membersMap[id] = _contacts[id]!;
+        } else if (id == fromId) {
+          membersMap[id] = PeerContact(nodeId: fromId, name: fromName.isNotEmpty ? fromName : 'Member', publicKeyB64: '');
+        }
+      }
+      GroupCallBus.instance.isScreenOpen = true;
+      final displayTitle = groupName.isNotEmpty ? groupName : (_contacts[groupId]?.name ?? fromName);
+      _callLogs.insert(
+        0,
+        CallLogItem(
+          id: '${DateTime.now().millisecondsSinceEpoch}',
+          peerNodeId: groupId.isNotEmpty ? groupId : fromId,
+          peerName: displayTitle,
+          isVideo: isVideo,
+          isIncoming: true,
+          timestampMs: DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+      unawaited(_saveLocalData());
+      if (!_appIsInForeground) {
+        unawaited(_showIncomingCallNotification(displayTitle, isVideo));
+      }
+      if (mounted) setState(() {});
+      Navigator.of(context, rootNavigator: true).push(
+        MaterialPageRoute(
+          builder: (_) => GroupWebRtcCallScreen(
+            roomId: roomId,
+            groupId: groupId,
+            groupName: displayTitle,
+            myNodeId: _myNodeId,
+            myName: _myName,
+            members: membersMap,
+            isIncoming: true,
+            isVideo: isVideo,
+            isArabic: ar,
+            onSendToMember: (targetPeer, sigKind, payload) {
+              if (sigKind == 'GRP_CALL_JOIN' || sigKind == 'GRP_CALL_LEAVE') {
+                _stopIncomingCallRingLoop();
+              }
+              return _sendControlSignal(targetPeer, sigKind, payload);
+            },
+          ),
+        ),
+      ).then((_) {
+        GroupCallBus.instance.isScreenOpen = false;
+        _stopIncomingCallRingLoop();
+        unawaited(_startIrohInternetEngine());
+      });
+      return;
+    }
+    if (kind == 'GRP_CALL_LEAVE' && !GroupCallBus.instance.isScreenOpen) {
+      _stopIncomingCallRingLoop();
+    }
+    GroupCallBus.instance.dispatch(fromId, fromName, kind, data);
+  }
+
   void _startWebRtcCall(PeerContact peer, bool isVideo) {
+    if (peer.nodeId.startsWith('GRP_')) {
+      _startGroupWebRtcCall(peer, isVideo);
+      return;
+    }
     if (WebRtcCallBus.instance.isScreenOpen) return;
     _currentCallIsIncoming = false;
     unawaited(_startIrohInternetEngine());
@@ -4094,7 +4231,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.6.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.7.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4113,7 +4250,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.6.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.7.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4995,41 +5132,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: widget.onVideoCall,
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: (Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : const Color(0xFFE2E8F0).withValues(alpha: 0.7)),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.videocam_outlined, size: 20, color: _adaptiveInk(context)),
-              ),
-            ),
+          IconButton(
+            icon: Icon(Icons.videocam_outlined, size: 24, color: _adaptiveInk(context)),
+            tooltip: tr('مكالمة فيديو', 'Video Call'),
+            onPressed: widget.onVideoCall,
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: widget.onVoiceCall,
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: (Theme.of(context).brightness == Brightness.dark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : const Color(0xFFE2E8F0).withValues(alpha: 0.7)),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(Icons.call_outlined, size: 20, color: _adaptiveInk(context)),
-              ),
-            ),
+          IconButton(
+            icon: Icon(Icons.call_outlined, size: 22, color: _adaptiveInk(context)),
+            tooltip: tr('مكالمة صوتية', 'Voice Call'),
+            onPressed: widget.onVoiceCall,
           ),
         ],
       ),
@@ -7173,6 +7284,613 @@ class _VideoThumbPreviewState extends State<_VideoThumbPreview> {
           colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
+        ),
+      ),
+    );
+  }
+}
+
+
+class GroupCallBus {
+  GroupCallBus._();
+  static final GroupCallBus instance = GroupCallBus._();
+  bool isScreenOpen = false;
+  void Function(String fromId, String fromName, String kind, Map<String, dynamic> data)? _listener;
+
+  void attach(void Function(String fromId, String fromName, String kind, Map<String, dynamic> data) fn) {
+    _listener = fn;
+  }
+
+  void detach() {
+    _listener = null;
+  }
+
+  void dispatch(String fromId, String fromName, String kind, Map<String, dynamic> data) {
+    _listener?.call(fromId, fromName, kind, data);
+  }
+}
+
+class GroupWebRtcCallScreen extends StatefulWidget {
+  final String roomId;
+  final String groupId;
+  final String groupName;
+  final String myNodeId;
+  final String myName;
+  final Map<String, PeerContact> members;
+  final bool isIncoming;
+  final bool isVideo;
+  final bool isArabic;
+  final Future<void> Function(PeerContact targetPeer, String kind, Map<String, dynamic> payload) onSendToMember;
+
+  const GroupWebRtcCallScreen({
+    super.key,
+    required this.roomId,
+    required this.groupId,
+    required this.groupName,
+    required this.myNodeId,
+    required this.myName,
+    required this.members,
+    required this.isIncoming,
+    required this.isVideo,
+    required this.isArabic,
+    required this.onSendToMember,
+  });
+
+  @override
+  State<GroupWebRtcCallScreen> createState() => _GroupWebRtcCallScreenState();
+}
+
+class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
+  static const int maxParticipants = 10;
+  final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
+  MediaStream? _localStream;
+  final Map<String, RTCPeerConnection> _pcs = {};
+  final Map<String, RTCVideoRenderer> _remoteRenderers = {};
+  final Map<String, PeerContact> _activePeers = {};
+  final Map<String, List<RTCIceCandidate>> _pendingIce = {};
+  final Set<String> _connectedPeerIds = {};
+  bool _answered = false;
+  bool _muted = false;
+  bool _speakerOn = true;
+  late bool _camEnabled;
+  bool _frontCam = true;
+  int _elapsedSec = 0;
+  Timer? _clockTimer;
+  Timer? _ringRepeatTimer;
+
+  String tr(String a, String e) => widget.isArabic ? a : e;
+
+  @override
+  void initState() {
+    super.initState();
+    _camEnabled = widget.isVideo;
+    _activePeers.addAll(widget.members);
+    unawaited(WakelockPlus.enable());
+    GroupCallBus.instance.attach(_onSignal);
+    unawaited(_initMediaAndCall());
+  }
+
+  Future<void> _initMediaAndCall() async {
+    await _localRenderer.initialize();
+    try {
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': widget.isVideo
+            ? {
+                'facingMode': 'user',
+                'width': {'ideal': 640},
+                'height': {'ideal': 480},
+                'frameRate': {'ideal': 24},
+              }
+            : false,
+      });
+      _localRenderer.srcObject = _localStream;
+      await Helper.setSpeakerphoneOn(_speakerOn);
+    } catch (_) {}
+    if (mounted) setState(() {});
+
+    if (!widget.isIncoming) {
+      _answered = true;
+      _startCallClock();
+      _broadcastRingToMembers();
+      _ringRepeatTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+        if (!mounted) return;
+        if (_connectedPeerIds.length < _activePeers.length && _elapsedSec < 32) {
+          _broadcastRingToMembers();
+        } else {
+          _ringRepeatTimer?.cancel();
+        }
+      });
+    } else {
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('startSystemRingtone'));
+    }
+  }
+
+  void _broadcastRingToMembers() {
+    final allParticipantIds = [widget.myNodeId, ..._activePeers.keys].take(maxParticipants).toList();
+    for (final p in _activePeers.values.take(maxParticipants - 1)) {
+      unawaited(widget.onSendToMember(p, 'GRP_CALL_RING', {
+        'roomId': widget.roomId,
+        'groupId': widget.groupId,
+        'groupName': widget.groupName,
+        'video': widget.isVideo,
+        'participants': allParticipantIds,
+      }));
+    }
+  }
+
+  void _startCallClock() {
+    _clockTimer?.cancel();
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _elapsedSec++);
+    });
+  }
+
+  Future<void> _acceptIncomingGroupCall() async {
+    if (_answered) return;
+    _answered = true;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
+    _startCallClock();
+    if (mounted) setState(() {});
+    for (final p in _activePeers.values.take(maxParticipants - 1)) {
+      unawaited(widget.onSendToMember(p, 'GRP_CALL_JOIN', {
+        'roomId': widget.roomId,
+        'groupId': widget.groupId,
+        'video': widget.isVideo,
+      }));
+      if (widget.myNodeId.compareTo(p.nodeId) < 0) {
+        await _createOfferForPeer(p);
+      }
+    }
+  }
+
+  Future<RTCPeerConnection> _ensurePeerConnection(PeerContact peer) async {
+    if (_pcs.containsKey(peer.nodeId)) return _pcs[peer.nodeId]!;
+    final renderer = RTCVideoRenderer();
+    await renderer.initialize();
+    _remoteRenderers[peer.nodeId] = renderer;
+
+    final pc = await createPeerConnection({
+      'iceServers': [
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:google.com'},
+        {'urls': 'stun:cloudflare.com'},
+      ],
+      'sdpSemantics': 'unified-plan',
+    });
+    _pcs[peer.nodeId] = pc;
+
+    final stream = _localStream;
+    if (stream != null) {
+      for (final track in stream.getTracks()) {
+        await pc.addTrack(track, stream);
+      }
+    }
+
+    pc.onIceCandidate = (c) {
+      if (c.candidate != null) {
+        unawaited(widget.onSendToMember(peer, 'GRP_CALL_ICE', {
+          'roomId': widget.roomId,
+          'candidate': c.candidate,
+          'sdpMid': c.sdpMid,
+          'sdpMLineIndex': c.sdpMLineIndex,
+        }));
+      }
+    };
+
+    pc.onTrack = (ev) {
+      if (ev.streams.isNotEmpty) {
+        renderer.srcObject = ev.streams.first;
+      } else if (ev.track != null) {
+        createLocalMediaStream('remote_${peer.nodeId}').then((ms) {
+          ms.addTrack(ev.track!);
+          renderer.srcObject = ms;
+          if (mounted) setState(() {});
+        });
+      }
+      _connectedPeerIds.add(peer.nodeId);
+      if (mounted) setState(() {});
+    };
+
+    pc.onConnectionState = (state) {
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _connectedPeerIds.add(peer.nodeId);
+        if (mounted) setState(() {});
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+          state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+        _connectedPeerIds.remove(peer.nodeId);
+        if (mounted) setState(() {});
+      }
+    };
+
+    return pc;
+  }
+
+  Future<void> _createOfferForPeer(PeerContact peer) async {
+    try {
+      final pc = await _ensurePeerConnection(peer);
+      final offer = await pc.createOffer({
+        'offerToReceiveAudio': true,
+        'offerToReceiveVideo': widget.isVideo,
+      });
+      await pc.setLocalDescription(offer);
+      await widget.onSendToMember(peer, 'GRP_CALL_OFFER', {
+        'roomId': widget.roomId,
+        'sdp': offer.sdp,
+        'type': offer.type,
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _onSignal(String fromId, String fromName, String kind, Map<String, dynamic> data) async {
+    if ((data['roomId'] ?? '').toString() != widget.roomId) return;
+    if (fromId == widget.myNodeId) return;
+
+    if (!_activePeers.containsKey(fromId) && _activePeers.length < maxParticipants - 1) {
+      _activePeers[fromId] = PeerContact(
+        nodeId: fromId,
+        name: fromName.isNotEmpty ? fromName : 'Member',
+        publicKeyB64: '',
+      );
+    }
+    final peer = _activePeers[fromId];
+    if (peer == null) return;
+
+    if (kind == 'GRP_CALL_JOIN') {
+      _connectedPeerIds.add(fromId);
+      if (mounted) setState(() {});
+      if (_answered && widget.myNodeId.compareTo(fromId) < 0) {
+        await _createOfferForPeer(peer);
+      }
+      return;
+    }
+
+    if (kind == 'GRP_CALL_OFFER') {
+      if (!_answered) return;
+      try {
+        final pc = await _ensurePeerConnection(peer);
+        await pc.setRemoteDescription(RTCSessionDescription(
+          (data['sdp'] ?? '').toString(),
+          (data['type'] ?? 'offer').toString(),
+        ));
+        final queued = _pendingIce.remove(fromId) ?? const <RTCIceCandidate>[];
+        for (final ice in queued) {
+          await pc.addCandidate(ice);
+        }
+        final answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await widget.onSendToMember(peer, 'GRP_CALL_ANSWER', {
+          'roomId': widget.roomId,
+          'sdp': answer.sdp,
+          'type': answer.type,
+        });
+      } catch (_) {}
+      return;
+    }
+
+    if (kind == 'GRP_CALL_ANSWER') {
+      try {
+        final pc = _pcs[fromId];
+        if (pc != null) {
+          await pc.setRemoteDescription(RTCSessionDescription(
+            (data['sdp'] ?? '').toString(),
+            (data['type'] ?? 'answer').toString(),
+          ));
+          final queued = _pendingIce.remove(fromId) ?? const <RTCIceCandidate>[];
+          for (final ice in queued) {
+            await pc.addCandidate(ice);
+          }
+        }
+      } catch (_) {}
+      return;
+    }
+
+    if (kind == 'GRP_CALL_ICE') {
+      try {
+        final cand = RTCIceCandidate(
+          (data['candidate'] ?? '').toString(),
+          (data['sdpMid'] ?? '').toString(),
+          (data['sdpMLineIndex'] as num?)?.toInt() ?? 0,
+        );
+        final pc = _pcs[fromId];
+        if (pc != null && (await pc.getRemoteDescription()) != null) {
+          await pc.addCandidate(cand);
+        } else {
+          _pendingIce.putIfAbsent(fromId, () => <RTCIceCandidate>[]).add(cand);
+        }
+      } catch (_) {}
+      return;
+    }
+
+    if (kind == 'GRP_CALL_LEAVE') {
+      _connectedPeerIds.remove(fromId);
+      _activePeers.remove(fromId);
+      try { await _pcs.remove(fromId)?.close(); } catch (_) {}
+      try { await _remoteRenderers.remove(fromId)?.dispose(); } catch (_) {}
+      if (mounted) setState(() {});
+      if (_activePeers.isEmpty && mounted) {
+        Navigator.of(context).pop();
+      }
+    }
+  }
+
+  Future<void> _hangUpAndClose() async {
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
+    for (final p in _activePeers.values) {
+      unawaited(widget.onSendToMember(p, 'GRP_CALL_LEAVE', {'roomId': widget.roomId}));
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  void dispose() {
+    GroupCallBus.instance.detach();
+    _clockTimer?.cancel();
+    _ringRepeatTimer?.cancel();
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
+    unawaited(WakelockPlus.disable());
+    for (final pc in _pcs.values) {
+      try { pc.close(); } catch (_) {}
+    }
+    for (final r in _remoteRenderers.values) {
+      try { r.dispose(); } catch (_) {}
+    }
+    try { _localStream?.dispose(); } catch (_) {}
+    try { _localRenderer.dispose(); } catch (_) {}
+    super.dispose();
+  }
+
+  String _fmtDuration(int sec) {
+    final m = (sec ~/ 60).toString().padLeft(2, '0');
+    final s = (sec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalCount = (1 + _activePeers.length).clamp(1, maxParticipants);
+    final tiles = <Widget>[
+      _buildParticipantTile(
+        name: '${tr('أنت', 'You')} (${widget.myName})',
+        avatarPath: '',
+        renderer: _localRenderer,
+        hasVideo: widget.isVideo && _camEnabled && _localStream != null,
+        isMirror: _frontCam,
+        isConnected: true,
+      ),
+      for (final p in _activePeers.values.take(maxParticipants - 1))
+        _buildParticipantTile(
+          name: p.name,
+          avatarPath: p.avatarPath,
+          renderer: _remoteRenderers[p.nodeId],
+          hasVideo: widget.isVideo && (_remoteRenderers[p.nodeId]?.srcObject != null),
+          isMirror: false,
+          isConnected: _connectedPeerIds.contains(p.nodeId),
+        ),
+    ];
+
+    final crossAxisCount = tiles.length <= 2 ? 1 : (tiles.length <= 6 ? 2 : 3);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF090F16),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.groups_rounded, color: Color(0xFF34D399), size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.groupName,
+                          style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          _answered
+                              ? '${_fmtDuration(_elapsedSec)} • $totalCount / $maxParticipants ${tr('مشاركين', 'participants')}'
+                              : (widget.isVideo
+                                  ? tr('مكالمة فيديو جماعية واردة...', 'Incoming group video call...')
+                                  : tr('مكالمة صوتية جماعية واردة...', 'Incoming group voice call...')),
+                          style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: GridView.builder(
+                  itemCount: tiles.length,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    crossAxisSpacing: 8,
+                    mainAxisSpacing: 8,
+                    childAspectRatio: tiles.length <= 2 ? 1.25 : 0.85,
+                  ),
+                  itemBuilder: (_, i) => tiles[i],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: !_answered && widget.isIncoming
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        FloatingActionButton.large(
+                          heroTag: 'grp_decline',
+                          backgroundColor: Colors.redAccent,
+                          onPressed: _hangUpAndClose,
+                          child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 32),
+                        ),
+                        FloatingActionButton.large(
+                          heroTag: 'grp_accept',
+                          backgroundColor: const Color(0xFF10B981),
+                          onPressed: _acceptIncomingGroupCall,
+                          child: Icon(widget.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: Colors.white, size: 32),
+                        ),
+                      ],
+                    )
+                  : Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _callCtrlBtn(
+                          icon: _muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                          active: _muted,
+                          onTap: () {
+                            setState(() => _muted = !_muted);
+                            _localStream?.getAudioTracks().forEach((t) => t.enabled = !_muted);
+                          },
+                        ),
+                        if (widget.isVideo)
+                          _callCtrlBtn(
+                            icon: _camEnabled ? Icons.videocam_rounded : Icons.videocam_off_rounded,
+                            active: !_camEnabled,
+                            onTap: () {
+                              setState(() => _camEnabled = !_camEnabled);
+                              _localStream?.getVideoTracks().forEach((t) => t.enabled = _camEnabled);
+                            },
+                          ),
+                        if (widget.isVideo)
+                          _callCtrlBtn(
+                            icon: Icons.cameraswitch_rounded,
+                            active: false,
+                            onTap: () async {
+                              final tracks = _localStream?.getVideoTracks() ?? const [];
+                              if (tracks.isNotEmpty) {
+                                await Helper.switchCamera(tracks.first);
+                                if (mounted) setState(() => _frontCam = !_frontCam);
+                              }
+                            },
+                          ),
+                        _callCtrlBtn(
+                          icon: _speakerOn ? Icons.volume_up_rounded : Icons.hearing_rounded,
+                          active: _speakerOn,
+                          onTap: () async {
+                            setState(() => _speakerOn = !_speakerOn);
+                            await Helper.setSpeakerphoneOn(_speakerOn);
+                          },
+                        ),
+                        FloatingActionButton(
+                          heroTag: 'grp_hangup',
+                          backgroundColor: Colors.redAccent,
+                          onPressed: _hangUpAndClose,
+                          child: const Icon(Icons.call_end_rounded, color: Colors.white),
+                        ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _callCtrlBtn({required IconData icon, required bool active, required VoidCallback onTap}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(28),
+      onTap: onTap,
+      child: Container(
+        width: 50,
+        height: 50,
+        decoration: BoxDecoration(
+          color: active ? Colors.white24 : Colors.white10,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, color: Colors.white, size: 24),
+      ),
+    );
+  }
+
+  Widget _buildParticipantTile({
+    required String name,
+    required String avatarPath,
+    required RTCVideoRenderer? renderer,
+    required bool hasVideo,
+    required bool isMirror,
+    required bool isConnected,
+  }) {
+    final hasFile = avatarPath.isNotEmpty && File(avatarPath).existsSync();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF131D29),
+          border: Border.all(
+            color: isConnected ? const Color(0xFF10B981).withValues(alpha: 0.55) : Colors.white12,
+            width: 1.4,
+          ),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (hasVideo && renderer != null)
+              RTCVideoView(
+                renderer,
+                mirror: isMirror,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              )
+            else
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 30,
+                      backgroundColor: const Color(0xFF1E293B),
+                      backgroundImage: hasFile ? FileImage(File(avatarPath)) : null,
+                      child: hasFile
+                          ? null
+                          : Text(
+                              name.isNotEmpty ? name[0].toUpperCase() : '?',
+                              style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                            ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      isConnected ? tr('متصل', 'Connected') : tr('يرنّ...', 'Ringing...'),
+                      style: TextStyle(
+                        color: isConnected ? const Color(0xFF34D399) : Colors.white54,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  name,
+                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
