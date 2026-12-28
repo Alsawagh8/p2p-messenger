@@ -1543,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.5.8_223';
+      const currentVerTag = 'v5.5.9_224';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2725,7 +2725,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    return PopScope(
+      canPop: _tabIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _tabIndex != 0) {
+          setState(() => _tabIndex = 0);
+        }
+      },
+      child: Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: null,
       child: Scaffold(
@@ -2768,7 +2775,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             }
           },
           destinations: [
-            NavigationDestination(icon: const Icon(Icons.chat_bubble_outline_rounded), selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)), label: tr('الدردشة', 'Chat')),
+            NavigationDestination(icon: const Icon(Icons.chat_bubble_outline_rounded), selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)), label: tr('الدردشات', 'Chats')),
             NavigationDestination(
               icon: Badge(isLabelVisible: _missedCallsCount > 0, label: Text('$_missedCallsCount'), child: const Icon(Icons.call_outlined)),
               selectedIcon: Badge(isLabelVisible: _missedCallsCount > 0, label: Text('$_missedCallsCount'), child: const Icon(Icons.call_rounded, color: Color(0xFF1E40AF))),
@@ -2777,6 +2784,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings_rounded, color: Color(0xFF1E40AF)), label: tr('الإعدادات', 'Settings')),
           ],
         ),
+      ),
       ),
     );
   }
@@ -3774,9 +3782,222 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             '${log.isMissed ? (tr('فائتة', 'Missed')) : (log.isIncoming ? (tr('واردة', 'Incoming')) : (tr('صادرة', 'Outgoing')))} • ${_format12Hour(log.timestampMs, ar)}',
             style: TextStyle(color: log.isMissed ? Colors.redAccent : null),
           ),
-          trailing: peer == null ? null : IconButton(icon: Icon(log.isVideo ? Icons.videocam_rounded : Icons.call_rounded, color: _adaptiveInk(context)), onPressed: () => _startWebRtcCall(peer, log.isVideo)),
+          trailing: peer == null
+              ? null
+              : InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () => _startWebRtcCall(peer, log.isVideo),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: (Theme.of(context).brightness == Brightness.dark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : const Color(0xFFE2E8F0).withValues(alpha: 0.7)),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      log.isVideo ? Icons.videocam_outlined : Icons.call_outlined,
+                      size: 20,
+                      color: _adaptiveInk(context),
+                    ),
+                  ),
+                ),
         );
       },
+    );
+  }
+
+  void _openThemeSettingsPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (ctx, setPageState) => Scaffold(
+            appBar: AppBar(title: Text(tr('مظهر التطبيق', 'App Theme'))),
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                for (final item in [
+                  [ThemeMode.system, 'system', tr('تلقائي (حسب النظام)', 'System Default'), Icons.brightness_auto_rounded],
+                  [ThemeMode.light, 'light', tr('الوضع الفاتح', 'Light Mode'), Icons.light_mode_rounded],
+                  [ThemeMode.dark, 'dark', tr('الوضع الداكن', 'Dark Mode'), Icons.dark_mode_rounded],
+                ])
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: ListTile(
+                      leading: Icon(item[3] as IconData, color: _adaptiveInk(context)),
+                      title: Text(item[2] as String, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      trailing: _appThemeMode.value == item[0] ? Icon(Icons.check_circle_rounded, color: _adaptiveInk(context)) : null,
+                      onTap: () async {
+                        _appThemeMode.value = item[0] as ThemeMode;
+                        final p = await SharedPreferences.getInstance();
+                        await p.setString('theme_mode', item[1] as String);
+                        setPageState(() {});
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openLanguageSettingsPage() {
+    final langs = [
+      ['system', tr('تلقائي (حسب لغة النظام)', 'System Default')],
+      ['ar', 'العربية (Arabic)'],
+      ['en', 'English (الإنجليزية)'],
+      ['fr', 'Français (الفرنسية)'],
+      ['es', 'Español (الإسبانية)'],
+      ['de', 'Deutsch (الألمانية)'],
+      ['tr', 'Türkçe (التركية)'],
+      ['ru', 'Русский (الروسية)'],
+      ['zh', '中文 (الصينية)'],
+      ['ja', '日本語 (اليابانية)'],
+      ['ko', '한국어 (الكورية)'],
+      ['hi', 'हिन्दी (الهندية)'],
+      ['ur', 'اردو (الأردية)'],
+      ['id', 'Bahasa Indonesia (الإندونيسية)'],
+      ['fa', 'فارسی (الفارسية)'],
+      ['pt', 'Português (البرتغالية)'],
+      ['it', 'Italiano (الإيطالية)'],
+    ];
+    String q = '';
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (ctx, setPageState) {
+            final filtered = q.trim().isEmpty
+                ? langs
+                : langs.where((l) => l[1].toLowerCase().contains(q.trim().toLowerCase()) || l[0].toLowerCase().contains(q.trim().toLowerCase())).toList();
+            return Scaffold(
+              appBar: AppBar(title: Text(tr('لغة التطبيق', 'App Language'))),
+              body: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: TextField(
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        hintText: tr('ابحث عن لغة...', 'Search language...'),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      ),
+                      onChanged: (val) => setPageState(() => q = val),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      itemCount: filtered.length,
+                      itemBuilder: (_, i) {
+                        final l = filtered[i];
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            title: Text(l[1], style: const TextStyle(fontWeight: FontWeight.w600)),
+                            trailing: _appLangCode.value == l[0] ? Icon(Icons.check_circle_rounded, color: _adaptiveInk(context)) : null,
+                            onTap: () async {
+                              _appLangCode.value = l[0];
+                              final p = await SharedPreferences.getInstance();
+                              await p.setString('app_lang_code', l[0]);
+                              setPageState(() {});
+                              if (mounted) setState(() {});
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openChatSoundsPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (ctx, setPageState) => Scaffold(
+            appBar: AppBar(title: Text(tr('أصوات المحادثات', 'Chat Sounds'))),
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    secondary: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF0F172A), size: 26)),
+                    title: Text(tr('أصوات المحادثات', 'Chat Sounds'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    subtitle: Text(tr('نغمة الماريمبا الدافئة عند إرسال واستلام الرسائل داخل الدردشة', 'Warm Marimba tone when sending and receiving messages in chat')),
+                    value: _chatSoundsEnabled,
+                    activeThumbColor: const Color(0xFF2563EB),
+                    activeTrackColor: const Color(0xFF93C5FD),
+                    onChanged: (val) async {
+                      final p = await SharedPreferences.getInstance();
+                      await p.setBool('chat_sounds_enabled', val);
+                      setPageState(() {});
+                      if (mounted) setState(() => _chatSoundsEnabled = val);
+                      if (val) {
+                        unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': true}));
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openBackgroundModePage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (ctx, setPageState) => Scaffold(
+            appBar: AppBar(title: Text(tr('تفعيل العمل بالخلفية', 'Enable Background Mode'))),
+            body: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    secondary: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF16A34A), size: 26)),
+                    title: Text(tr('تفعيل العمل بالخلفية', 'Enable Background Mode'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                    subtitle: Text(tr('السماح باستقبال الرسائل بدون قيود البطارية وبدون إشعار ثابت', 'Unrestricted background delivery without persistent notification')),
+                    value: _bgUnrestricted,
+                    activeThumbColor: const Color(0xFF2563EB),
+                    activeTrackColor: const Color(0xFF93C5FD),
+                    onChanged: (val) async {
+                      final p = await SharedPreferences.getInstance();
+                      await p.setBool('user_bg_enabled', val);
+                      setPageState(() {});
+                      if (mounted) setState(() => _bgUnrestricted = val);
+                      if (val) {
+                        final sysOk = await Permission.ignoreBatteryOptimizations.isGranted;
+                        if (!sysOk) {
+                          await Permission.ignoreBatteryOptimizations.request();
+                        }
+                      } else {
+                        _pendingFullScreenCheck = false;
+                        await openAppSettings();
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -3825,37 +4046,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       : (tr('الوضع الفاتح', 'Light Mode')),
             ),
             trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () {
-              showModalBottomSheet(
-                context: context,
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-                builder: (ctx) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ListTile(title: Text(tr('اختر مظهر التطبيق', 'Choose App Theme'), style: const TextStyle(fontWeight: FontWeight.bold))),
-                      for (final item in [
-                        [ThemeMode.system, 'system', tr('تلقائي (حسب النظام)', 'System Default'), Icons.brightness_auto_rounded],
-                        [ThemeMode.light, 'light', tr('الوضع الفاتح', 'Light Mode'), Icons.light_mode_rounded],
-                        [ThemeMode.dark, 'dark', tr('الوضع الداكن', 'Dark Mode'), Icons.dark_mode_rounded],
-                      ])
-                        ListTile(
-                          leading: Icon(item[3] as IconData, color: _adaptiveInk(context)),
-                          title: Text(item[2] as String),
-                          trailing: _appThemeMode.value == item[0] ? Icon(Icons.check_rounded, color: _adaptiveInk(context)) : null,
-                          onTap: () async {
-                            Navigator.pop(ctx);
-                            _appThemeMode.value = item[0] as ThemeMode;
-                            final p = await SharedPreferences.getInstance();
-                            await p.setString('theme_mode', item[1] as String);
-                            if (mounted) setState(() {});
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            },
+            onTap: _openThemeSettingsPage,
           ),
         ),
         const SizedBox(height: 10),
@@ -3868,55 +4059,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                 ? (tr('تلقائي (حسب لغة النظام)', 'System Default'))
                 : _appLangCode.value.toUpperCase()),
             trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () {
-              final langs = [
-                ['system', tr('تلقائي (حسب لغة النظام)', 'System Default')],
-                ['ar', 'العربية (Arabic)'],
-                ['en', 'English (الإنجليزية)'],
-                ['fr', 'Français (الفرنسية)'],
-                ['es', 'Español (الإسبانية)'],
-                ['de', 'Deutsch (الألمانية)'],
-                ['tr', 'Türkçe (التركية)'],
-                ['ru', 'Русский (الروسية)'],
-                ['zh', '中文 (الصينية)'],
-                ['ja', '日本語 (اليابانية)'],
-                ['ko', '한국어 (الكورية)'],
-                ['hi', 'हिन्दी (الهندية)'],
-                ['ur', 'اردو (الأردية)'],
-                ['id', 'Bahasa Indonesia (الإندونيسية)'],
-                ['fa', 'فارسی (الفارسية)'],
-                ['pt', 'Português (البرتغالية)'],
-                ['it', 'Italiano (الإيطالية)'],
-              ];
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-                builder: (ctx) => SafeArea(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.65),
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        ListTile(title: Text(tr('اختر لغة التطبيق', 'Choose App Language'), style: const TextStyle(fontWeight: FontWeight.bold))),
-                        for (final l in langs)
-                          ListTile(
-                            title: Text(l[1]),
-                            trailing: _appLangCode.value == l[0] ? Icon(Icons.check_rounded, color: _adaptiveInk(context)) : null,
-                            onTap: () async {
-                              Navigator.pop(ctx);
-                              _appLangCode.value = l[0];
-                              final p = await SharedPreferences.getInstance();
-                              await p.setString('app_lang_code', l[0]);
-                              if (mounted) setState(() {});
-                            },
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
+            onTap: _openLanguageSettingsPage,
           ),
         ),
         const SizedBox(height: 10),
@@ -3925,20 +4068,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.volume_up_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('أصوات المحادثات', 'Chat Sounds'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('نغمة الماريمبا الدافئة عند إرسال واستلام الرسائل داخل الدردشة', 'Warm Marimba tone when sending and receiving messages in chat')),
-            trailing: Switch(
-              value: _chatSoundsEnabled,
-              activeThumbColor: const Color(0xFF2563EB),
-              activeTrackColor: const Color(0xFF93C5FD),
-              onChanged: (val) async {
-                final p = await SharedPreferences.getInstance();
-                await p.setBool('chat_sounds_enabled', val);
-                if (mounted) setState(() => _chatSoundsEnabled = val);
-                if (val) {
-                  unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': false}));
-                }
-              },
-            ),
+            subtitle: Text(_chatSoundsEnabled ? (tr('مفعّلة', 'Enabled')) : (tr('متوقفة', 'Disabled'))),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _openChatSoundsPage,
           ),
         ),
         const SizedBox(height: 10),
@@ -3947,26 +4079,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF16A34A), size: 26)),
             title: Text(tr('تفعيل العمل بالخلفية', 'Enable Background Mode'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('السماح باستقبال الرسائل بدون قيود البطارية وبدون إشعار ثابت', 'Unrestricted background delivery without persistent notification')),
-            trailing: Switch(
-              value: _bgUnrestricted,
-              activeThumbColor: const Color(0xFF2563EB),
-              activeTrackColor: const Color(0xFF93C5FD),
-              onChanged: (val) async {
-                final p = await SharedPreferences.getInstance();
-                await p.setBool('user_bg_enabled', val);
-                if (mounted) setState(() => _bgUnrestricted = val);
-                if (val) {
-                  final sysOk = await Permission.ignoreBatteryOptimizations.isGranted;
-                  if (!sysOk) {
-                    await Permission.ignoreBatteryOptimizations.request();
-                  }
-                } else {
-                  _pendingFullScreenCheck = false;
-                  await openAppSettings();
-                }
-              },
-            ),
+            subtitle: Text(_bgUnrestricted ? (tr('مفعّل (بدون قيود البطارية)', 'Enabled (Unrestricted)')) : (tr('غير مفعّل', 'Disabled'))),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _openBackgroundModePage,
           ),
         ),
         const SizedBox(height: 10),
@@ -3975,7 +4090,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.5.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.5.9 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -3994,7 +4109,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.5.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.5.9)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -6529,6 +6644,11 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             children: [
               Expanded(
                 child: GestureDetector(
+                  onVerticalDragEnd: (details) {
+                    if ((details.primaryVelocity ?? 0) > 350) {
+                      Navigator.of(context).pop();
+                    }
+                  },
                   onTap: () {
                     if (_showReactionPicker) {
                       setState(() => _showReactionPicker = false);
@@ -6741,6 +6861,11 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
       backgroundColor: Colors.black,
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onVerticalDragEnd: (details) {
+          if ((details.primaryVelocity ?? 0) > 350) {
+            Navigator.of(context).pop();
+          }
+        },
         onTap: () {
           setState(() => _showOverlay = !_showOverlay);
           if (_showOverlay) _resetHideTimer();
