@@ -65,6 +65,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   bool _connected = false;
   bool _ringingIncoming = false;
   bool _muted = false;
+  bool _onHold = false;
   bool _speakerOn = false;
   bool _hasRemoteVideo = false;
   bool _isFrontCam = true;
@@ -233,6 +234,8 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
             _pendingCandidates.add(cand);
           }
         }
+      } else if (kind == 'CALL_HOLD') {
+        if (mounted) setState(() => _onHold = (data['hold'] == true));
       } else if (kind == 'CALL_END') {
         _hangup(notifyPeer: false);
       }
