@@ -257,11 +257,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
       await widget.onSendSignal('CALL_OFFER', offerPayload);
-      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playChatBeep', {'isSend': false}));
       _ringbackTimer?.cancel();
       _ringbackTimer = Timer.periodic(const Duration(milliseconds: 2400), (_) {
         if (!_disposed && !_connected) {
-          unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playChatBeep', {'isSend': false}));
         }
       });
       for (int i = 1; i <= 2; i++) {

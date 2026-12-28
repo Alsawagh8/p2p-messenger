@@ -18,7 +18,6 @@ class CallNativeBridge {
 
   static Future<void> playWaitingBeep() async {
     try {
-      await _ch.invokeMethod('playChatBeep', {'isSend': false});
     } catch (_) {}
   }
 

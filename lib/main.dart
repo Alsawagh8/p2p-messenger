@@ -1335,7 +1335,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '247';
+        const currentBuildTag = '248';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -7913,7 +7913,6 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     final targets = onlyIds != null
         ? onlyIds.map((id) => _activePeers[id]).whereType<PeerContact>()
         : _activePeers.values.take(maxParticipants - 1);
-    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playChatBeep', {'isSend': false}));
     int idx = 0;
     for (final p in targets) {
       final staggerMs = idx * 140;
