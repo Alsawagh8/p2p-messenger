@@ -471,7 +471,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v5.8.5_240)');
+  DirectDiagLog.instance.log('APP', 'App started (v5.8.6_241)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1620,7 +1620,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.8.5_240';
+      const currentVerTag = 'v5.8.6_241';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -4310,7 +4310,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.5');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.6');
                     },
                   ),
                   IconButton(
@@ -4437,7 +4437,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.8.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.8.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4456,7 +4456,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.8.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.8.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7664,14 +7664,23 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         : _activePeers.values.take(maxParticipants - 1);
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playChatBeep', {'isSend': false}));
     for (final p in targets) {
-      unawaited(widget.onSendToMember(p, 'GRP_CALL_RING', {
+      final ringPayload = {
         'roomId': widget.roomId,
         'groupId': widget.groupId,
         'groupName': widget.groupName,
         'video': widget.isVideo,
         'participants': allParticipantIds,
         'sentMs': DateTime.now().millisecondsSinceEpoch,
-      }));
+      };
+      unawaited(widget.onSendToMember(p, 'GRP_CALL_RING', ringPayload));
+      Future.delayed(const Duration(milliseconds: 450), () {
+        if (mounted && !_connectedPeerIds.contains(p.nodeId)) {
+          unawaited(widget.onSendToMember(p, 'GRP_CALL_RING', {
+            ...ringPayload,
+            'sentMs': DateTime.now().millisecondsSinceEpoch,
+          }));
+        }
+      });
     }
   }
 
@@ -7971,9 +7980,6 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     final wasOut = GroupCallBus.instance.openedFromBackground;
     GroupCallBus.instance.openedFromBackground = false;
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut}));
-    if (wasOut) {
-      unawaited(SystemNavigator.pop());
-    }
     for (final p in _activePeers.values) {
       unawaited(widget.onSendToMember(p, 'GRP_CALL_LEAVE', {'roomId': widget.roomId}));
     }
