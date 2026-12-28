@@ -3077,7 +3077,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   void _startGroupWebRtcCall(PeerContact groupPeer, bool isVideo) {
     if (WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) return;
-    final memberIds = (_groupMembers[groupPeer.nodeId] ?? const <String>[])
+    final memberIds = groupPeer.publicKeyB64.split(',').map((e) => e.trim())
         .where((id) => id != _myNodeId && _contacts.containsKey(id))
         .take(9)
         .toList();
