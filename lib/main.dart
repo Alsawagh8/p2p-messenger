@@ -4392,6 +4392,7 @@ class AudioBubblePlayer extends StatefulWidget {
 
   const AudioBubblePlayer({
     super.key,
+    this.sentToNet = false,
     required this.filePath,
     required this.isMe,
     required this.isArabic,
