@@ -1546,7 +1546,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.7.4_232';
+      const currentVerTag = 'v5.7.5_233';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3007,8 +3007,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (mounted) setState(() {});
       try {
         Navigator.of(context, rootNavigator: true).push(
-          MaterialPageRoute(
-            builder: (_) => WebRtcCallScreen(
+          PageRouteBuilder(
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (_, __, ___) => WebRtcCallScreen(
               peerNodeId: peer.nodeId,
               peerName: peer.name,
               peerAvatarPath: peer.avatarPath,
@@ -3114,8 +3116,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       for (final id in memberIds) id: _contacts[id]!,
     };
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => GroupWebRtcCallScreen(
+      PageRouteBuilder(
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, __, ___) => GroupWebRtcCallScreen(
           roomId: roomId,
           groupId: groupPeer.nodeId,
           groupName: groupPeer.name,
@@ -3185,8 +3189,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       allGrpMembers.addAll(membersMap);
       Navigator.of(context, rootNavigator: true).push(
-        MaterialPageRoute(
-          builder: (_) => GroupWebRtcCallScreen(
+        PageRouteBuilder(
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, __, ___) => GroupWebRtcCallScreen(
             roomId: roomId,
             groupId: groupId,
             groupName: displayTitle,
@@ -4254,7 +4260,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.7.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.7.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4273,7 +4279,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.7.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.7.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7406,7 +7412,9 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     for (final id in widget.members.keys) {
       _ringStartedAtMs[id] = now;
     }
-    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': widget.isIncoming}));
+    if (widget.isIncoming) {
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': true, 'wasOutside': true}));
+    }
     unawaited(WakelockPlus.enable());
     GroupCallBus.instance.attach(_onSignal);
     unawaited(_initMediaAndCall());
@@ -7586,6 +7594,9 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         {'urls': 'stun:cloudflare.com'},
       ],
       'sdpSemantics': 'unified-plan',
+      'bundlePolicy': 'max-bundle',
+      'rtcpMuxPolicy': 'require',
+      'iceCandidatePoolSize': 4,
     });
     _pcs[peer.nodeId] = pc;
 
@@ -7868,7 +7879,13 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     ];
 
     final totalCount = tiles.length;
-    final crossAxisCount = tiles.length <= 2 ? 1 : (tiles.length <= 6 ? 2 : 3);
+    final isLandscape = MediaQuery.of(context).orientation == Orientation.landscape;
+    final crossAxisCount = isLandscape
+        ? (tiles.length <= 2 ? 2 : (tiles.length <= 6 ? 3 : 5))
+        : (tiles.length <= 2 ? 1 : (tiles.length <= 6 ? 2 : 3));
+    final tileAspect = isLandscape
+        ? (tiles.length <= 2 ? 1.45 : 1.35)
+        : (tiles.length <= 2 ? 1.25 : 0.85);
 
     return Scaffold(
       backgroundColor: const Color(0xFF090F16),
@@ -7916,7 +7933,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                     crossAxisCount: crossAxisCount,
                     crossAxisSpacing: 8,
                     mainAxisSpacing: 8,
-                    childAspectRatio: tiles.length <= 2 ? 1.25 : 0.85,
+                    childAspectRatio: tileAspect,
                   ),
                   itemBuilder: (_, i) => tiles[i],
                 ),
