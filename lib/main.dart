@@ -473,7 +473,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v5.8.0_235)');
+  DirectDiagLog.instance.log('APP', 'App started (v5.8.1_236)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1618,7 +1618,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.8.0_235';
+      const currentVerTag = 'v5.8.1_236';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2526,7 +2526,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final tSendStart = DateTime.now().millisecondsSinceEpoch;
     DirectDiagLog.instance.log('SEND', 'Start msg=${msg.id} to=${peer.name}(${peer.nodeId}) file=${msg.fileName ?? "none"}');
     await _saveLocalData();
-    unawaited(_sendAnonymousWakePing(peer.nodeId));
+    if (peer.nodeId.startsWith('GRP_')) {
+      for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+        unawaited(_sendAnonymousWakePing(mid));
+      }
+    } else {
+      await _sendAnonymousWakePing(peer.nodeId);
+    }
     final okSent = await _transmitMessage(peer, msg);
     final sendMs = DateTime.now().millisecondsSinceEpoch - tSendStart;
     DirectDiagLog.instance.log(okSent ? (sendMs > 2000 ? 'SEND_SLOW' : 'SEND_OK') : 'SEND_QUEUED', 'msg=${msg.id} to=${peer.name} took=${sendMs}ms ok=$okSent');
@@ -2538,6 +2544,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       await _saveLocalData();
       _messagesRevision.value++;
       if (mounted) setState(() {});
+    } else if (!okSent) {
+      for (final delayMs in [2500, 6000]) {
+        Future.delayed(Duration(milliseconds: delayMs), () async {
+          if (!mounted || msg.sentToNet || msg.delivered) return;
+          final retryOk = await _transmitMessage(peer, msg);
+          DirectDiagLog.instance.log(retryOk ? 'RETRY_OK' : 'RETRY_WAIT', 'msg=${msg.id} to=${peer.name} after=${delayMs}ms ok=$retryOk');
+          if (retryOk && !msg.sentToNet) {
+            msg.sentToNet = true;
+            if (_chatSoundsEnabled) {
+              unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': true}));
+            }
+            await _saveLocalData();
+            _messagesRevision.value++;
+            if (mounted) setState(() {});
+          }
+        });
+      }
     }
   }
 
@@ -4275,7 +4298,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.1');
                     },
                   ),
                   IconButton(
@@ -4402,7 +4425,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.8.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.8.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4421,7 +4444,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.8.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.8.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
