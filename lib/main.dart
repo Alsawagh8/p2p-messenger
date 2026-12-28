@@ -1335,7 +1335,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '248';
+        const currentBuildTag = '249';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -7749,6 +7749,8 @@ class GroupWebRtcCallScreen extends StatefulWidget {
   final bool isIncoming;
   final bool isVideo;
   final bool isArabic;
+  final bool isRequestingJoin;
+  final String hostPeerId;
   final Future<void> Function(PeerContact targetPeer, String kind, Map<String, dynamic> payload) onSendToMember;
 
   const GroupWebRtcCallScreen({
@@ -7764,6 +7766,8 @@ class GroupWebRtcCallScreen extends StatefulWidget {
     required this.isIncoming,
     required this.isVideo,
     required this.isArabic,
+    this.isRequestingJoin = false,
+    this.hostPeerId = '',
     required this.onSendToMember,
   });
 
@@ -7914,6 +7918,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         ? onlyIds.map((id) => _activePeers[id]).whereType<PeerContact>()
         : _activePeers.values.take(maxParticipants - 1);
     int idx = 0;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
     for (final p in targets) {
       final staggerMs = idx * 140;
       idx++;

@@ -251,21 +251,26 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       final offer = RTCSessionDescription(optOfferSdp, rawOffer.type);
       await _pc!.setLocalDescription(offer);
       await _boostSendersUnlimitedQuality();
-      final offerPayload = {
+      Map<String, dynamic> buildFreshOffer() => {
         'video': widget.isVideo,
         'sdp': optOfferSdp,
         'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
-      await widget.onSendSignal('CALL_OFFER', offerPayload);
+      await widget.onSendSignal('CALL_OFFER', buildFreshOffer());
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
       _ringbackTimer?.cancel();
-      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 2400), (_) {
+      _ringbackTimer = Timer.periodic(const Duration(milliseconds: 3200), (_) {
         if (!_disposed && !_connected) {
+          unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
+          if (!DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
+            unawaited(widget.onSendSignal('CALL_OFFER', buildFreshOffer()));
+          }
         }
       });
-      for (int i = 1; i <= 2; i++) {
-        Future.delayed(Duration(milliseconds: 1200 * i), () {
-          if (!_disposed && !_connected) {
-            unawaited(widget.onSendSignal('CALL_OFFER', offerPayload));
+      for (final dMs in [450, 1100, 2000]) {
+        Future.delayed(Duration(milliseconds: dMs), () {
+          if (!_disposed && !_connected && !DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
+            unawaited(widget.onSendSignal('CALL_OFFER', buildFreshOffer()));
           }
         });
       }
