@@ -1335,7 +1335,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '246';
+        const currentBuildTag = '247';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -3720,6 +3720,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       }
                     }
                   } : null,
+                  activeGroupCallText: (peer.nodeId.startsWith('GRP_') && _activeGroupCalls.containsKey(peer.nodeId)) ? tr('📞 مكالمة جماعية جارية الآن — اضغط لطلب الانضمام', '📞 Group call in progress — tap to request join') : null,
+                  onTapActiveGroupCall: (peer.nodeId.startsWith('GRP_') && _activeGroupCalls.containsKey(peer.nodeId)) ? () => _requestToJoinActiveGroupCall(peer) : null,
                   typingUserName: _typingUsers[peer.nodeId],
                   typingListenable: _messagesRevision,
                   typingLookup: () => _typingUsers[peer.nodeId],
@@ -3780,16 +3782,34 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       Row(
                         children: [
                           Expanded(
-                            child: Text(
-                              peer.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 16.5,
-                                  color: Theme.of(context).brightness == Brightness.dark
-                                      ? Colors.white
-                                      : const Color(0xFF1E1B16)),
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    peer.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 16.5,
+                                        color: Theme.of(context).brightness == Brightness.dark
+                                            ? Colors.white
+                                            : const Color(0xFF1E1B16)),
+                                  ),
+                                ),
+                                if (peer.nodeId.startsWith('GRP_') && _activeGroupCalls.containsKey(peer.nodeId)) ...[
+                                  const SizedBox(width: 6),
+                                  GestureDetector(
+                                    onTap: () => _requestToJoinActiveGroupCall(peer),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(color: const Color(0xFF10B981), borderRadius: BorderRadius.circular(10)),
+                                      child: Text(tr('📞 مكالمة جارية • انضمام', '📞 Live Call • Join'),
+                                          style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                           if (timeStr.isNotEmpty)
@@ -4986,6 +5006,8 @@ class DirectChatScreen extends StatefulWidget {
   final List<String> pendingGroupMemberIds;
   final Future<void> Function(String memberId)? onKickGroupMember;
   final Future<void> Function(bool locked, String quietHours)? onUpdateGroupSettings;
+  final String? activeGroupCallText;
+  final VoidCallback? onTapActiveGroupCall;
   final String? typingUserName;
   final ValueListenable<int>? typingListenable;
   final String? Function()? typingLookup;
@@ -5016,6 +5038,8 @@ class DirectChatScreen extends StatefulWidget {
     this.pendingGroupMemberIds = const [],
     this.onKickGroupMember,
     this.onUpdateGroupSettings,
+    this.activeGroupCallText,
+    this.onTapActiveGroupCall,
     this.typingUserName,
     this.typingListenable,
     this.typingLookup,
@@ -5533,6 +5557,19 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
           Column(
             children: [
+          if (widget.activeGroupCallText != null)
+            GestureDetector(
+              onTap: widget.onTapActiveGroupCall,
+              child: Container(
+                width: double.infinity, color: const Color(0xFF059669),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  const Icon(Icons.phone_in_talk_rounded, color: Colors.white, size: 17),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(widget.activeGroupCallText!, style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                ]),
+              ),
+            ),
           Expanded(
             child: ListView.builder(
               controller: _scrollCtrl,
@@ -7745,6 +7782,10 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   final Map<String, List<RTCIceCandidate>> _pendingIce = {};
   final Set<String> _connectedPeerIds = {};
   final Set<String> _incomingJoinRequestIds = {};
+  late String _effectiveRoomId;
+  bool _waitingHostApproval = false;
+  Timer? _activeHeartbeatTimer;
+  bool get _isCallHost => !widget.isIncoming && !widget.isRequestingJoin;
   bool _groupAudioOnHold = false;
   bool _answered = false;
   bool _muted = false;
@@ -7761,6 +7802,8 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   void initState() {
     super.initState();
     _camEnabled = widget.isVideo;
+    _effectiveRoomId = widget.roomId;
+    _waitingHostApproval = widget.isRequestingJoin;
     GroupCallBus.instance.onAnswerFromBanner = () {
       if (mounted && !_answered && widget.isIncoming) {
         _acceptIncomingGroupCall();
@@ -7818,10 +7861,17 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     } catch (_) {}
     if (mounted) setState(() {});
 
-    if (!widget.isIncoming) {
+    if (widget.isRequestingJoin) {
+      _answered = true;
+      _startCallClock();
+      _sendJoinReq();
+      _ringRepeatTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) { if (mounted && _waitingHostApproval) _sendJoinReq(); });
+    } else if (!widget.isIncoming) {
       _answered = true;
       _startCallClock();
       _broadcastRingToMembers();
+      _broadcastActiveCallHeartbeat();
+      _activeHeartbeatTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) { if (mounted) _broadcastActiveCallHeartbeat(); });
       _ringRepeatTimer = Timer.periodic(const Duration(seconds: 3), (_) {
         if (!mounted) return;
         final now = DateTime.now().millisecondsSinceEpoch;
@@ -7833,7 +7883,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
             _activePeers.remove(eid);
             _ringStartedAtMs.remove(eid);
             for (final cp in _activePeers.values) {
-              unawaited(widget.onSendToMember(cp, 'GRP_CALL_TIMEOUT', {'roomId': widget.roomId, 'targetId': eid}));
+              unawaited(widget.onSendToMember(cp, 'GRP_CALL_TIMEOUT', {'roomId': _effectiveRoomId, 'targetId': eid}));
             }
           }
           if (mounted) setState(() {});
@@ -7846,6 +7896,18 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     }
   }
 
+  void _broadcastActiveCallHeartbeat() {
+    if (!_isCallHost) return;
+    for (final m in widget.allGroupMembers.values) {
+      if (m.nodeId != widget.myNodeId) {
+        unawaited(widget.onSendToMember(m, 'GRP_CALL_ACTIVE', {'roomId': _effectiveRoomId, 'groupId': widget.groupId, 'groupName': widget.groupName, 'video': widget.isVideo}));
+      }
+    }
+  }
+  void _sendJoinReq() {
+    final h = _activePeers[widget.hostPeerId] ?? widget.allGroupMembers[widget.hostPeerId];
+    if (h != null) unawaited(widget.onSendToMember(h, 'GRP_CALL_JOIN_REQ', {'roomId': _effectiveRoomId, 'groupId': widget.groupId, 'groupName': widget.groupName}));
+  }
   void _broadcastRingToMembers({List<String>? onlyIds}) {
     final allParticipantIds = [widget.myNodeId, ..._activePeers.keys].take(maxParticipants).toList();
     final targets = onlyIds != null
@@ -7857,7 +7919,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       final staggerMs = idx * 140;
       idx++;
       final basePayload = {
-        'roomId': widget.roomId,
+        'roomId': _effectiveRoomId,
         'groupId': widget.groupId,
         'groupName': widget.groupName,
         'video': widget.isVideo,
@@ -7894,7 +7956,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     if (_activePeers.length >= maxParticipants - 1) return;
     for (final cp in _activePeers.values.where((p) => _connectedPeerIds.contains(p.nodeId))) {
       unawaited(widget.onSendToMember(cp, 'GRP_CALL_INVITED', {
-        'roomId': widget.roomId,
+        'roomId': _effectiveRoomId,
         'targetId': member.nodeId,
         'targetName': member.name,
       }));
@@ -7966,6 +8028,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   }
 
   void _startCallClock() {
+    _activeHeartbeatTimer?.cancel();
     _clockTimer?.cancel();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _elapsedSec++);
@@ -7980,7 +8043,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     if (mounted) setState(() {});
     for (final p in _activePeers.values.take(maxParticipants - 1)) {
       unawaited(widget.onSendToMember(p, 'GRP_CALL_JOIN', {
-        'roomId': widget.roomId,
+        'roomId': _effectiveRoomId,
         'groupId': widget.groupId,
         'video': widget.isVideo,
       }));
@@ -8019,7 +8082,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     pc.onIceCandidate = (c) {
       if (c.candidate != null) {
         unawaited(widget.onSendToMember(peer, 'GRP_CALL_ICE', {
-          'roomId': widget.roomId,
+          'roomId': _effectiveRoomId,
           'candidate': c.candidate,
           'sdpMid': c.sdpMid,
           'sdpMLineIndex': c.sdpMLineIndex,
@@ -8064,7 +8127,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       });
       await pc.setLocalDescription(offer);
       await widget.onSendToMember(peer, 'GRP_CALL_OFFER', {
-        'roomId': widget.roomId,
+        'roomId': _effectiveRoomId,
         'sdp': offer.sdp,
         'type': offer.type,
       });
@@ -8072,7 +8135,8 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   }
 
   Future<void> _onSignal(String fromId, String fromName, String kind, Map<String, dynamic> data) async {
-    if (kind == 'GRP_CALL_AUTO_MERGE') {
+    if (kind == 'GRP_CALL_JOIN_REQ' || kind == 'GRP_CALL_AUTO_MERGE') {
+      if (!_isCallHost) return;
       final incomingGroupId = (data['groupId'] ?? '').toString();
       if (incomingGroupId.isNotEmpty && incomingGroupId == widget.groupId && fromId != widget.myNodeId) {
         final peerObj = widget.allGroupMembers[fromId] ??
@@ -8088,7 +8152,10 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
 
     if (kind == 'GRP_CALL_ACCEPT_JOIN') {
       final targetGroupId = (data['groupId'] ?? '').toString();
+      final newRoomId = (data['roomId'] ?? '').toString();
       if (targetGroupId.isEmpty || targetGroupId == widget.groupId) {
+        if (newRoomId.isNotEmpty) _effectiveRoomId = newRoomId;
+        _waitingHostApproval = false;
         if (!_answered && widget.isIncoming) {
           unawaited(_acceptIncomingGroupCall());
         } else {
@@ -8103,7 +8170,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       }
       return;
     }
-    if ((data['roomId'] ?? '').toString() != widget.roomId) return;
+    if ((data['roomId'] ?? '').toString() != _effectiveRoomId) return;
     if (fromId == widget.myNodeId) return;
 
     if (!_activePeers.containsKey(fromId) && _activePeers.length < maxParticipants - 1) {
@@ -8140,7 +8207,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         final answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await widget.onSendToMember(peer, 'GRP_CALL_ANSWER', {
-          'roomId': widget.roomId,
+          'roomId': _effectiveRoomId,
           'sdp': answer.sdp,
           'type': answer.type,
         });
@@ -8208,7 +8275,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
 
     if (kind == 'GRP_CALL_LEAVE') {
       final leaveRoom = (data['roomId'] ?? '').toString();
-      if (leaveRoom.isNotEmpty && leaveRoom != widget.roomId) return;
+      if (leaveRoom.isNotEmpty && leaveRoom != _effectiveRoomId) return;
       _connectedPeerIds.remove(fromId);
       _activePeers.remove(fromId);
       try { await _pcs.remove(fromId)?.close(); } catch (_) {}
@@ -8225,8 +8292,10 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     final wasOut = GroupCallBus.instance.openedFromBackground;
     GroupCallBus.instance.openedFromBackground = false;
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut}));
+    _activeHeartbeatTimer?.cancel();
+    if (_isCallHost) { for (final m in widget.allGroupMembers.values) { if (m.nodeId != widget.myNodeId) unawaited(widget.onSendToMember(m, 'GRP_CALL_ENDED', {'roomId': _effectiveRoomId, 'groupId': widget.groupId})); } }
     for (final p in _activePeers.values) {
-      unawaited(widget.onSendToMember(p, 'GRP_CALL_LEAVE', {'roomId': widget.roomId}));
+      unawaited(widget.onSendToMember(p, 'GRP_CALL_LEAVE', {'roomId': _effectiveRoomId}));
     }
     if (mounted) Navigator.of(context).pop();
   }
@@ -8438,7 +8507,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                   itemBuilder: (_, i) {
                     final rp = ringingPeers[i];
                     final hasF = rp.avatarPath.isNotEmpty && File(rp.avatarPath).existsSync();
-                    final isJoinReq = _incomingJoinRequestIds.contains(rp.nodeId);
+                    final isJoinReq = _isCallHost && _incomingJoinRequestIds.contains(rp.nodeId);
                     return Container(
                       width: isJoinReq ? 156 : 108,
                       padding: const EdgeInsets.all(6),
@@ -8468,12 +8537,12 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                                     onTap: () {
                                       _incomingJoinRequestIds.remove(rp.nodeId);
                                       unawaited(widget.onSendToMember(rp, 'GRP_CALL_ACCEPT_JOIN', {
-                                        'roomId': widget.roomId,
+                                        'roomId': _effectiveRoomId,
                                         'groupId': widget.groupId,
                                         'sentMs': DateTime.now().millisecondsSinceEpoch,
                                       }));
                                       unawaited(widget.onSendToMember(rp, 'GRP_CALL_JOIN', {
-                                        'roomId': widget.roomId,
+                                        'roomId': _effectiveRoomId,
                                         'groupId': widget.groupId,
                                         'sentMs': DateTime.now().millisecondsSinceEpoch,
                                       }));
@@ -8491,7 +8560,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                                     onTap: () {
                                       _incomingJoinRequestIds.remove(rp.nodeId);
                                       _activePeers.remove(rp.nodeId);
-                                      unawaited(widget.onSendToMember(rp, 'GRP_CALL_LEAVE', {'roomId': widget.roomId}));
+                                      unawaited(widget.onSendToMember(rp, 'GRP_CALL_LEAVE', {'roomId': _effectiveRoomId}));
                                       if (mounted) setState(() {});
                                     },
                                     child: Container(
@@ -8504,7 +8573,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                               ),
                             )
                           else
-                            Text(tr('يرنّ...', 'Ringing...'), style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                            Text(_waitingHostApproval ? tr('بانتظار موافقة المدير...', 'Waiting for host...') : tr('يرنّ...', 'Ringing...'), style: const TextStyle(color: Colors.white54, fontSize: 10)),
                         ],
                       ),
                     );
