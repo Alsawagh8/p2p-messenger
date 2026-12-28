@@ -416,8 +416,64 @@ class CallLogItem {
       );
 }
 
+class DirectDiagLog {
+  DirectDiagLog._();
+  static final DirectDiagLog instance = DirectDiagLog._();
+  static const int _maxLines = 250;
+  final List<String> _lines = <String>[];
+  File? _file;
+  bool _ready = false;
+
+  Future<void> init() async {
+    if (_ready) return;
+    _ready = true;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      _file = File('${dir.path}/direct_diag.log');
+      if (await _file!.exists()) {
+        final raw = await _file!.readAsLines();
+        _lines.addAll(raw.length > _maxLines ? raw.sublist(raw.length - _maxLines) : raw);
+      }
+    } catch (_) {}
+  }
+
+  void log(String tag, String msg) {
+    final now = DateTime.now();
+    final ts = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}.${now.millisecond.toString().padLeft(3, '0')}';
+    final line = '[$ts] [$tag] $msg';
+    _lines.add(line);
+    if (_lines.length > _maxLines) {
+      _lines.removeRange(0, _lines.length - _maxLines);
+    }
+    try {
+      _file?.writeAsString('${_lines.join('\n')}\n', flush: false);
+    } catch (_) {}
+  }
+
+  String dump() => _lines.isEmpty ? 'No diagnostic logs recorded yet.' : _lines.reversed.join('\n');
+
+  Future<void> clear() async {
+    _lines.clear();
+    try {
+      if (_file != null && await _file!.exists()) {
+        await _file!.writeAsString('');
+      }
+    } catch (_) {}
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await DirectDiagLog.instance.init();
+  FlutterError.onError = (FlutterErrorDetails details) {
+    DirectDiagLog.instance.log('FLUTTER_ERR', '${details.exceptionAsString()}');
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    DirectDiagLog.instance.log('DART_ERR', '$error');
+    return true;
+  };
+  DirectDiagLog.instance.log('APP', 'App started (v5.8.0_235)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1562,7 +1618,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.7.6_234';
+      const currentVerTag = 'v5.8.0_235';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2153,6 +2209,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ));
         await _saveLocalData();
         if (mounted) setState(() {});
+        final rxDelayMs = DateTime.now().millisecondsSinceEpoch - ts;
+        DirectDiagLog.instance.log(rxDelayMs > 3000 ? 'RX_SLOW' : 'RX_OK', 'msg=$msgId from=$fromName($fromId) delay=${rxDelayMs}ms fg=$_appIsInForeground');
         if (_contacts.containsKey(fromId)) {
           unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
         }
@@ -2465,9 +2523,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _contacts[peer.nodeId] = peer;
       _messages.add(msg);
     });
+    final tSendStart = DateTime.now().millisecondsSinceEpoch;
+    DirectDiagLog.instance.log('SEND', 'Start msg=${msg.id} to=${peer.name}(${peer.nodeId}) file=${msg.fileName ?? "none"}');
     await _saveLocalData();
     unawaited(_sendAnonymousWakePing(peer.nodeId));
     final okSent = await _transmitMessage(peer, msg);
+    final sendMs = DateTime.now().millisecondsSinceEpoch - tSendStart;
+    DirectDiagLog.instance.log(okSent ? (sendMs > 2000 ? 'SEND_SLOW' : 'SEND_OK') : 'SEND_QUEUED', 'msg=${msg.id} to=${peer.name} took=${sendMs}ms ok=$okSent');
     if (okSent && !msg.sentToNet) {
       msg.sentToNet = true;
       if (_chatSoundsEnabled) {
@@ -2997,6 +3059,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       String kind, String fromId, String fromName, Map<String, dynamic> data) {
     final peer = _contacts[fromId];
     if (peer == null || !mounted) return;
+    DirectDiagLog.instance.log('CALL_SIG', 'kind=$kind from=$fromName($fromId) fg=$_appIsInForeground');
     if (kind == 'CALL_OFFER') {
       final sdpRaw = (data['sdp'] ?? '').toString();
       final offerKey = '${fromId}_${data['sentMs'] ?? sdpRaw.hashCode}';
@@ -3161,6 +3224,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final roomId = (data['roomId'] ?? '').toString();
     final groupId = (data['groupId'] ?? '').toString();
     final groupName = (data['groupName'] ?? '').toString();
+    DirectDiagLog.instance.log('GRP_CALL_SIG', 'kind=$kind from=$fromName($fromId) fg=$_appIsInForeground');
     if (kind == 'GRP_CALL_RING') {
       if (roomId.isEmpty || _handledGroupCallIds.contains(roomId)) return;
       _handledGroupCallIds.add(roomId);
@@ -4187,6 +4251,57 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  void _openDiagnosticLogPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (ctx, setPageState) {
+            final logText = DirectDiagLog.instance.dump();
+            return Scaffold(
+              appBar: AppBar(
+                title: Text(tr('سجل التشخيص المؤقت', 'Diagnostic Log')),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.copy_rounded),
+                    tooltip: tr('نسخ السجل', 'Copy Log'),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: logText));
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(content: Text(tr('✅ تم نسخ سجل التشخيص', '✅ Diagnostic log copied'))),
+                      );
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.share_rounded),
+                    tooltip: tr('مشاركة السجل', 'Share Log'),
+                    onPressed: () {
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.0');
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    tooltip: tr('مسح السجل', 'Clear Log'),
+                    onPressed: () async {
+                      await DirectDiagLog.instance.clear();
+                      setPageState(() {});
+                    },
+                  ),
+                ],
+              ),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: SelectableText(
+                  logText,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12, height: 1.45),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Widget _buildIdentityTab() {
     final hasAvatar = _myAvatarPath.isNotEmpty && File(_myAvatarPath).existsSync();
     return ListView(
@@ -4274,9 +4389,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bug_report_outlined, color: Color(0xFFD97706), size: 26)),
+            title: Text(tr('سجل التشخيص المؤقت', 'Temporary Diagnostic Log'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(tr('رصد الأخطاء وتأخير الإرسال والاستقبال للمعالجة ثم الحذف', 'Track errors and send/receive latency for debugging')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _openDiagnosticLogPage,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.7.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.8.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4295,7 +4421,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.7.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.8.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
