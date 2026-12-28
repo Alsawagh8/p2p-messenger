@@ -7,6 +7,7 @@ import 'call_signaling_coordinator.dart';
 export 'call_models.dart';
 export 'call_native_bridge.dart';
 export 'call_signaling_coordinator.dart';
+export 'call_waiting_banner.dart';
 
 class DirectCallEngine extends ChangeNotifier {
   DirectCallEngine._();
@@ -22,6 +23,10 @@ class DirectCallEngine extends ChangeNotifier {
   bool isVideoCall = false;
   bool isIncomingCall = false;
   bool peerIsInCallWaiting = false;
+  bool isCallOnHold = false;
+  VoidCallback? onAcceptWaitingWithHold;
+  VoidCallback? onAcceptWaitingEndCurrent;
+  VoidCallback? onDeclineWaiting;
 
   WaitingCallOffer? waitingCall;
   Timer? _ringTimeoutTimer;
@@ -153,6 +158,7 @@ class DirectCallEngine extends ChangeNotifier {
     _cancelTimers();
     signaling.resetSessionAcks();
     peerIsInCallWaiting = false;
+    isCallOnHold = false;
     phase = DirectCallPhase.idle;
     activeRoomId = '';
     activePeerId = '';

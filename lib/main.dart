@@ -1071,6 +1071,47 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _nameCtrl = TextEditingController();
     _statusCtrl = TextEditingController();
     _initNotifications();
+    DirectCallEngine.instance.onDeclineWaiting = () {
+      final w = DirectCallEngine.instance.waitingCall;
+      DirectCallEngine.instance.dismissWaitingCall();
+      if (w == null) return;
+      final wp = _contacts[w.fromId];
+      if (wp != null) {
+        if (w.isGroup) {
+          unawaited(_sendControlSignal(wp, 'GRP_CALL_LEAVE', {'roomId': w.roomId}));
+        } else {
+          unawaited(_sendControlSignal(wp, 'CALL_END', {'reason': 'declined'}));
+        }
+      }
+    };
+    DirectCallEngine.instance.onAcceptWaitingEndCurrent = () {
+      final w = DirectCallEngine.instance.waitingCall;
+      DirectCallEngine.instance.dismissWaitingCall();
+      if (w == null) return;
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted) return;
+        if (w.isGroup) {
+          _handleGroupWebRtcSignal('GRP_CALL_RING', w.fromId, w.fromName, w.rawPayload);
+        } else {
+          _handleWebRtcSignal('CALL_OFFER', w.fromId, w.fromName, w.rawPayload);
+        }
+      });
+    };
+    DirectCallEngine.instance.onAcceptWaitingWithHold = () {
+      final w = DirectCallEngine.instance.waitingCall;
+      DirectCallEngine.instance.dismissWaitingCall();
+      if (w == null) return;
+      WebRtcCallBus.instance.isScreenOpen = false;
+      GroupCallBus.instance.isScreenOpen = false;
+      Future.delayed(const Duration(milliseconds: 200), () {
+        if (!mounted) return;
+        if (w.isGroup) {
+          _handleGroupWebRtcSignal('GRP_CALL_RING', w.fromId, w.fromName, w.rawPayload);
+        } else {
+          _handleWebRtcSignal('CALL_OFFER', w.fromId, w.fromName, w.rawPayload);
+        }
+      });
+    };
     _initNode().then((_) {
       _initDeepLinks();
       if (mounted) unawaited(_runImmediateStartupSync());
@@ -7613,6 +7654,8 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   final Map<String, int> _ringStartedAtMs = {};
   final Map<String, List<RTCIceCandidate>> _pendingIce = {};
   final Set<String> _connectedPeerIds = {};
+  final Set<String> _incomingJoinRequestIds = {};
+  bool _groupAudioOnHold = false;
   bool _answered = false;
   bool _muted = false;
   bool _speakerOn = true;
@@ -7767,9 +7810,17 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       }));
     }
     _activePeers[member.nodeId] = member;
+    _incomingJoinRequestIds.remove(member.nodeId);
     _ringStartedAtMs[member.nodeId] = DateTime.now().millisecondsSinceEpoch;
     if (mounted) setState(() {});
     _broadcastRingToMembers(onlyIds: [member.nodeId]);
+    for (final dMs in [500, 1400]) {
+      Future.delayed(Duration(milliseconds: dMs), () {
+        if (mounted && _activePeers.containsKey(member.nodeId) && !_connectedPeerIds.contains(member.nodeId)) {
+          _broadcastRingToMembers(onlyIds: [member.nodeId]);
+        }
+      });
+    }
   }
 
   void _showAddParticipantSheet() {
@@ -7938,15 +7989,26 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
             _activePeers[fromId] ??
             PeerContact(nodeId: fromId, name: fromName.isNotEmpty ? fromName : 'Member', publicKeyB64: '');
         _activePeers[fromId] = peerObj;
+        _incomingJoinRequestIds.add(fromId);
         _ringStartedAtMs[fromId] = DateTime.now().millisecondsSinceEpoch;
         if (mounted) setState(() {});
-        if (_answered || !widget.isIncoming) {
-          unawaited(widget.onSendToMember(peerObj, 'GRP_CALL_JOIN', {
-            'roomId': widget.roomId,
-            'groupId': widget.groupId,
-            'sentMs': DateTime.now().millisecondsSinceEpoch,
-          }));
+      }
+      return;
+    }
+
+    if (kind == 'GRP_CALL_ACCEPT_JOIN') {
+      final targetGroupId = (data['groupId'] ?? '').toString();
+      if (targetGroupId.isEmpty || targetGroupId == widget.groupId) {
+        if (!_answered && widget.isIncoming) {
+          unawaited(_acceptIncomingGroupCall());
+        } else {
+          final peerObj = widget.allGroupMembers[fromId] ??
+              _activePeers[fromId] ??
+              PeerContact(nodeId: fromId, name: fromName.isNotEmpty ? fromName : 'Member', publicKeyB64: '');
+          _activePeers[fromId] = peerObj;
+          _incomingJoinRequestIds.remove(fromId);
           unawaited(_createOfferForPeer(peerObj));
+          if (mounted) setState(() {});
         }
       }
       return;
@@ -8193,6 +8255,41 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            CallWaitingBanner(
+              isArabic: widget.isArabic,
+              allowHold: !widget.isVideo,
+              onHoldAndAnswer: () {
+                setState(() => _groupAudioOnHold = true);
+                for (final t in _localStream?.getAudioTracks() ?? const []) {
+                  t.enabled = false;
+                }
+                DirectCallEngine.instance.onAcceptWaitingWithHold?.call();
+              },
+              onEndAndAnswer: () {
+                unawaited(_hangUpAndClose());
+                DirectCallEngine.instance.onAcceptWaitingEndCurrent?.call();
+              },
+              onDecline: () => DirectCallEngine.instance.onDeclineWaiting?.call(),
+            ),
+            if (_groupAudioOnHold)
+              GestureDetector(
+                onTap: () {
+                  setState(() => _groupAudioOnHold = false);
+                  for (final t in _localStream?.getAudioTracks() ?? const []) {
+                    t.enabled = !_muted;
+                  }
+                },
+                child: Container(
+                  width: double.infinity,
+                  color: const Color(0xFF0284C7),
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
+                  child: Text(
+                    tr('⏸ المكالمة الجماعية معلّقة — اضغط هنا للعودة إليها', '⏸ Group call on hold — tap to resume'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Row(
@@ -8242,7 +8339,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
             ),
             if (ringingPeers.isNotEmpty)
               SizedBox(
-                height: 88,
+                height: 98,
                 child: ListView.separated(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   scrollDirection: Axis.horizontal,
@@ -8251,26 +8348,73 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                   itemBuilder: (_, i) {
                     final rp = ringingPeers[i];
                     final hasF = rp.avatarPath.isNotEmpty && File(rp.avatarPath).existsSync();
+                    final isJoinReq = _incomingJoinRequestIds.contains(rp.nodeId);
                     return Container(
-                      width: 108,
+                      width: isJoinReq ? 156 : 108,
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
                         color: const Color(0xFF131D29),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: Colors.white12),
+                        border: Border.all(color: isJoinReq ? const Color(0xFF34D399) : Colors.white12),
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           CircleAvatar(
-                            radius: 15,
+                            radius: 14,
                             backgroundColor: const Color(0xFF1E293B),
                             backgroundImage: hasF ? FileImage(File(rp.avatarPath)) : null,
-                            child: hasF ? null : Text(rp.name.isNotEmpty ? rp.name[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                            child: hasF ? null : Text(rp.name.isNotEmpty ? rp.name[0].toUpperCase() : '?', style: const TextStyle(color: Colors.white, fontSize: 11)),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Text(rp.name, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
-                          Text(tr('يرنّ...', 'Ringing...'), style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                          if (isJoinReq)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  InkWell(
+                                    onTap: () {
+                                      _incomingJoinRequestIds.remove(rp.nodeId);
+                                      unawaited(widget.onSendToMember(rp, 'GRP_CALL_ACCEPT_JOIN', {
+                                        'roomId': widget.roomId,
+                                        'groupId': widget.groupId,
+                                        'sentMs': DateTime.now().millisecondsSinceEpoch,
+                                      }));
+                                      unawaited(widget.onSendToMember(rp, 'GRP_CALL_JOIN', {
+                                        'roomId': widget.roomId,
+                                        'groupId': widget.groupId,
+                                        'sentMs': DateTime.now().millisecondsSinceEpoch,
+                                      }));
+                                      unawaited(_createOfferForPeer(rp));
+                                      if (mounted) setState(() {});
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(color: const Color(0xFF10B981), borderRadius: BorderRadius.circular(8)),
+                                      child: Text(tr('قبول', 'Accept'), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    onTap: () {
+                                      _incomingJoinRequestIds.remove(rp.nodeId);
+                                      _activePeers.remove(rp.nodeId);
+                                      unawaited(widget.onSendToMember(rp, 'GRP_CALL_LEAVE', {'roomId': widget.roomId}));
+                                      if (mounted) setState(() {});
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(color: Colors.redAccent, borderRadius: BorderRadius.circular(8)),
+                                      child: const Text('✕', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            Text(tr('يرنّ...', 'Ringing...'), style: const TextStyle(color: Colors.white54, fontSize: 10)),
                         ],
                       ),
                     );
