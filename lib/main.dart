@@ -1331,6 +1331,53 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>()
         ?.requestNotificationsPermission();
+    try {
+      final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
+      if (!allowed && mounted) {
+        final prefs = await SharedPreferences.getInstance();
+        const currentBuildTag = '246';
+        if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
+          await prefs.setString('fsi_prompt_build', currentBuildTag);
+          if (mounted) {
+            await showDialog<void>(
+              context: context,
+              barrierDismissible: false,
+              builder: (ctx) => PopScope(
+                canPop: false,
+                child: AlertDialog(
+                  backgroundColor: const Color(0xFF131D29),
+                  title: Text(
+                    tr('إذن إشعارات الشاشة الكاملة', 'Full-Screen Call Permission'),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  content: Text(
+                    tr(
+                      'لظهور شاشة المكالمات الواردة والرد عليها مباشرةً والهاتف مقفل، يرجى السماح وتفعيل (إشعارات ملء الشاشة) للتطبيق.',
+                      'To show incoming calls over the lock screen, please allow and enable Full-Screen Notifications for Direct.',
+                    ),
+                    style: const TextStyle(color: Colors.white70, fontSize: 13.5),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: Text(tr('رفض', 'Decline'), style: const TextStyle(color: Colors.redAccent)),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF10B981)),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        unawaited(_nativeCh.invokeMethod('openFullScreenIntentSettings'));
+                      },
+                      child: Text(tr('سماح والانتقال للتفعيل', 'Allow & Enable')),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   int _peerNotifId(String peerNodeId) => peerNodeId.hashCode & 0x7fffffff;
