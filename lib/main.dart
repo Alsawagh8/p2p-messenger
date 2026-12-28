@@ -1543,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.6.1_226';
+      const currentVerTag = 'v5.6.2_227';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1793,6 +1793,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (isNewPeer && _contacts.containsKey(fromId)) {
           unawaited(_sendHandshakeToPeer(_contacts[fromId]!));
         }
+        unawaited(_flushPendingMessages());
+        unawaited(_flushPendingReactions());
         return;
       }
       if (kind.startsWith('CALL_')) {
@@ -2327,14 +2329,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _isFlushing = true;
     try {
     bool changed = false;
-    for (final m in _messages) {
-      if (m.isMe && !m.delivered) {
-        final peer = _contacts[m.peerNodeId];
-        if (peer != null) {
-          if (await _transmitMessage(peer, m)) {
-            m.delivered = true;
-            changed = true;
-          }
+    final pendingList = _messages.where((m) => m.isMe && !m.delivered).toList()
+      ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+    for (final m in pendingList) {
+      final peer = _contacts[m.peerNodeId];
+      if (peer != null) {
+        if (await _transmitMessage(peer, m)) {
+          m.delivered = true;
+          changed = true;
         }
       }
     }
@@ -2796,7 +2798,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastFlushReactMs < 1500) return;
     _lastFlushReactMs = nowMs;
-    for (final item in List<Map<String, dynamic>>.from(_pendingReactions)) {
+    final sortedReacts = List<Map<String, dynamic>>.from(_pendingReactions)
+      ..sort((a, b) => ((a['reactTs'] as num?)?.toInt() ?? 0).compareTo((b['reactTs'] as num?)?.toInt() ?? 0));
+    for (final item in sortedReacts) {
       final peer = _contacts[item['peerNodeId']];
       if (peer != null) {
         unawaited(_sendControlSignal(peer, 'REACT', {
@@ -4090,7 +4094,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.6.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.6.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4109,7 +4113,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.6.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.6.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
