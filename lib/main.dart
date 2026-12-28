@@ -2209,7 +2209,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         ));
         await _saveLocalData();
         if (mounted) setState(() {});
-        final rxDelayMs = DateTime.now().millisecondsSinceEpoch - ts;
+        final sentTs = (env['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+        final rxDelayMs = DateTime.now().millisecondsSinceEpoch - sentTs;
         DirectDiagLog.instance.log(rxDelayMs > 3000 ? 'RX_SLOW' : 'RX_OK', 'msg=$msgId from=$fromName($fromId) delay=${rxDelayMs}ms fg=$_appIsInForeground');
         if (_contacts.containsKey(fromId)) {
           unawaited(_sendControlSignal(_contacts[fromId]!, 'DELIVERY_ACK', {'msgId': msgId}));
