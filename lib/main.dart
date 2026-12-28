@@ -7931,6 +7931,26 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   }
 
   Future<void> _onSignal(String fromId, String fromName, String kind, Map<String, dynamic> data) async {
+    if (kind == 'GRP_CALL_AUTO_MERGE') {
+      final incomingGroupId = (data['groupId'] ?? '').toString();
+      if (incomingGroupId.isNotEmpty && incomingGroupId == widget.groupId && fromId != widget.myNodeId) {
+        final peerObj = widget.allGroupMembers[fromId] ??
+            _activePeers[fromId] ??
+            PeerContact(nodeId: fromId, name: fromName.isNotEmpty ? fromName : 'Member', publicKeyB64: '');
+        _activePeers[fromId] = peerObj;
+        _ringStartedAtMs[fromId] = DateTime.now().millisecondsSinceEpoch;
+        if (mounted) setState(() {});
+        if (_answered || !widget.isIncoming) {
+          unawaited(widget.onSendToMember(peerObj, 'GRP_CALL_JOIN', {
+            'roomId': widget.roomId,
+            'groupId': widget.groupId,
+            'sentMs': DateTime.now().millisecondsSinceEpoch,
+          }));
+          unawaited(_createOfferForPeer(peerObj));
+        }
+      }
+      return;
+    }
     if ((data['roomId'] ?? '').toString() != widget.roomId) return;
     if (fromId == widget.myNodeId) return;
 
@@ -8019,27 +8039,6 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
         try { await _pcs.remove(tid)?.close(); } catch (_) {}
         try { await _remoteRenderers.remove(tid)?.dispose(); } catch (_) {}
         if (mounted) setState(() {});
-      }
-      return;
-    }
-
-    if (kind == 'GRP_CALL_AUTO_MERGE') {
-      final incomingGroupId = (data['groupId'] ?? '').toString();
-      if (incomingGroupId.isNotEmpty && incomingGroupId == widget.groupId && fromId != widget.myNodeId) {
-        final peerObj = widget.allGroupMembers[fromId] ??
-            _activePeers[fromId] ??
-            PeerContact(nodeId: fromId, name: fromName.isNotEmpty ? fromName : 'Member', publicKeyB64: '');
-        _activePeers[fromId] = peerObj;
-        _ringStartedAtMs[fromId] = DateTime.now().millisecondsSinceEpoch;
-        if (mounted) setState(() {});
-        if (_answered || !widget.isIncoming) {
-          unawaited(widget.onSendToMember(peerObj, 'GRP_CALL_JOIN', {
-            'roomId': widget.roomId,
-            'groupId': widget.groupId,
-            'sentMs': DateTime.now().millisecondsSinceEpoch,
-          }));
-          unawaited(_connectToMemberAsCaller(peerObj));
-        }
       }
       return;
     }
