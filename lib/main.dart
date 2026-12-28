@@ -1543,7 +1543,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.6.0_225';
+      const currentVerTag = 'v5.6.1_226';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2775,7 +2775,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             }
           },
           destinations: [
-            NavigationDestination(icon: const Icon(Icons.chat_bubble_outline_rounded), selectedIcon: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF1E40AF)), label: tr('الدردشات', 'Chats')),
+            NavigationDestination(icon: const Icon(Icons.chat_outlined), selectedIcon: const Icon(Icons.chat_rounded, color: Color(0xFF1E40AF)), label: tr('الدردشات', 'Chats')),
             NavigationDestination(
               icon: Badge(isLabelVisible: _missedCallsCount > 0, label: Text('$_missedCallsCount'), child: const Icon(Icons.call_outlined)),
               selectedIcon: Badge(isLabelVisible: _missedCallsCount > 0, label: Text('$_missedCallsCount'), child: const Icon(Icons.call_rounded, color: Color(0xFF1E40AF))),
@@ -4090,7 +4090,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.6.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.6.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4109,7 +4109,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.6.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.6.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -4991,15 +4991,41 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
           ),
         ),
         actions: [
-          IconButton(
-            icon: Icon(Icons.videocam_rounded, color: _adaptiveInk(context)),
-            tooltip: tr('مكالمة فيديو', 'Video Call'),
-            onPressed: widget.onVideoCall,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: widget.onVideoCall,
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: (Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : const Color(0xFFE2E8F0).withValues(alpha: 0.7)),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.videocam_outlined, size: 20, color: _adaptiveInk(context)),
+              ),
+            ),
           ),
-          IconButton(
-            icon: Icon(Icons.call_rounded, color: _adaptiveInk(context)),
-            tooltip: tr('مكالمة صوتية', 'Voice Call'),
-            onPressed: widget.onVoiceCall,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: widget.onVoiceCall,
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: (Theme.of(context).brightness == Brightness.dark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : const Color(0xFFE2E8F0).withValues(alpha: 0.7)),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(Icons.call_outlined, size: 20, color: _adaptiveInk(context)),
+              ),
+            ),
           ),
         ],
       ),
@@ -5091,6 +5117,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 reverseTransitionDuration: const Duration(milliseconds: 180),
                                 transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
                                 pageBuilder: (_, __, ___) => FullscreenImageViewer(
+                                  heroTag: 'media_${m.id}',
                                   imagePath: m.filePath!,
                                   senderName: m.isMe ? (tr('أنت', 'You')) : widget.peer.name,
                                   sentTime: _fmtTime(m.timestampMs),
@@ -5122,17 +5149,20 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                 ),
                               ),
                             ),
-                            child: ClipRRect(
-                              borderRadius: widget.peer.nodeId.startsWith('GRP_')
-                                  ? BorderRadius.circular(14)
-                                  : BorderRadius.only(
-                                      topLeft: Radius.circular(m.isMe ? 19 : 5),
-                                      topRight: Radius.circular(m.isMe ? 5 : 19),
-                                      bottomLeft: const Radius.circular(14),
-                                      bottomRight: const Radius.circular(14),
-                                    ),
-                              child: Image.file(File(m.filePath!),
-                                  width: 230, height: 230, cacheWidth: 540, fit: BoxFit.cover),
+                            child: Hero(
+                              tag: 'media_${m.id}',
+                              child: ClipRRect(
+                                borderRadius: widget.peer.nodeId.startsWith('GRP_')
+                                    ? BorderRadius.circular(14)
+                                    : BorderRadius.only(
+                                        topLeft: Radius.circular(m.isMe ? 19 : 5),
+                                        topRight: Radius.circular(m.isMe ? 5 : 19),
+                                        bottomLeft: const Radius.circular(14),
+                                        bottomRight: const Radius.circular(14),
+                                      ),
+                                child: Image.file(File(m.filePath!),
+                                    width: 230, height: 230, cacheWidth: 540, fit: BoxFit.cover),
+                              ),
                             ),
                           )
                         else if (hasValidAudio)
@@ -5181,6 +5211,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   reverseTransitionDuration: const Duration(milliseconds: 180),
                                   transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
                                   pageBuilder: (_, __, ___) => FullscreenVideoPlayer(
+                                    heroTag: 'media_${m.id}',
                                     videoPath: vPath,
                                     senderName: m.isMe ? (tr('أنت', 'You')) : widget.peer.name,
                                     sentTime: _fmtTime(m.timestampMs),
@@ -5203,23 +5234,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                         bottomRight: const Radius.circular(14),
                                       ),
                               ),
-                              child: ClipRRect(
-                                borderRadius: widget.peer.nodeId.startsWith('GRP_')
-                                    ? BorderRadius.circular(14)
-                                    : BorderRadius.only(
-                                        topLeft: Radius.circular(m.isMe ? 19 : 5),
-                                        topRight: Radius.circular(m.isMe ? 5 : 19),
-                                        bottomLeft: const Radius.circular(14),
-                                        bottomRight: const Radius.circular(14),
-                                      ),
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    if (m.filePath != null && File(m.filePath!).existsSync())
-                                      Positioned.fill(child: _VideoThumbPreview(filePath: m.filePath!)),
-                                    Container(color: Colors.black26),
-                                    const Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white),
-                                  ],
+                              child: Hero(
+                                tag: 'media_${m.id}',
+                                child: ClipRRect(
+                                  borderRadius: widget.peer.nodeId.startsWith('GRP_')
+                                      ? BorderRadius.circular(14)
+                                      : BorderRadius.only(
+                                          topLeft: Radius.circular(m.isMe ? 19 : 5),
+                                          topRight: Radius.circular(m.isMe ? 5 : 19),
+                                          bottomLeft: const Radius.circular(14),
+                                          bottomRight: const Radius.circular(14),
+                                        ),
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      if (m.filePath != null && File(m.filePath!).existsSync())
+                                        Positioned.fill(child: _VideoThumbPreview(filePath: m.filePath!)),
+                                      Container(color: Colors.black26),
+                                      const Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -6411,6 +6445,7 @@ Future<void> _saveMediaToPublicGallery(
 class FullscreenImageViewer extends StatefulWidget {
   final String imagePath;
   final String senderName;
+  final String? heroTag;
   final String sentTime;
   final bool isArabic;
   final List<PeerContact> allPeers;
@@ -6424,6 +6459,7 @@ class FullscreenImageViewer extends StatefulWidget {
     super.key,
     required this.imagePath,
     required this.senderName,
+    this.heroTag,
     required this.sentTime,
     required this.isArabic,
     this.allPeers = const [],
@@ -6442,7 +6478,9 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   final TextEditingController _replyCtrl = TextEditingController();
   bool _showReactionPicker = false;
   String? _activeReaction;
-  double _dragDy = 0.0;
+  final ValueNotifier<double> _dragDyN = ValueNotifier<double>(0.0);
+  final TransformationController _txCtrl = TransformationController();
+  bool _isZoomed = false;
 
   @override
   void initState() {
@@ -6452,6 +6490,8 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
 
   @override
   void dispose() {
+    _dragDyN.dispose();
+    _txCtrl.dispose();
     _replyCtrl.dispose();
     super.dispose();
   }
@@ -6614,11 +6654,14 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
-    final bgAlpha = (1.0 - (_dragDy / 420.0)).clamp(0.15, 1.0);
-    final dragScale = (1.0 - (_dragDy / 950.0)).clamp(0.72, 1.0);
-    return Scaffold(
-      backgroundColor: Colors.black.withValues(alpha: bgAlpha),
-      appBar: AppBar(
+    return ValueListenableBuilder<double>(
+      valueListenable: _dragDyN,
+      builder: (context, dragDy, _) {
+        final bgAlpha = (1.0 - (dragDy / 420.0)).clamp(0.12, 1.0);
+        final dragScale = (1.0 - (dragDy / 850.0)).clamp(0.65, 1.0);
+        return Scaffold(
+          backgroundColor: Colors.black.withValues(alpha: bgAlpha),
+          appBar: AppBar(
         backgroundColor: Colors.black87,
         foregroundColor: Colors.white,
         title: Column(
@@ -6655,31 +6698,49 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             children: [
               Expanded(
                 child: GestureDetector(
-                  onVerticalDragUpdate: (details) {
-                    final next = (_dragDy + details.delta.dy).clamp(0.0, 500.0);
-                    if (next != _dragDy) setState(() => _dragDy = next);
-                  },
-                  onVerticalDragEnd: (details) {
-                    if (_dragDy > 115 || (details.primaryVelocity ?? 0) > 480) {
-                      Navigator.of(context).pop();
-                    } else if (_dragDy != 0.0) {
-                      setState(() => _dragDy = 0.0);
-                    }
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragUpdate: _isZoomed
+                      ? null
+                      : (details) {
+                          _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
+                        },
+                  onVerticalDragEnd: _isZoomed
+                      ? null
+                      : (details) {
+                          if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
+                            Navigator.of(context).pop();
+                          } else {
+                            _dragDyN.value = 0.0;
+                          }
+                        },
+                  onVerticalDragCancel: () {
+                    if (!_isZoomed) _dragDyN.value = 0.0;
                   },
                   onTap: () {
                     if (_showReactionPicker) {
                       setState(() => _showReactionPicker = false);
                     }
                   },
-                  child: Transform.translate(
-                    offset: Offset(0, _dragDy),
-                    child: Transform.scale(
-                      scale: dragScale,
-                      child: Center(
-                        child: InteractiveViewer(
-                      minScale: 0.5,
-                      maxScale: 4.5,
-                      child: Image.file(File(widget.imagePath)),
+                  child: SizedBox.expand(
+                    child: Transform.translate(
+                      offset: Offset(0, dragDy),
+                      child: Transform.scale(
+                        scale: dragScale,
+                        child: Center(
+                          child: InteractiveViewer(
+                            transformationController: _txCtrl,
+                            panEnabled: _isZoomed,
+                            minScale: 1.0,
+                            maxScale: 4.5,
+                            onInteractionEnd: (_) {
+                              final s = _txCtrl.value.getMaxScaleOnAxis();
+                              final z = s > 1.03;
+                              if (z != _isZoomed) setState(() => _isZoomed = z);
+                            },
+                            child: widget.heroTag != null
+                                ? Hero(tag: widget.heroTag!, child: Image.file(File(widget.imagePath)))
+                                : Image.file(File(widget.imagePath)),
+                          ),
                         ),
                       ),
                     ),
@@ -6799,6 +6860,9 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             ),
         ],
       ),
+    ),
+        );
+      },
     );
   }
 }
@@ -6806,6 +6870,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
 class FullscreenVideoPlayer extends StatefulWidget {
   final String videoPath;
   final String senderName;
+  final String? heroTag;
   final String sentTime;
   final bool isArabic;
 
@@ -6813,6 +6878,7 @@ class FullscreenVideoPlayer extends StatefulWidget {
     super.key,
     required this.videoPath,
     required this.senderName,
+    this.heroTag,
     required this.sentTime,
     required this.isArabic,
   });
@@ -6828,7 +6894,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   bool _muted = false;
   bool _showOverlay = true;
   bool _forcedLandscape = false;
-  double _dragDy = 0.0;
+  final ValueNotifier<double> _dragDyN = ValueNotifier<double>(0.0);
   Timer? _hideTimer;
 
   void _resetHideTimer() {
@@ -6868,6 +6934,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 
   @override
   void dispose() {
+    _dragDyN.dispose();
     _hideTimer?.cancel();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     unawaited(WakelockPlus.disable());
@@ -6881,35 +6948,39 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
-    final bgAlpha = (1.0 - (_dragDy / 420.0)).clamp(0.15, 1.0);
-    final dragScale = (1.0 - (_dragDy / 950.0)).clamp(0.72, 1.0);
-    return Scaffold(
-      backgroundColor: Colors.black.withValues(alpha: bgAlpha),
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onVerticalDragUpdate: (details) {
-          final next = (_dragDy + details.delta.dy).clamp(0.0, 500.0);
-          if (next != _dragDy) setState(() => _dragDy = next);
-        },
-        onVerticalDragEnd: (details) {
-          if (_dragDy > 115 || (details.primaryVelocity ?? 0) > 480) {
-            Navigator.of(context).pop();
-          } else if (_dragDy != 0.0) {
-            setState(() => _dragDy = 0.0);
-          }
-        },
-        onTap: () {
-          setState(() => _showOverlay = !_showOverlay);
-          if (_showOverlay) _resetHideTimer();
-        },
-        child: Transform.translate(
-          offset: Offset(0, _dragDy),
-          child: Transform.scale(
-            scale: dragScale,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Center(
+    return ValueListenableBuilder<double>(
+      valueListenable: _dragDyN,
+      builder: (context, dragDy, _) {
+        final bgAlpha = (1.0 - (dragDy / 420.0)).clamp(0.12, 1.0);
+        final dragScale = (1.0 - (dragDy / 850.0)).clamp(0.65, 1.0);
+        return Scaffold(
+          backgroundColor: Colors.black.withValues(alpha: bgAlpha),
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragUpdate: (details) {
+              _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
+            },
+            onVerticalDragEnd: (details) {
+              if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
+                Navigator.of(context).pop();
+              } else {
+                _dragDyN.value = 0.0;
+              }
+            },
+            onVerticalDragCancel: () => _dragDyN.value = 0.0,
+            onTap: () {
+              setState(() => _showOverlay = !_showOverlay);
+              if (_showOverlay) _resetHideTimer();
+            },
+            child: SizedBox.expand(
+              child: Transform.translate(
+                offset: Offset(0, dragDy),
+                child: Transform.scale(
+                  scale: dragScale,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Center(
               child: _ready
                   ? AspectRatio(
                       aspectRatio: _ctrl.value.aspectRatio > 0 ? _ctrl.value.aspectRatio : 16 / 9,
@@ -7038,11 +7109,14 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
                   ),
                 ),
               ),
-              ],
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
