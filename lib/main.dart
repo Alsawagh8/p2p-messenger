@@ -3296,6 +3296,31 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   final Set<String> _handledGroupCallIds = <String>{};
+  final Map<String, Map<String, dynamic>> _activeGroupCalls = <String, Map<String, dynamic>>{};
+
+  void _requestToJoinActiveGroupCall(PeerContact groupPeer) {
+    final info = _activeGroupCalls[groupPeer.nodeId];
+    if (info == null || WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) return;
+    final roomId = (info['roomId'] ?? '').toString();
+    final hostId = (info['hostId'] ?? '').toString();
+    final hostPeer = _contacts[hostId] ?? PeerContact(nodeId: hostId, name: (info['hostName'] ?? 'Host').toString(), publicKeyB64: '');
+    GroupCallBus.instance.isScreenOpen = true;
+    unawaited(_startIrohInternetEngine());
+    final allGrp = <String, PeerContact>{hostId: hostPeer};
+    for (final mid in groupPeer.irohId.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty && e != _myNodeId)) {
+      if (_contacts.containsKey(mid)) allGrp[mid] = _contacts[mid]!;
+    }
+    Navigator.of(context, rootNavigator: true).push(PageRouteBuilder(
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (_, __, ___) => GroupWebRtcCallScreen(
+        roomId: roomId, groupId: groupPeer.nodeId, groupName: groupPeer.name, groupAvatarPath: groupPeer.avatarPath,
+        myNodeId: _myNodeId, myName: _myName, members: {hostId: hostPeer}, allGroupMembers: allGrp,
+        isIncoming: false, isVideo: info['isVideo'] == true, isArabic: ar, isRequestingJoin: true, hostPeerId: hostId,
+        onSendToMember: (t, k, p) => _sendControlSignal(t, k, p),
+      ),
+    )).then((_) { GroupCallBus.instance.isScreenOpen = false; _stopIncomingCallRingLoop(); unawaited(_startIrohInternetEngine()); });
+  }
 
   void _startGroupWebRtcCall(PeerContact groupPeer, bool isVideo) {
     if (WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) return;
@@ -3359,6 +3384,23 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final groupId = (data['groupId'] ?? '').toString();
     final groupName = (data['groupName'] ?? '').toString();
     DirectDiagLog.instance.log('GRP_CALL_SIG', 'kind=$kind from=$fromName($fromId) fg=$_appIsInForeground');
+    if (kind == 'GRP_CALL_ACTIVE') {
+      final gid = (data['groupId'] ?? '').toString();
+      if (gid.isNotEmpty) {
+        _activeGroupCalls[gid] = {'roomId': roomId, 'groupId': gid, 'hostId': fromId, 'hostName': fromName, 'isVideo': (data['video'] == true || data['video'].toString().toLowerCase() == 'true')};
+        _messagesRevision.value++;
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+    if (kind == 'GRP_CALL_ENDED') {
+      final gid = (data['groupId'] ?? '').toString();
+      if (gid.isNotEmpty && _activeGroupCalls.remove(gid) != null) {
+        _messagesRevision.value++;
+        if (mounted) setState(() {});
+      }
+      return;
+    }
     if (kind == 'GRP_CALL_RING') {
       final sentMs = int.tryParse('${data['sentMs'] ?? 0}') ?? 0;
       if (sentMs > 0 && (DateTime.now().millisecondsSinceEpoch - sentMs) > 15000) return;
