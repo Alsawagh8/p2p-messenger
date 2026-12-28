@@ -1546,7 +1546,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.7.3_231';
+      const currentVerTag = 'v5.7.4_232';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -4254,7 +4254,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.7.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.7.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4273,7 +4273,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.7.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.7.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7449,6 +7449,9 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
           for (final eid in expired) {
             _activePeers.remove(eid);
             _ringStartedAtMs.remove(eid);
+            for (final cp in _activePeers.values) {
+              unawaited(widget.onSendToMember(cp, 'GRP_CALL_TIMEOUT', {'roomId': widget.roomId, 'targetId': eid}));
+            }
           }
           if (mounted) setState(() {});
         }
@@ -7480,6 +7483,13 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
 
   Future<void> _inviteMemberDuringCall(PeerContact member) async {
     if (_activePeers.length >= maxParticipants - 1) return;
+    for (final cp in _activePeers.values.where((p) => _connectedPeerIds.contains(p.nodeId))) {
+      unawaited(widget.onSendToMember(cp, 'GRP_CALL_INVITED', {
+        'roomId': widget.roomId,
+        'targetId': member.nodeId,
+        'targetName': member.name,
+      }));
+    }
     _activePeers[member.nodeId] = member;
     _ringStartedAtMs[member.nodeId] = DateTime.now().millisecondsSinceEpoch;
     if (mounted) setState(() {});
@@ -7487,6 +7497,14 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   }
 
   void _showAddParticipantSheet() {
+    if (1 + _activePeers.length >= maxParticipants) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(tr('تم الوصول للحد الأقصى للمكالمة الجماعية (10 مشاركين)', 'Maximum group call limit reached (10 participants)')),
+        ),
+      );
+      return;
+    }
     final candidates = widget.allGroupMembers.values
         .where((p) => p.nodeId != widget.myNodeId && !_activePeers.containsKey(p.nodeId))
         .toList();
@@ -7713,6 +7731,30 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
       return;
     }
 
+    if (kind == 'GRP_CALL_TIMEOUT') {
+      final tid = (data['targetId'] ?? '').toString();
+      if (tid.isNotEmpty) {
+        _connectedPeerIds.remove(tid);
+        _activePeers.remove(tid);
+        _ringStartedAtMs.remove(tid);
+        try { await _pcs.remove(tid)?.close(); } catch (_) {}
+        try { await _remoteRenderers.remove(tid)?.dispose(); } catch (_) {}
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+
+    if (kind == 'GRP_CALL_INVITED') {
+      final tid = (data['targetId'] ?? '').toString();
+      final tname = (data['targetName'] ?? '').toString();
+      if (tid.isNotEmpty && tid != widget.myNodeId && !_activePeers.containsKey(tid) && _activePeers.length < maxParticipants - 1) {
+        _activePeers[tid] = widget.allGroupMembers[tid] ?? PeerContact(nodeId: tid, name: tname.isNotEmpty ? tname : 'Member', publicKeyB64: '');
+        _ringStartedAtMs[tid] = DateTime.now().millisecondsSinceEpoch;
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+
     if (kind == 'GRP_CALL_LEAVE') {
       _connectedPeerIds.remove(fromId);
       _activePeers.remove(fromId);
@@ -7856,11 +7898,12 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white),
-                    tooltip: tr('إضافة عضو للمكالمة', 'Add Member'),
-                    onPressed: _showAddParticipantSheet,
-                  ),
+                  if (!widget.isIncoming)
+                    IconButton(
+                      icon: const Icon(Icons.person_add_alt_1_rounded, color: Colors.white),
+                      tooltip: tr('إضافة عضو للمكالمة', 'Add Member'),
+                      onPressed: _showAddParticipantSheet,
+                    ),
                 ],
               ),
             ),
