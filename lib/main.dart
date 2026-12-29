@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.0.2_256)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.0.3_257)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1078,6 +1078,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (!mounted) return;
       try {
         final p = await SharedPreferences.getInstance();
+        if (!(p.getBool('fixed_599_rotation_once') ?? false)) {
+          await p.setBool('fixed_599_rotation_once', true);
+          final targetPaths = _messages
+              .map((m) => m.filePath ?? '')
+              .where((fp) => fp.endsWith('_u.webp') || fp.endsWith('_av1.mp4'))
+              .toSet()
+              .toList();
+          if (targetPaths.isNotEmpty) {
+            final fixedCnt = await _nativeCh.invokeMethod<int>('fixRotated599Media', {'paths': targetPaths}) ?? 0;
+            if (fixedCnt > 0 && mounted) {
+              _messagesRevision.value++;
+              setState(() {});
+            }
+          }
+        }
         _autoCompressEnabled = p.getBool('auto_compress_enabled') ?? true;
         _compressSchedule = p.getString('compress_schedule') ?? 'threshold_1_5gb';
         _lastAutoCompressMs = p.getInt('last_auto_compress_ms') ?? 0;
@@ -1357,7 +1372,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '256';
+        const currentBuildTag = '257';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1731,7 +1746,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.0.2_256';
+      const currentVerTag = 'v6.0.3_257';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -4921,7 +4936,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.2');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.3');
                     },
                   ),
                   IconButton(
@@ -5059,7 +5074,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.0.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.0.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5078,7 +5093,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.0.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.0.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
