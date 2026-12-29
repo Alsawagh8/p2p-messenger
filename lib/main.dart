@@ -3354,7 +3354,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
     } else {
       if (kind == 'CALL_END') {
-        WebRtcCallBus.instance.dispatch(fromId, fromName, kind, data);
+        WebRtcCallBus.instance.dispatch(fromId, kind, data);
         final wasOut = WebRtcCallBus.instance.openedFromBackground;
         WebRtcCallBus.instance.openedFromBackground = false;
         WebRtcCallBus.instance.isScreenOpen = false;
