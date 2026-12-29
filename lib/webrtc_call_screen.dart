@@ -215,7 +215,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
       if (kind == 'CALL_RING') {
         if (!_connected && !DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
-          DirectCallEngine.instance.markRingAck(widget.peerNodeId);
+          DirectCallEngine.instance.recordRingAck(widget.peerNodeId);
           unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
         }
       } else if (kind == 'CALL_ICE_RESTART') {
@@ -593,7 +593,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: [
                                 TextButton.icon(
-                                  onPressed: () => DirectCallEngine.instance.declineWaitingCall(),
+                                  onPressed: () { DirectCallEngine.instance.onDeclineWaiting?.call(); DirectCallEngine.instance.dismissWaitingCall(); },
                                   icon: const Icon(Icons.call_end_rounded, color: Colors.redAccent, size: 18),
                                   label: Text(tr('رفض', 'Decline'), style: const TextStyle(color: Colors.redAccent)),
                                 ),
@@ -605,7 +605,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
                                       unawaited(widget.onSendSignal('CALL_HOLD', {'hold': true}));
                                     }
                                     await _hangup(notifyPeer: true);
-                                    DirectCallEngine.instance.acceptWaitingWithHold();
+                                    DirectCallEngine.instance.onAcceptWaitingWithHold?.call();
                                   },
                                   icon: const Icon(Icons.phone_paused_rounded, size: 18),
                                   label: Text(tr('تعليق الحالية والرد', 'Hold & Answer')),

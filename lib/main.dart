@@ -3283,12 +3283,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (WebRtcCallBus.instance.wasAnswered && _incomingCallerPeer?.nodeId != fromId && mounted) {
           unawaited(_sendControlSignal(peer, 'CALL_RING', {'callId': data['callId']}));
           unawaited(_nativeCh.invokeMethod('playCallWaitingTone'));
-          DirectCallEngine.instance.showWaitingCall(WaitingCallInvite(
+          DirectCallEngine.instance.presentCallWaiting(WaitingCallOffer(
             fromId: peer.nodeId,
             fromName: peer.name,
             isVideo: isVidLog,
             isGroup: false,
             rawPayload: data,
+            receivedAtMs: DateTime.now().millisecondsSinceEpoch,
           ));
         }
         return;
