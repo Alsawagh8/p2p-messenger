@@ -3402,6 +3402,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _messagesRevision.value++;
         if (mounted) setState(() {});
       }
+      GroupCallBus.instance.dispatch(fromId, fromName, kind, data);
       return;
     }
     if (kind == 'GRP_CALL_RING') {
@@ -8127,7 +8128,12 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   }
 
   Future<void> _createOfferForPeer(PeerContact peer) async {
+    if (widget.myNodeId.compareTo(peer.nodeId) >= 0) {
+      DirectDiagLog.instance.log('MESH_WAIT', 'Waiting OFFER from ${peer.name}(${peer.nodeId})');
+      return;
+    }
     try {
+      DirectDiagLog.instance.log('MESH_OFFER', 'Sending OFFER to ${peer.name}(${peer.nodeId})');
       final pc = await _ensurePeerConnection(peer);
       final offer = await pc.createOffer({
         'offerToReceiveAudio': true,
@@ -8176,17 +8182,17 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
           final plist = (data['participants'] is List)
               ? (data['participants'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty && e != widget.myNodeId).toList()
               : <String>[fromId];
+          DirectDiagLog.instance.log('MESH_JOINED', 'Joined room=$_effectiveRoomId peers=$plist');
           for (final pid in plist) {
-            final mpObj = widget.allGroupMembers[pid] ?? _activePeers[pid] ?? (pid == fromId ? peerObj : null);
-            if (mpObj != null) {
-              _activePeers[pid] = mpObj;
-              unawaited(widget.onSendToMember(mpObj, 'GRP_CALL_JOIN', {
-                'roomId': _effectiveRoomId,
-                'groupId': widget.groupId,
-                'sentMs': DateTime.now().millisecondsSinceEpoch,
-              }));
-              unawaited(_createOfferForPeer(mpObj));
-            }
+            final mpObj = widget.allGroupMembers[pid] ?? _activePeers[pid] ?? (pid == fromId ? peerObj : PeerContact(nodeId: pid, name: 'Member', publicKeyB64: ''));
+            _activePeers[pid] = mpObj;
+            _connectedPeerIds.add(pid);
+            unawaited(widget.onSendToMember(mpObj, 'GRP_CALL_JOIN', {
+              'roomId': _effectiveRoomId,
+              'groupId': widget.groupId,
+              'sentMs': DateTime.now().millisecondsSinceEpoch,
+            }));
+            unawaited(_createOfferForPeer(mpObj));
           }
           if (mounted) setState(() {});
         }
@@ -8202,8 +8208,32 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
             _activePeers[npId] ??
             PeerContact(nodeId: npId, name: npName, publicKeyB64: '');
         _activePeers[npId] = npObj;
+        _connectedPeerIds.add(npId);
+        DirectDiagLog.instance.log('MESH_NEW_PEER', 'Connecting with $npName($npId) in room=$_effectiveRoomId');
+        unawaited(widget.onSendToMember(npObj, 'GRP_CALL_JOIN', {
+          'roomId': _effectiveRoomId,
+          'groupId': widget.groupId,
+          'sentMs': DateTime.now().millisecondsSinceEpoch,
+        }));
         unawaited(_createOfferForPeer(npObj));
         if (mounted) setState(() {});
+      }
+      return;
+    }
+
+    if (kind == 'GRP_CALL_ENDED') {
+      final endRoom = (data['roomId'] ?? '').toString();
+      if (endRoom.isEmpty || endRoom == _effectiveRoomId) {
+        if (!_answered) {
+          unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
+          if (mounted) Navigator.of(context).pop();
+        } else {
+          _connectedPeerIds.remove(fromId);
+          _activePeers.remove(fromId);
+          try { await _pcs.remove(fromId)?.close(); } catch (_) {}
+          try { await _remoteRenderers.remove(fromId)?.dispose(); } catch (_) {}
+          if (mounted) setState(() {});
+        }
       }
       return;
     }
@@ -8574,7 +8604,9 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                                     onTap: () {
                                       _incomingJoinRequestIds.remove(rp.nodeId);
                                       _acceptedJoinRequestIds.add(rp.nodeId);
-                                      final allRoomMembers = [widget.myNodeId, ..._connectedPeerIds].toList();
+                                      _connectedPeerIds.add(rp.nodeId);
+                                      final allRoomMembers = [widget.myNodeId, ..._connectedPeerIds].toSet().toList();
+                                      DirectDiagLog.instance.log('MESH_ACCEPT', 'Accepted ${rp.name}(${rp.nodeId}) room=$_effectiveRoomId members=$allRoomMembers');
                                       unawaited(widget.onSendToMember(rp, 'GRP_CALL_ACCEPT_JOIN', {
                                         'roomId': _effectiveRoomId,
                                         'groupId': widget.groupId,
@@ -8594,6 +8626,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                                             'groupId': widget.groupId,
                                             'newPeerId': rp.nodeId,
                                             'newPeerName': rp.name,
+                                            'participants': allRoomMembers,
                                           }));
                                         }
                                       }
