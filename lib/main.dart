@@ -7801,7 +7801,6 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                       setState(() => _showReactionPicker = false);
                     }
                   },
-                  ),
                   child: SizedBox.expand(
                     child: Transform.translate(
                       offset: Offset(0, dragDy),
@@ -7825,6 +7824,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ),
               ),
