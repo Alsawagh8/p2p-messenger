@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v5.9.7_251)');
+  DirectDiagLog.instance.log('APP', 'App started (v5.9.8_252)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1337,7 +1337,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '251';
+        const currentBuildTag = '252';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1711,7 +1711,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.9.7_251';
+      const currentVerTag = 'v5.9.8_252';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -1999,6 +1999,29 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           _messagesRevision.value++;
           if (mounted) setState(() {});
         });
+        if (targetChat.startsWith('GRP_') && (!_appIsInForeground || _activeChatPeerId != targetChat)) {
+          if (!_appIsInForeground) {
+            final grpName = _contacts[targetChat]?.name ?? 'Group';
+            final typingLine = tr('✍️ $typerName يكتب الآن...', '✍️ $typerName is typing...');
+            unawaited(_notifications.show(
+              (targetChat.hashCode & 0x3fffffff) + 50000,
+              grpName,
+              typingLine,
+              const NotificationDetails(
+                android: AndroidNotificationDetails(
+                  'direct_typing_silent',
+                  'Group Typing Indicator',
+                  importance: Importance.low,
+                  priority: Priority.low,
+                  playSound: false,
+                  enableVibration: false,
+                  onlyAlertOnce: true,
+                  timeoutAfter: 4500,
+                ),
+              ),
+            ));
+          }
+        }
         _messagesRevision.value++;
         if (mounted) setState(() {});
         return;
@@ -2333,6 +2356,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             } else {
               notifBody = '📄 $fileName';
             }
+          }
+          if (effectiveChatId.startsWith('GRP_')) {
+            final senderDisplay = _contacts[fromId]?.name ?? fromName;
+            notifBody = '$senderDisplay: $notifBody';
+            unawaited(_notifications.cancel((effectiveChatId.hashCode & 0x3fffffff) + 50000));
           }
           await _showIncomingNotification(
               effectiveChatId, _contacts[effectiveChatId]?.name ?? fromName, notifBody);
@@ -3396,6 +3424,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       return;
     }
+    if (kind == 'GRP_CALL_HOST_TRANSFER') {
+      final newHostId = (data['newHostId'] ?? '').toString();
+      if (newHostId == widget.myNodeId && !_promotedToHost) {
+        _promotedToHost = true;
+        DirectDiagLog.instance.log('MESH_HOST', 'Promoted to group call host for room=$_effectiveRoomId');
+        _broadcastActiveCallHeartbeat();
+        _activeHeartbeatTimer?.cancel();
+        _activeHeartbeatTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
+          if (mounted && _isCallHost) _broadcastActiveCallHeartbeat();
+        });
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+
     if (kind == 'GRP_CALL_ENDED') {
       final gid = (data['groupId'] ?? '').toString();
       if (gid.isNotEmpty && _activeGroupCalls.remove(gid) != null) {
@@ -4502,7 +4545,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v5.9.7');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.9.8');
                     },
                   ),
                   IconButton(
@@ -4629,7 +4672,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.9.7 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.9.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4648,7 +4691,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.9.7)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.9.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7794,7 +7837,8 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   late String _effectiveRoomId;
   bool _waitingHostApproval = false;
   Timer? _activeHeartbeatTimer;
-  bool get _isCallHost => !widget.isIncoming && !widget.isRequestingJoin;
+  bool _promotedToHost = false;
+  bool get _isCallHost => (!widget.isIncoming && !widget.isRequestingJoin) || _promotedToHost;
   bool _groupAudioOnHold = false;
   bool _answered = false;
   bool _muted = false;
@@ -8360,7 +8404,25 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
     GroupCallBus.instance.openedFromBackground = false;
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut}));
     _activeHeartbeatTimer?.cancel();
-    if (_isCallHost) { for (final m in widget.allGroupMembers.values) { if (m.nodeId != widget.myNodeId) unawaited(widget.onSendToMember(m, 'GRP_CALL_ENDED', {'roomId': _effectiveRoomId, 'groupId': widget.groupId})); } }
+    if (_isCallHost) {
+      final remainingConnected = _connectedPeerIds.where((id) => id != widget.myNodeId && _activePeers.containsKey(id)).toList();
+      if (remainingConnected.isNotEmpty) {
+        final nextHostId = remainingConnected.first;
+        for (final p in _activePeers.values.toList()) {
+          if (_connectedPeerIds.contains(p.nodeId)) {
+            unawaited(widget.onSendToMember(p, 'GRP_CALL_HOST_TRANSFER', {'roomId': _effectiveRoomId, 'groupId': widget.groupId, 'newHostId': nextHostId}));
+          } else {
+            unawaited(widget.onSendToMember(p, 'GRP_CALL_ENDED', {'roomId': _effectiveRoomId, 'groupId': widget.groupId}));
+          }
+        }
+      } else {
+        for (final m in widget.allGroupMembers.values) {
+          if (m.nodeId != widget.myNodeId) {
+            unawaited(widget.onSendToMember(m, 'GRP_CALL_ENDED', {'roomId': _effectiveRoomId, 'groupId': widget.groupId}));
+          }
+        }
+      }
+    }
     for (final p in _activePeers.values.toList()) {
       unawaited(widget.onSendToMember(p, 'GRP_CALL_LEAVE', {'roomId': _effectiveRoomId}));
     }
