@@ -52,9 +52,7 @@ jobs:
             cargo-arm64-${{ runner.os }}-
 
       - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
+        run: cargo install cargo-ndk --locked
 
       - name: Generate Android Project & Permissions
         run: |
