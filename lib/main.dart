@@ -1105,17 +1105,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final p = await SharedPreferences.getInstance();
         if (!(p.getBool('fixed_599_rotation_once') ?? false)) {
           await p.setBool('fixed_599_rotation_once', true);
-          final targetPaths = _messages
-              .map((m) => m.filePath ?? '')
-              .where((fp) => fp.endsWith('_u.webp') || fp.endsWith('_av1.mp4'))
-              .toSet()
-              .toList();
-          if (targetPaths.isNotEmpty) {
-            if (fixedCnt > 0 && mounted) {
-              _messagesRevision.value++;
-              setState(() {});
-            }
-          }
         }
         _autoCompressEnabled = p.getBool('auto_compress_enabled') ?? true;
         _compressSchedule = p.getString('compress_schedule') ?? 'threshold_1_5gb';
