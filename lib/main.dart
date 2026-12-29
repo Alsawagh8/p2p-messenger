@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.0.3_257)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.0.4_258)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1073,7 +1073,16 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _statusCtrl = TextEditingController();
     _initNotifications();
     _pendingMsgSweepTimer?.cancel();
-    _pendingMsgSweepTimer = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_flushPendingMessages()));
+    _pendingMsgSweepTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final beforeCnt = _activeGroupCalls.length;
+      _activeGroupCalls.removeWhere((_, v) => (nowMs - ((v['seenMs'] as num?)?.toInt() ?? 0)) > 10000);
+      if (_activeGroupCalls.length != beforeCnt) {
+        _messagesRevision.value++;
+        if (mounted) setState(() {});
+      }
+      unawaited(_flushPendingMessages());
+    });
     Future.delayed(const Duration(seconds: 20), () async {
       if (!mounted) return;
       try {
@@ -1104,7 +1113,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         else if (_compressSchedule == 'monthly' && (now - _lastAutoCompressMs) > 30 * 86400000) shouldRun = true;
         else {
           final used = await _calculateAppStorageBytes();
-          if (used > 1536 * 1024 * 1024) shouldRun = true;
+          if (used > 4096 * 1024 * 1024) shouldRun = true;
         }
         if (shouldRun) unawaited(_runUltraStorageCompression(isScheduled: true));
       } catch (_) {}
@@ -1372,7 +1381,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '257';
+        const currentBuildTag = '258';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1746,7 +1755,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.0.3_257';
+      const currentVerTag = 'v6.0.4_258';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3453,7 +3462,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (kind == 'GRP_CALL_ACTIVE') {
       final gid = (data['groupId'] ?? '').toString();
       if (gid.isNotEmpty) {
-        _activeGroupCalls[gid] = {'roomId': roomId, 'groupId': gid, 'hostId': fromId, 'hostName': fromName, 'isVideo': (data['video'] == true || data['video'].toString().toLowerCase() == 'true')};
+        _activeGroupCalls[gid] = {'roomId': roomId, 'groupId': gid, 'hostId': fromId, 'hostName': fromName, 'seenMs': DateTime.now().millisecondsSinceEpoch, 'isVideo': (data['video'] == true || data['video'].toString().toLowerCase() == 'true')};
         _messagesRevision.value++;
         if (mounted) setState(() {});
       }
@@ -4631,7 +4640,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
 
         final ageOk = !isScheduled || (now - m.timestampMs) > 3600000;
-        if (ageOk && (m.isImage || m.isVideo) && !fp.endsWith('_u.webp') && !fp.endsWith('_av1.mp4')) {
+        final needsRecompress = (m.isImage && len > 140 * 1024) || (m.isVideo && len > 2500 * 1024);
+        if (ageOk && (m.isImage || m.isVideo) && ((!fp.endsWith('_u.webp') && !fp.endsWith('_av1.mp4')) || needsRecompress)) {
           final res = await _nativeCh.invokeMapMethod<String, dynamic>('compressMediaUltra', {
             'path': fp,
             'kind': m.isVideo ? 'video' : 'image',
@@ -4658,17 +4668,37 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
 
       try {
+        final referencedPaths = <String>{};
+        for (final msgItem in _messages) {
+          if (msgItem.filePath != null && msgItem.filePath!.isNotEmpty) referencedPaths.add(msgItem.filePath!);
+        }
+        for (final cItem in _contacts.values) {
+          if (cItem.avatarPath.isNotEmpty) referencedPaths.add(cItem.avatarPath);
+        }
         final cacheDir = await getTemporaryDirectory();
         if (await cacheDir.exists()) {
-          await for (final ent in cacheDir.list(recursive: false)) {
-            if (ent is File) {
+          await for (final ent in cacheDir.list(recursive: true, followLinks: false)) {
+            if (ent is File && !referencedPaths.contains(ent.path)) {
               try {
                 final st = await ent.stat();
-                if (now - st.modified.millisecondsSinceEpoch > 86400000) {
+                savedBytes += st.size;
+                await ent.delete();
+              } catch (_) {}
+            }
+          }
+        }
+        final docsDir = await getApplicationDocumentsDirectory();
+        if (await docsDir.exists()) {
+          await for (final ent in docsDir.list(recursive: false, followLinks: false)) {
+            if (ent is File && !referencedPaths.contains(ent.path)) {
+              final bn = ent.path.split('/').last;
+              if (bn.startsWith('shared_') || bn.startsWith('native_cam_') || bn.endsWith('_rotfix.mp4') || bn.endsWith('.tmp')) {
+                try {
+                  final st = await ent.stat();
                   savedBytes += st.size;
                   await ent.delete();
-                }
-              } catch (_) {}
+                } catch (_) {}
+              }
             }
           }
         }
@@ -4698,8 +4728,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               builder: (ctx, snap) {
                 final usedBytes = snap.data ?? 0;
                 final usedMb = (usedBytes / (1024 * 1024)).toStringAsFixed(1);
+                final usedGb = (usedBytes / (1024 * 1024 * 1024)).toStringAsFixed(2);
                 final savedTotalMb = (_totalCompressedSavedBytes / (1024 * 1024)).toStringAsFixed(1);
-                final ratio = (usedBytes / (2.0 * 1024 * 1024 * 1024)).clamp(0.0, 1.0);
+                final savedTotalGb = (_totalCompressedSavedBytes / (1024 * 1024 * 1024)).toStringAsFixed(2);
+                final ratio = (usedBytes / (5.0 * 1024 * 1024 * 1024)).clamp(0.0, 1.0);
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
@@ -4716,8 +4748,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                                 Expanded(
                                   child: Text(
                                     tr(
-                                      'المساحة المستخدمة: $usedMb ميجابايت من أصل 2048 ميجابايت (${(ratio * 100).toStringAsFixed(1)}%)',
-                                      'Used Space: $usedMb MB / 2048 MB (${(ratio * 100).toStringAsFixed(1)}%)',
+                                      'المساحة المستخدمة: $usedMb ميجابايت ($usedGb جيجابايت) من أصل 5 جيجابايت (${(ratio * 100).toStringAsFixed(1)}%)',
+                                      'Used Space: $usedMb MB ($usedGb GB) / 5 GB (${(ratio * 100).toStringAsFixed(1)}%)',
                                     ),
                                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                   ),
@@ -4734,8 +4766,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                             const SizedBox(height: 10),
                             Text(
                               tr(
-                                'محرك الضغط الفائق (AV1 للفيديو + WebP للصور + إزالة التكرار SHA-256) • إجمالي المساحة الموفّرة: $savedTotalMb MB',
-                                'Ultra Engine (AV1 Video + WebP Images + SHA-256 Deduplication) • Total Saved: $savedTotalMb MB',
+                                'محرك الضغط الفائق (AV1 للفيديو + WebP للصور + إزالة التكرار) • إجمالي المساحة الموفّرة: $savedTotalMb ميجابايت ($savedTotalGb جيجابايت)',
+                                'Ultra Engine (AV1 Video + WebP Images + Deduplication) • Total Saved: $savedTotalMb MB ($savedTotalGb GB)',
                               ),
                               style: const TextStyle(fontSize: 12.5, color: Colors.grey),
                             ),
@@ -4827,7 +4859,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                             SwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(tr('2. الضغط المجدول التلقائي', '2. Scheduled Auto-Compression'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                              subtitle: Text(tr('ضغط تلقائي في الخلفية لإبقاء المساحة أقل من 2 GB لسنوات', 'Automatic background compression to keep storage under 2 GB for years')),
+                              subtitle: Text(tr('ضغط تلقائي في الخلفية لإبقاء المساحة أقل من 5 جيجابايت لسنوات', 'Automatic background compression to keep storage under 5 GB for years')),
                               value: _autoCompressEnabled,
                               onChanged: (val) async {
                                 final p = await SharedPreferences.getInstance();
@@ -4842,7 +4874,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                                 contentPadding: EdgeInsets.zero,
                                 value: 'threshold_1_5gb',
                                 groupValue: _compressSchedule,
-                                title: Text(tr('ذكي: تلقائياً عند اقتراب المساحة من 1.5 GB', 'Smart: Auto when storage nears 1.5 GB')),
+                                title: Text(tr('ذكي: تلقائياً عند اقتراب المساحة من 4 جيجابايت', 'Smart: Auto when storage nears 4 GB')),
                                 onChanged: (v) async {
                                   if (v == null) return;
                                   final p = await SharedPreferences.getInstance();
@@ -4936,7 +4968,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.3');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.4');
                     },
                   ),
                   IconButton(
@@ -5052,7 +5084,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFD1FAE5), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.compress_rounded, color: Color(0xFF059669), size: 26)),
             title: Text(tr('ضغط البيانات وتوفير المساحة (AV1)', 'Data Compression & Storage (AV1)'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text(tr('ضغط فوري أو مجدول لإبقاء البيانات أقل من 2 GB لسنوات', 'Instant or scheduled compression to keep storage under 2 GB')),
+            subtitle: Text(tr('ضغط فوري أو مجدول لإبقاء البيانات أقل من 5 جيجابايت لسنوات', 'Instant or scheduled compression to keep storage under 5 GB')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _openStorageCompressionPage,
           ),
@@ -5074,7 +5106,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.0.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.0.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5093,7 +5125,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.0.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.0.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7504,6 +7536,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
   final ValueNotifier<double> _dragDyN = ValueNotifier<double>(0.0);
   final TransformationController _txCtrl = TransformationController();
   bool _isZoomed = false;
+  int _activePointers = 0;
 
   @override
   void initState() {
@@ -7720,30 +7753,55 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
           Column(
             children: [
               Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onVerticalDragUpdate: _isZoomed
-                      ? null
-                      : (details) {
-                          _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
-                        },
-                  onVerticalDragEnd: _isZoomed
-                      ? null
-                      : (details) {
-                          if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
-                            Navigator.of(context).pop();
-                          } else {
-                            _dragDyN.value = 0.0;
-                          }
-                        },
-                  onVerticalDragCancel: () {
-                    if (!_isZoomed) _dragDyN.value = 0.0;
+                child: Listener(
+                  onPointerDown: (_) {
+                    _activePointers++;
+                    if (_activePointers > 1) {
+                      _dragDyN.value = 0.0;
+                      if (mounted) setState(() {});
+                    }
                   },
+                  onPointerUp: (_) {
+                    _activePointers = (_activePointers - 1).clamp(0, 10);
+                    if (_activePointers <= 1 && mounted) setState(() {});
+                  },
+                  onPointerCancel: (_) {
+                    _activePointers = 0;
+                    if (mounted) setState(() {});
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragUpdate: (_isZoomed || _activePointers > 1)
+                        ? null
+                        : (details) {
+                            if (_activePointers > 1) {
+                              _dragDyN.value = 0.0;
+                              return;
+                            }
+                            _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
+                          },
+                    onVerticalDragEnd: (_isZoomed || _activePointers > 1)
+                        ? null
+                        : (details) {
+                            if (_activePointers > 1) {
+                              _dragDyN.value = 0.0;
+                              return;
+                            }
+                            if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
+                              Navigator.of(context).pop();
+                            } else {
+                              _dragDyN.value = 0.0;
+                            }
+                          },
+                    onVerticalDragCancel: () {
+                      _dragDyN.value = 0.0;
+                    },
                   onTap: () {
                     if (_showReactionPicker) {
                       setState(() => _showReactionPicker = false);
                     }
                   },
+                  ),
                   child: SizedBox.expand(
                     child: Transform.translate(
                       offset: Offset(0, dragDy),
