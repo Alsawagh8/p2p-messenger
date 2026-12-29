@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v5.8.8_243)');
+  DirectDiagLog.instance.log('APP', 'App started (v5.9.6_250)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1072,6 +1072,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _nameCtrl = TextEditingController();
     _statusCtrl = TextEditingController();
     _initNotifications();
+    _pendingMsgSweepTimer?.cancel();
+    _pendingMsgSweepTimer = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_flushPendingMessages()));
     DirectCallEngine.instance.onDeclineWaiting = () {
       final w = DirectCallEngine.instance.waitingCall;
       DirectCallEngine.instance.dismissWaitingCall();
@@ -1335,7 +1337,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '249';
+        const currentBuildTag = '250';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1709,7 +1711,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.8.8_243';
+      const currentVerTag = 'v5.9.6_250';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3296,6 +3298,42 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   final Set<String> _handledGroupCallIds = <String>{};
+  Timer? _pendingMsgSweepTimer;
+  bool _sweepingPendingMsgs = false;
+
+  Future<void> _flushPendingMessages() async {
+    if (_sweepingPendingMsgs || !mounted) return;
+    _sweepingPendingMsgs = true;
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final pending = _messages
+          .where((m) => m.isMe && !m.sentToNet && !m.delivered && (now - m.timestampMs) < 86400000)
+          .take(12)
+          .toList();
+      for (final m in pending) {
+        final targetPeer = _contacts[m.peerNodeId];
+        if (targetPeer == null) continue;
+        if (targetPeer.nodeId.startsWith('GRP_')) {
+          for (final mid in targetPeer.irohId.split(',').where((e) => e.isNotEmpty)) {
+            unawaited(_sendAnonymousWakePing(mid));
+          }
+        } else {
+          unawaited(_sendAnonymousWakePing(targetPeer.nodeId));
+        }
+        final ok = await _transmitMessage(targetPeer, m);
+        if (ok && !m.sentToNet) {
+          m.sentToNet = true;
+          DirectDiagLog.instance.log('QUEUE_FLUSH_OK', 'msg=${m.id} to=${targetPeer.name}');
+          await _saveLocalData();
+          _messagesRevision.value++;
+          if (mounted) setState(() {});
+        }
+      }
+    } catch (_) {
+    } finally {
+      _sweepingPendingMsgs = false;
+    }
+  }
   final Map<String, Map<String, dynamic>> _activeGroupCalls = <String, Map<String, dynamic>>{};
 
   void _requestToJoinActiveGroupCall(PeerContact groupPeer) {
@@ -4498,7 +4536,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v5.8.8');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.9.6');
                     },
                   ),
                   IconButton(
@@ -4625,7 +4663,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.8.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.9.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4644,7 +4682,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.8.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.9.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
