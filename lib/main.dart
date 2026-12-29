@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v5.9.8_252)');
+  DirectDiagLog.instance.log('APP', 'App started (v5.9.9_253)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1074,6 +1074,26 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _initNotifications();
     _pendingMsgSweepTimer?.cancel();
     _pendingMsgSweepTimer = Timer.periodic(const Duration(seconds: 15), (_) => unawaited(_flushPendingMessages()));
+    Future.delayed(const Duration(seconds: 20), () async {
+      if (!mounted) return;
+      try {
+        final p = await SharedPreferences.getInstance();
+        _autoCompressEnabled = p.getBool('auto_compress_enabled') ?? true;
+        _compressSchedule = p.getString('compress_schedule') ?? 'threshold_1_5gb';
+        _lastAutoCompressMs = p.getInt('last_auto_compress_ms') ?? 0;
+        _totalCompressedSavedBytes = p.getInt('total_compressed_saved_bytes') ?? 0;
+        if (!_autoCompressEnabled) return;
+        final now = DateTime.now().millisecondsSinceEpoch;
+        bool shouldRun = false;
+        if (_compressSchedule == 'weekly' && (now - _lastAutoCompressMs) > 7 * 86400000) shouldRun = true;
+        else if (_compressSchedule == 'monthly' && (now - _lastAutoCompressMs) > 30 * 86400000) shouldRun = true;
+        else {
+          final used = await _calculateAppStorageBytes();
+          if (used > 1536 * 1024 * 1024) shouldRun = true;
+        }
+        if (shouldRun) unawaited(_runUltraStorageCompression(isScheduled: true));
+      } catch (_) {}
+    });
     DirectCallEngine.instance.onDeclineWaiting = () {
       final w = DirectCallEngine.instance.waitingCall;
       DirectCallEngine.instance.dismissWaitingCall();
@@ -1337,7 +1357,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '252';
+        const currentBuildTag = '253';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1711,7 +1731,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v5.9.8_252';
+      const currentVerTag = 'v5.9.9_253';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3424,21 +3444,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
       return;
     }
-    if (kind == 'GRP_CALL_HOST_TRANSFER') {
-      final newHostId = (data['newHostId'] ?? '').toString();
-      if (newHostId == widget.myNodeId && !_promotedToHost) {
-        _promotedToHost = true;
-        DirectDiagLog.instance.log('MESH_HOST', 'Promoted to group call host for room=$_effectiveRoomId');
-        _broadcastActiveCallHeartbeat();
-        _activeHeartbeatTimer?.cancel();
-        _activeHeartbeatTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
-          if (mounted && _isCallHost) _broadcastActiveCallHeartbeat();
-        });
-        if (mounted) setState(() {});
-      }
-      return;
-    }
-
     if (kind == 'GRP_CALL_ENDED') {
       final gid = (data['groupId'] ?? '').toString();
       if (gid.isNotEmpty && _activeGroupCalls.remove(gid) != null) {
@@ -4521,6 +4526,288 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     );
   }
 
+  bool _autoCompressEnabled = true;
+  String _compressSchedule = 'threshold_1_5gb';
+  int _lastAutoCompressMs = 0;
+  int _totalCompressedSavedBytes = 0;
+
+  Future<int> _calculateAppStorageBytes() async {
+    int total = 0;
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      if (await dir.exists()) {
+        await for (final ent in dir.list(recursive: true, followLinks: false)) {
+          if (ent is File) {
+            try { total += await ent.length(); } catch (_) {}
+          }
+        }
+      }
+    } catch (_) {}
+    return total;
+  }
+
+  Future<Map<String, dynamic>> _runUltraStorageCompression({bool isScheduled = false}) async {
+    int savedBytes = 0;
+    int dedupCount = 0;
+    int mediaCount = 0;
+    String usedVideoCodec = 'AV1/HEVC';
+    try {
+      final seenHashes = <String, String>{};
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (int i = 0; i < _messages.length; i++) {
+        final m = _messages[i];
+        final fp = m.filePath ?? '';
+        if (fp.isEmpty) continue;
+        final f = File(fp);
+        if (!await f.exists()) continue;
+        final len = await f.length();
+        if (len < 16384) continue;
+
+        final bytes = await f.readAsBytes();
+        final digest = sha256.convert(bytes).toString();
+        if (seenHashes.containsKey(digest)) {
+          final canonicalPath = seenHashes[digest]!;
+          if (canonicalPath != fp && await File(canonicalPath).exists()) {
+            try { await f.delete(); } catch (_) {}
+            _messages[i] = ChatMessage(
+              id: m.id, peerNodeId: m.peerNodeId, isMe: m.isMe, text: m.text,
+              fileName: m.fileName, filePath: canonicalPath, timestampMs: m.timestampMs,
+              sentToNet: m.sentToNet, delivered: m.delivered, reaction: m.reaction,
+            );
+            savedBytes += len;
+            dedupCount++;
+            continue;
+          }
+        }
+
+        final ageOk = !isScheduled || (now - m.timestampMs) > 3600000;
+        if (ageOk && (m.isImage || m.isVideo) && !fp.endsWith('_u.webp') && !fp.endsWith('_av1.mp4')) {
+          final res = await _nativeCh.invokeMapMethod<String, dynamic>('compressMediaUltra', {
+            'path': fp,
+            'kind': m.isVideo ? 'video' : 'image',
+          });
+          if (res != null && res['ok'] == true) {
+            final newPath = (res['newPath'] ?? '').toString();
+            final delta = (res['savedBytes'] as num?)?.toInt() ?? 0;
+            if (res['codec'] != null) usedVideoCodec = res['codec'].toString();
+            if (newPath.isNotEmpty && await File(newPath).exists()) {
+              _messages[i] = ChatMessage(
+                id: m.id, peerNodeId: m.peerNodeId, isMe: m.isMe, text: m.text,
+                fileName: m.fileName, filePath: newPath, timestampMs: m.timestampMs,
+                sentToNet: m.sentToNet, delivered: m.delivered, reaction: m.reaction,
+              );
+              savedBytes += delta;
+              mediaCount++;
+              final newBytes = await File(newPath).readAsBytes();
+              seenHashes[sha256.convert(newBytes).toString()] = newPath;
+              continue;
+            }
+          }
+        }
+        seenHashes[digest] = fp;
+      }
+
+      try {
+        final cacheDir = await getTemporaryDirectory();
+        if (await cacheDir.exists()) {
+          await for (final ent in cacheDir.list(recursive: false)) {
+            if (ent is File) {
+              try {
+                final st = await ent.stat();
+                if (now - st.modified.millisecondsSinceEpoch > 86400000) {
+                  savedBytes += st.size;
+                  await ent.delete();
+                }
+              } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+
+      _totalCompressedSavedBytes += savedBytes;
+      _lastAutoCompressMs = now;
+      final p = await SharedPreferences.getInstance();
+      await p.setInt('last_auto_compress_ms', _lastAutoCompressMs);
+      await p.setInt('total_compressed_saved_bytes', _totalCompressedSavedBytes);
+      await _saveLocalData();
+      if (mounted) setState(() {});
+    } catch (_) {}
+    return {'savedBytes': savedBytes, 'dedupCount': dedupCount, 'mediaCount': mediaCount, 'codec': usedVideoCodec};
+  }
+
+  void _openStorageCompressionPage() {
+    bool runningNow = false;
+    String lastReport = '';
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (pageCtx) => StatefulBuilder(
+          builder: (ctx, setPageState) => Scaffold(
+            appBar: AppBar(title: Text(tr('إدارة ضغط البيانات وتوفير المساحة', 'Data Compression & Storage'))),
+            body: FutureBuilder<int>(
+              future: _calculateAppStorageBytes(),
+              builder: (ctx, snap) {
+                final usedBytes = snap.data ?? 0;
+                final usedMb = (usedBytes / (1024 * 1024)).toStringAsFixed(1);
+                final savedTotalMb = (_totalCompressedSavedBytes / (1024 * 1024)).toStringAsFixed(1);
+                final ratio = (usedBytes / (2.0 * 1024 * 1024 * 1024)).clamp(0.0, 1.0);
+                return ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.storage_rounded, color: Color(0xFF059669), size: 28),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    tr('المساحة المستخدمة: $usedMb MB / 2048 MB (2 GB)', 'Used Space: $usedMb MB / 2048 MB (2 GB)'),
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            LinearProgressIndicator(
+                              value: ratio,
+                              minHeight: 8,
+                              borderRadius: BorderRadius.circular(6),
+                              color: ratio > 0.75 ? Colors.orange : const Color(0xFF10B981),
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              tr(
+                                'محرك الضغط الفائق (AV1 للفيديو + WebP للصور + إزالة التكرار SHA-256) • إجمالي المساحة الموفّرة: $savedTotalMb MB',
+                                'Ultra Engine (AV1 Video + WebP Images + SHA-256 Deduplication) • Total Saved: $savedTotalMb MB',
+                              ),
+                              style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(tr('1. ضغط البيانات الآن', '1. Compress Data Now'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            const SizedBox(height: 6),
+                            Text(
+                              tr('ضغط جميع الصور والفيديوهات بترميز AV1/WebP وتوحيد الملفات المكررة فوراً دون حذف أي رسالة.', 'Compress all photos/videos with AV1/WebP and deduplicate identical files immediately without deleting any message.'),
+                              style: const TextStyle(fontSize: 13, color: Colors.grey),
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669), padding: const EdgeInsets.symmetric(vertical: 12)),
+                                onPressed: runningNow ? null : () async {
+                                  setPageState(() { runningNow = true; lastReport = ''; });
+                                  final res = await _runUltraStorageCompression(isScheduled: false);
+                                  final mb = (((res['savedBytes'] as num?)?.toInt() ?? 0) / (1024 * 1024)).toStringAsFixed(2);
+                                  final mc = res['mediaCount'] ?? 0;
+                                  final dc = res['dedupCount'] ?? 0;
+                                  setPageState(() {
+                                    runningNow = false;
+                                    lastReport = tr(
+                                      '✅ اكتمل الضغط بنجاح! تم توفير $mb MB (ضغط $mc وسائط + توحيد $dc ملفات مكررة).',
+                                      '✅ Done! Saved $mb MB ($mc media compressed + $dc duplicates merged).',
+                                    );
+                                  });
+                                },
+                                icon: runningNow
+                                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Icon(Icons.compress_rounded),
+                                label: Text(runningNow ? tr('جاري الضغط الفائق (AV1/WebP)...', 'Compressing (AV1/WebP)...') : tr('ضغط البيانات الآن', 'Compress Data Now')),
+                              ),
+                            ),
+                            if (lastReport.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(lastReport, style: const TextStyle(color: Color(0xFF059669), fontWeight: FontWeight.bold, fontSize: 13)),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(tr('2. الضغط المجدول التلقائي', '2. Scheduled Auto-Compression'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                              subtitle: Text(tr('ضغط تلقائي في الخلفية لإبقاء المساحة أقل من 2 GB لسنوات', 'Automatic background compression to keep storage under 2 GB for years')),
+                              value: _autoCompressEnabled,
+                              onChanged: (val) async {
+                                final p = await SharedPreferences.getInstance();
+                                await p.setBool('auto_compress_enabled', val);
+                                setPageState(() => _autoCompressEnabled = val);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                            if (_autoCompressEnabled) ...[
+                              const Divider(),
+                              RadioListTile<String>(
+                                contentPadding: EdgeInsets.zero,
+                                value: 'threshold_1_5gb',
+                                groupValue: _compressSchedule,
+                                title: Text(tr('ذكي: تلقائياً عند اقتراب المساحة من 1.5 GB', 'Smart: Auto when storage nears 1.5 GB')),
+                                onChanged: (v) async {
+                                  if (v == null) return;
+                                  final p = await SharedPreferences.getInstance();
+                                  await p.setString('compress_schedule', v);
+                                  setPageState(() => _compressSchedule = v);
+                                },
+                              ),
+                              RadioListTile<String>(
+                                contentPadding: EdgeInsets.zero,
+                                value: 'weekly',
+                                groupValue: _compressSchedule,
+                                title: Text(tr('أسبوعياً (مرة كل 7 أيام)', 'Weekly (every 7 days)')),
+                                onChanged: (v) async {
+                                  if (v == null) return;
+                                  final p = await SharedPreferences.getInstance();
+                                  await p.setString('compress_schedule', v);
+                                  setPageState(() => _compressSchedule = v);
+                                },
+                              ),
+                              RadioListTile<String>(
+                                contentPadding: EdgeInsets.zero,
+                                value: 'monthly',
+                                groupValue: _compressSchedule,
+                                title: Text(tr('شهرياً (مرة كل 30 يوماً)', 'Monthly (every 30 days)')),
+                                onChanged: (v) async {
+                                  if (v == null) return;
+                                  final p = await SharedPreferences.getInstance();
+                                  await p.setString('compress_schedule', v);
+                                  setPageState(() => _compressSchedule = v);
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openDiagnosticLogPage() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -4545,7 +4832,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v5.9.8');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v5.9.9');
                     },
                   ),
                   IconButton(
@@ -4659,6 +4946,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFD1FAE5), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.compress_rounded, color: Color(0xFF059669), size: 26)),
+            title: Text(tr('ضغط البيانات وتوفير المساحة (AV1)', 'Data Compression & Storage (AV1)'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            subtitle: Text(tr('ضغط فوري أو مجدول لإبقاء البيانات أقل من 2 GB لسنوات', 'Instant or scheduled compression to keep storage under 2 GB')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _openStorageCompressionPage,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bug_report_outlined, color: Color(0xFFD97706), size: 26)),
             title: Text(tr('سجل التشخيص المؤقت', 'Temporary Diagnostic Log'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             subtitle: Text(tr('رصد الأخطاء وتأخير الإرسال والاستقبال للمعالجة ثم الحذف', 'Track errors and send/receive latency for debugging')),
@@ -4672,7 +4970,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v5.9.8 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v5.9.9 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -4691,7 +4989,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (5.9.8)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (5.9.9)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -8260,6 +8558,21 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
           'sentMs': DateTime.now().millisecondsSinceEpoch,
         }));
         unawaited(_createOfferForPeer(npObj));
+        if (mounted) setState(() {});
+      }
+      return;
+    }
+
+    if (kind == 'GRP_CALL_HOST_TRANSFER') {
+      final newHostId = (data['newHostId'] ?? '').toString();
+      if (newHostId == widget.myNodeId && !_promotedToHost) {
+        _promotedToHost = true;
+        DirectDiagLog.instance.log('MESH_HOST', 'Promoted to group call host for room=$_effectiveRoomId');
+        _broadcastActiveCallHeartbeat();
+        _activeHeartbeatTimer?.cancel();
+        _activeHeartbeatTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
+          if (mounted && _isCallHost) _broadcastActiveCallHeartbeat();
+        });
         if (mounted) setState(() {});
       }
       return;
