@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.1.2_266)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.1.3_267)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1268,6 +1268,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
       }
     }
+    final rawGrpDel = prefs.getString('grp_delivered_v1');
+    if (rawGrpDel != null && rawGrpDel.isNotEmpty) {
+      try {
+        final mMap = jsonDecode(rawGrpDel) as Map<String, dynamic>;
+        for (final e in mMap.entries) {
+          if (e.value is List) {
+            _groupDeliveredMembers[e.key] = (e.value as List).map((x) => x.toString()).toSet();
+          }
+        }
+      } catch (_) {}
+    }
     final msgsRaw = prefs.getString('messages_json');
     if (msgsRaw != null && msgsRaw.isNotEmpty) {
       final list = (jsonDecode(msgsRaw) as List)
@@ -1385,7 +1396,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '266';
+        const currentBuildTag = '267';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1468,7 +1479,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     } catch (_) {}
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'p2p_calls_silent_v8',
+        'p2p_calls_silent_v9',
         'Direct Incoming Calls',
         importance: Importance.max,
         priority: Priority.max,
@@ -1656,6 +1667,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         jsonEncode(_contacts.values.map((e) => e.toJson()).toList()));
     await prefs.setString(
         'messages_json', jsonEncode(_messages.map((e) => e.toJson()).toList()));
+    if (_groupDeliveredMembers.isNotEmpty) {
+      final trimmed = Map.fromEntries(_groupDeliveredMembers.entries.toList().reversed.take(150));
+      await prefs.setString('grp_delivered_v1', jsonEncode(trimmed.map((k, v) => MapEntry(k, v.toList()))));
+    }
     await prefs.setString(
         'call_logs_json', jsonEncode(_callLogs.map((e) => e.toJson()).toList()));
     await prefs.setString(
@@ -1759,7 +1774,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.1.2_266';
+      const currentVerTag = 'v6.1.3_267';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3339,10 +3354,14 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       }
     } else {
       if (kind == 'CALL_END') {
+        WebRtcCallBus.instance.dispatch(fromId, fromName, kind, data);
+        final wasOut = WebRtcCallBus.instance.openedFromBackground;
+        WebRtcCallBus.instance.openedFromBackground = false;
         WebRtcCallBus.instance.isScreenOpen = false;
         WebRtcCallBus.instance.lastOfferId = null;
         _stopIncomingCallRingLoop();
         unawaited(_notifications.cancel(9100));
+        unawaited(_nativeCh.invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut}));
         unawaited(_startIrohInternetEngine());
         if (_currentCallIsIncoming && !WebRtcCallBus.instance.wasAnswered) {
           final idx = _callLogs.indexWhere((c) => c.peerNodeId == peer.nodeId && c.isIncoming && !c.isMissed);
@@ -4993,7 +5012,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.1.2');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.1.3');
                     },
                   ),
                   IconButton(
@@ -5131,7 +5150,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.1.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.1.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5150,7 +5169,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.1.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.1.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
