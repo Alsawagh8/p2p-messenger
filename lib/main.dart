@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.0.4_258)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.0.5_259)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1082,6 +1082,22 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (mounted) setState(() {});
       }
       unawaited(_flushPendingMessages());
+      for (final gEntry in _contacts.values.where((c) => c.nodeId.startsWith('GRP_') && _groupAdmins[c.nodeId] == _myNodeId)) {
+        final lck = _groupLocked[gEntry.nodeId] ?? false;
+        final qh = _groupQuietHours[gEntry.nodeId] ?? '';
+        if (lck || qh.isNotEmpty) {
+          for (final mid in gEntry.irohId.split(',').where((e) => e.isNotEmpty)) {
+            final mp2 = _contacts[mid];
+            if (mp2 != null && (nowMs - mp2.lastSeenMs) < 120000) {
+              unawaited(_sendControlSignal(mp2, 'GRP_SETTINGS', {
+                'groupId': gEntry.nodeId,
+                'locked': lck,
+                'quietHours': qh,
+              }));
+            }
+          }
+        }
+      }
     });
     Future.delayed(const Duration(seconds: 20), () async {
       if (!mounted) return;
@@ -1381,7 +1397,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '258';
+        const currentBuildTag = '259';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1755,7 +1771,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.0.4_258';
+      const currentVerTag = 'v6.0.5_259';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3765,17 +3781,25 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                           _groupLocked[peer.nodeId] = locked;
                           _groupQuietHours[peer.nodeId] = quietHours;
                           await _saveLocalData();
+                          _messagesRevision.value++;
                           if (mounted) setState(() {});
-                          for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
-                            final mp2 = _contacts[mid];
-                            if (mp2 != null) {
-                              unawaited(_sendControlSignal(mp2, 'GRP_SETTINGS', {
-                                'groupId': peer.nodeId,
-                                'locked': locked,
-                                'quietHours': quietHours,
-                              }));
+                          Future<void> broadcastGroupLock() async {
+                            for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+                              final mp2 = _contacts[mid];
+                              if (mp2 != null) {
+                                unawaited(_sendAnonymousWakePing(mid));
+                                unawaited(_sendControlSignal(mp2, 'GRP_SETTINGS', {
+                                  'groupId': peer.nodeId,
+                                  'locked': _groupLocked[peer.nodeId] ?? locked,
+                                  'quietHours': _groupQuietHours[peer.nodeId] ?? quietHours,
+                                  'ts': DateTime.now().millisecondsSinceEpoch,
+                                }));
+                              }
                             }
                           }
+                          await broadcastGroupLock();
+                          Future.delayed(const Duration(seconds: 4), () { if (mounted) unawaited(broadcastGroupLock()); });
+                          Future.delayed(const Duration(seconds: 12), () { if (mounted) unawaited(broadcastGroupLock()); });
                         }
                       : null,
                   onChangeGroupAvatar: peer.nodeId.startsWith('GRP_') ? () async {
@@ -4968,7 +4992,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.4');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.5');
                     },
                   ),
                   IconButton(
@@ -5106,7 +5130,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.0.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.0.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5125,7 +5149,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.0.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.0.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7756,75 +7780,79 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                 child: Listener(
                   onPointerDown: (_) {
                     _activePointers++;
-                    if (_activePointers > 1) {
-                      _dragDyN.value = 0.0;
-                      if (mounted) setState(() {});
-                    }
+                    if (_activePointers > 1) _dragDyN.value = 0.0;
                   },
                   onPointerUp: (_) {
                     _activePointers = (_activePointers - 1).clamp(0, 10);
-                    if (_activePointers <= 1 && mounted) setState(() {});
                   },
                   onPointerCancel: (_) {
                     _activePointers = 0;
-                    if (mounted) setState(() {});
                   },
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    onVerticalDragUpdate: (_isZoomed || _activePointers > 1)
-                        ? null
-                        : (details) {
-                            if (_activePointers > 1) {
-                              _dragDyN.value = 0.0;
-                              return;
-                            }
-                            _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
-                          },
-                    onVerticalDragEnd: (_isZoomed || _activePointers > 1)
-                        ? null
-                        : (details) {
-                            if (_activePointers > 1) {
-                              _dragDyN.value = 0.0;
-                              return;
-                            }
-                            if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
-                              Navigator.of(context).pop();
-                            } else {
-                              _dragDyN.value = 0.0;
-                            }
-                          },
+                    onDoubleTap: () {
+                      if (_isZoomed) {
+                        _txCtrl.value = Matrix4.identity();
+                        setState(() => _isZoomed = false);
+                      } else {
+                        _txCtrl.value = Matrix4.identity()..scale(2.5);
+                        setState(() => _isZoomed = true);
+                      }
+                    },
+                    onVerticalDragUpdate: (details) {
+                      if (_isZoomed || _activePointers > 1) {
+                        if (_dragDyN.value != 0.0) _dragDyN.value = 0.0;
+                        return;
+                      }
+                      _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
+                    },
+                    onVerticalDragEnd: (details) {
+                      if (_isZoomed || _activePointers > 1) {
+                        _dragDyN.value = 0.0;
+                        return;
+                      }
+                      if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
+                        Navigator.of(context).pop();
+                      } else {
+                        _dragDyN.value = 0.0;
+                      }
+                    },
                     onVerticalDragCancel: () {
                       _dragDyN.value = 0.0;
                     },
-                  onTap: () {
-                    if (_showReactionPicker) {
-                      setState(() => _showReactionPicker = false);
-                    }
-                  },
-                  child: SizedBox.expand(
-                    child: Transform.translate(
-                      offset: Offset(0, dragDy),
-                      child: Transform.scale(
-                        scale: dragScale,
-                        child: Center(
-                          child: InteractiveViewer(
-                            transformationController: _txCtrl,
-                            panEnabled: _isZoomed,
-                            minScale: 1.0,
-                            maxScale: 4.5,
-                            onInteractionEnd: (_) {
-                              final s = _txCtrl.value.getMaxScaleOnAxis();
-                              final z = s > 1.03;
-                              if (z != _isZoomed) setState(() => _isZoomed = z);
-                            },
-                            child: widget.heroTag != null
-                                ? Hero(tag: widget.heroTag!, child: Image.file(File(widget.imagePath)))
-                                : Image.file(File(widget.imagePath)),
+                    onTap: () {
+                      if (_showReactionPicker) {
+                        setState(() => _showReactionPicker = false);
+                      }
+                    },
+                    child: SizedBox.expand(
+                      child: Transform.translate(
+                        offset: Offset(0, dragDy),
+                        child: Transform.scale(
+                          scale: dragScale,
+                          child: Center(
+                            child: InteractiveViewer(
+                              transformationController: _txCtrl,
+                              panEnabled: true,
+                              scaleEnabled: true,
+                              minScale: 1.0,
+                              maxScale: 5.0,
+                              onInteractionStart: (_) {
+                                _dragDyN.value = 0.0;
+                              },
+                              onInteractionEnd: (_) {
+                                final s = _txCtrl.value.getMaxScaleOnAxis();
+                                final z = s > 1.03;
+                                if (z != _isZoomed) setState(() => _isZoomed = z);
+                              },
+                              child: widget.heroTag != null
+                                  ? Hero(tag: widget.heroTag!, child: Image.file(File(widget.imagePath)))
+                                  : Image.file(File(widget.imagePath)),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
                   ),
                 ),
               ),
