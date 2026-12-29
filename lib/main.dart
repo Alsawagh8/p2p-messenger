@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.1.0_264)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.1.1_265)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1111,7 +1111,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               .toSet()
               .toList();
           if (targetPaths.isNotEmpty) {
-            final fixedCnt = await _nativeCh.invokeMethod<int>('fixRotated599Media', {'paths': targetPaths}) ?? 0;
             if (fixedCnt > 0 && mounted) {
               _messagesRevision.value++;
               setState(() {});
@@ -1397,7 +1396,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '264';
+        const currentBuildTag = '265';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1771,7 +1770,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.1.0_264';
+      const currentVerTag = 'v6.1.1_265';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2500,36 +2499,44 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
     if (peer.nodeId.startsWith('GRP_')) {
-      bool anyOk = false;
-      for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
-        final mPeer = _contacts[mid];
-        if (mPeer != null) {
-          final pkt = _crypto.encryptText(_mySecretKey, mPeer.publicKeyB64, msg.text);
-          String? fB64;
-          if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-            fB64 = base64Encode(await File(msg.filePath!).readAsBytes());
-          }
-          final grpEnv = jsonEncode({
-            'kind': 'MSG',
-            'groupId': peer.nodeId,
-            'fromNodeId': _myNodeId,
-            'fromName': _myName,
-            'fromPublicKey': _myPublicKey,
-            'fromIrohId': _myIrohId,
-            'msgId': msg.id,
-            'packet': pkt,
-            'fileName': msg.fileName,
-            'fileB64': fB64,
-          });
-          if (mPeer.irohId.isNotEmpty) {
-            try {
-              final res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
-              if (res['ok'] == true) anyOk = true;
-            } catch (_) {}
-          }
-        }
+      final memberIds = peer.irohId.split(',').where((e) => e.isNotEmpty && e != _myNodeId).toSet();
+      if (memberIds.isEmpty) return true;
+      final doneSet = _groupDeliveredMembers.putIfAbsent(msg.id, () => <String>{});
+      String? fB64;
+      if (msg.filePath != null && File(msg.filePath!).existsSync()) {
+        fB64 = base64Encode(await File(msg.filePath!).readAsBytes());
       }
-      return anyOk;
+      final pendingIds = memberIds.where((mid) => !doneSet.contains(mid)).toList();
+      if (pendingIds.isEmpty) return true;
+      await Future.wait(pendingIds.map((mid) async {
+        final mPeer = _contacts[mid];
+        if (mPeer == null || mPeer.irohId.isEmpty) return;
+        unawaited(_sendAnonymousWakePing(mid));
+        final pkt = _crypto.encryptText(_mySecretKey, mPeer.publicKeyB64, msg.text);
+        final grpEnv = jsonEncode({
+          'kind': 'MSG',
+          'groupId': peer.nodeId,
+          'fromNodeId': _myNodeId,
+          'fromName': _myName,
+          'fromPublicKey': _myPublicKey,
+          'fromIrohId': _myIrohId,
+          'msgId': msg.id,
+          'packet': pkt,
+          'fileName': msg.fileName,
+          'fileB64': fB64,
+        });
+        try {
+          final res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+          if (res['ok'] == true) {
+            doneSet.add(mid);
+          }
+        } catch (_) {}
+      }));
+      if (doneSet.isNotEmpty && !msg.sentToNet) {
+        msg.sentToNet = true;
+      }
+      final isExpired = (DateTime.now().millisecondsSinceEpoch - msg.timestampMs) > 86400000;
+      return doneSet.length >= memberIds.length || isExpired;
     }
     final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
 
@@ -3261,6 +3268,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
 
   final Set<String> _handledCallOfferKeys = {};
+  final Map<String, Set<String>> _groupDeliveredMembers = {};
 
   void _handleWebRtcSignal(
       String kind, String fromId, String fromName, Map<String, dynamic> data) {
@@ -4996,7 +5004,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.1.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.1.1');
                     },
                   ),
                   IconButton(
@@ -5134,7 +5142,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.1.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.1.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5153,7 +5161,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.1.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.1.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),

@@ -243,6 +243,12 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
           _markConnected();
         }
         unawaited(widget.onSendSignal('CALL_CONNECTED', {}));
+        Future.delayed(const Duration(milliseconds: 250), () {
+          if (!_disposed && _connected) unawaited(widget.onSendSignal('CALL_CONNECTED', {}));
+        });
+        Future.delayed(const Duration(milliseconds: 550), () {
+          if (!_disposed && _connected) unawaited(widget.onSendSignal('CALL_CONNECTED', {}));
+        });
       } else if (kind == 'CALL_CONNECTED') {
         _markConnected();
       } else if (kind == 'CALL_ICE') {
