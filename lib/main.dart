@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.0.1_255)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.0.2_256)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1357,7 +1357,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '255';
+        const currentBuildTag = '256';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1731,7 +1731,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.0.1_255';
+      const currentVerTag = 'v6.0.2_256';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -4569,7 +4569,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (await dir.exists()) {
         await for (final ent in dir.list(recursive: true, followLinks: false)) {
           if (ent is File) {
-            try { total += await ent.length(); } catch (_) {}
+            try {
+              final fl = await ent.length();
+              if (fl < 250 * 1024 * 1024) total += fl;
+            } catch (_) {}
           }
         }
       }
@@ -4593,7 +4596,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final f = File(fp);
         if (!await f.exists()) continue;
         final len = await f.length();
-        if (len < 16384) continue;
+        if (len < 16384 || (m.isVideo && len >= 250 * 1024 * 1024)) continue;
 
         final bytes = await f.readAsBytes();
         final digest = _fastFileFingerprint(bytes);
@@ -4861,6 +4864,29 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Card(
+                      color: const Color(0xFFFEF3C7),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.info_outline_rounded, color: Color(0xFFD97706), size: 22),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                tr(
+                                  'ملاحظة: الفيديوهات الكبيرة (من 250 MB فأكثر) لا يشملها ضغط البيانات للحفاظ على أداء الهاتف وجودتها الأصلية؛ لأن التطبيق مخصص بالدرجة الأولى للدردشة والتواصل، ويمكنك الاحتفاظ بها أو مسحها إن أردت توفير مساحة.',
+                                  'Note: Large videos (250 MB or more) are excluded from compression to preserve device performance and original quality, as this app is primarily designed for chat and communication. You can keep or delete them anytime to free space.',
+                                ),
+                                style: const TextStyle(fontSize: 12.5, color: Color(0xFF92400E), height: 1.45),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
                 );
               },
@@ -4895,7 +4921,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.1');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.2');
                     },
                   ),
                   IconButton(
@@ -5033,7 +5059,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.0.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.0.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5052,7 +5078,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.0.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.0.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -6133,9 +6159,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                           })
                         else if (m.isVideo)
                           GestureDetector(
-                            onTap: () {
+                            onTap: () async {
                               final vPath = m.filePath ?? '';
-                              if (vPath.isEmpty || !File(vPath).existsSync()) {
+                              final vFile = File(vPath);
+                              if (vPath.isEmpty || !vFile.existsSync()) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     duration: const Duration(seconds: 2),
@@ -6143,6 +6170,41 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   ),
                                 );
                                 return;
+                              }
+                              final fSize = vFile.lengthSync();
+                              if (!m.isMe && fSize >= 250 * 1024 * 1024) {
+                                final p = await SharedPreferences.getInstance();
+                                final warnKey = 'large_vid_warn_${m.id}';
+                                if (!(p.getBool(warnKey) ?? false) && mounted) {
+                                  await showDialog<void>(
+                                    context: context,
+                                    barrierDismissible: false,
+                                    builder: (dCtx) => AlertDialog(
+                                      title: Row(
+                                        children: [
+                                          const Icon(Icons.video_file_rounded, color: Color(0xFFD97706)),
+                                          const SizedBox(width: 8),
+                                          Expanded(child: Text(tr('تنبيه حجم الفيديو', 'Large Video Notice'))),
+                                        ],
+                                      ),
+                                      content: Text(
+                                        tr(
+                                          'هذا الملف حجمه كبير ولن يشمله ضغط البيانات وتستطيع الاحتفاظ به أو مسحه إن أردت توفير مساحة.',
+                                          'This file is large and will not be included in data compression. You can keep it or delete it if you want to free up space.',
+                                        ),
+                                        style: const TextStyle(height: 1.5),
+                                      ),
+                                      actions: [
+                                        FilledButton(
+                                          onPressed: () => Navigator.of(dCtx).pop(),
+                                          child: Text(tr('حسناً', 'OK')),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  await p.setBool(warnKey, true);
+                                  if (!mounted) return;
+                                }
                               }
                               Navigator.push(
                                 context,
