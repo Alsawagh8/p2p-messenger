@@ -256,7 +256,6 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         'sdp': optOfferSdp,
         'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
-      await widget.onSendSignal('CALL_OFFER', buildFreshOffer());
       unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
       _ringbackTimer?.cancel();
       _ringbackTimer = Timer.periodic(const Duration(milliseconds: 3200), (_) {
@@ -267,6 +266,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
           }
         }
       });
+      unawaited(widget.onSendSignal('CALL_OFFER', buildFreshOffer()));
       for (final dMs in [450, 1100, 2000]) {
         Future.delayed(Duration(milliseconds: dMs), () {
           if (!_disposed && !_connected && !DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
