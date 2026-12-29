@@ -3299,41 +3299,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   final Set<String> _handledGroupCallIds = <String>{};
   Timer? _pendingMsgSweepTimer;
-  bool _sweepingPendingMsgs = false;
-
-  Future<void> _flushPendingMessages() async {
-    if (_sweepingPendingMsgs || !mounted) return;
-    _sweepingPendingMsgs = true;
-    try {
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final pending = _messages
-          .where((m) => m.isMe && !m.sentToNet && !m.delivered && (now - m.timestampMs) < 86400000)
-          .take(12)
-          .toList();
-      for (final m in pending) {
-        final targetPeer = _contacts[m.peerNodeId];
-        if (targetPeer == null) continue;
-        if (targetPeer.nodeId.startsWith('GRP_')) {
-          for (final mid in targetPeer.irohId.split(',').where((e) => e.isNotEmpty)) {
-            unawaited(_sendAnonymousWakePing(mid));
-          }
-        } else {
-          unawaited(_sendAnonymousWakePing(targetPeer.nodeId));
-        }
-        final ok = await _transmitMessage(targetPeer, m);
-        if (ok && !m.sentToNet) {
-          m.sentToNet = true;
-          DirectDiagLog.instance.log('QUEUE_FLUSH_OK', 'msg=${m.id} to=${targetPeer.name}');
-          await _saveLocalData();
-          _messagesRevision.value++;
-          if (mounted) setState(() {});
-        }
-      }
-    } catch (_) {
-    } finally {
-      _sweepingPendingMsgs = false;
-    }
-  }
   final Map<String, Map<String, dynamic>> _activeGroupCalls = <String, Map<String, dynamic>>{};
 
   void _requestToJoinActiveGroupCall(PeerContact groupPeer) {
