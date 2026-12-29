@@ -4531,6 +4531,17 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   int _lastAutoCompressMs = 0;
   int _totalCompressedSavedBytes = 0;
 
+  String _fastFileFingerprint(List<int> bytes) {
+    int h1 = 0x811c9dc5;
+    int h2 = 0x1b873593;
+    final step = bytes.length > 65536 ? (bytes.length ~/ 32768) : 1;
+    for (int i = 0; i < bytes.length; i += step) {
+      h1 = ((h1 ^ bytes[i]) * 0x01000193) & 0xffffffff;
+      h2 = ((h2 + bytes[i] * (i + 1)) * 0x85ebca6b) & 0xffffffff;
+    }
+    return '${bytes.length}_${h1.toRadixString(16)}_${h2.toRadixString(16)}';
+  }
+
   Future<int> _calculateAppStorageBytes() async {
     int total = 0;
     try {
@@ -4564,7 +4575,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (len < 16384) continue;
 
         final bytes = await f.readAsBytes();
-        final digest = sha256.convert(bytes).toString();
+        final digest = _fastFileFingerprint(bytes);
         if (seenHashes.containsKey(digest)) {
           final canonicalPath = seenHashes[digest]!;
           if (canonicalPath != fp && await File(canonicalPath).exists()) {
@@ -4599,7 +4610,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               savedBytes += delta;
               mediaCount++;
               final newBytes = await File(newPath).readAsBytes();
-              seenHashes[sha256.convert(newBytes).toString()] = newPath;
+              seenHashes[_fastFileFingerprint(newBytes)] = newPath;
               continue;
             }
           }
