@@ -7824,6 +7824,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   final Map<String, List<RTCIceCandidate>> _pendingIce = {};
   final Set<String> _connectedPeerIds = {};
   final Set<String> _incomingJoinRequestIds = {};
+  final Set<String> _acceptedJoinRequestIds = {};
   late String _effectiveRoomId;
   bool _waitingHostApproval = false;
   Timer? _activeHeartbeatTimer;
@@ -8179,6 +8180,7 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
   Future<void> _onSignal(String fromId, String fromName, String kind, Map<String, dynamic> data) async {
     if (kind == 'GRP_CALL_JOIN_REQ' || kind == 'GRP_CALL_AUTO_MERGE') {
       if (!_isCallHost) return;
+      if (_acceptedJoinRequestIds.contains(fromId) || _connectedPeerIds.contains(fromId)) return;
       final incomingGroupId = (data['groupId'] ?? '').toString();
       if (incomingGroupId.isNotEmpty && incomingGroupId == widget.groupId && fromId != widget.myNodeId) {
         final peerObj = widget.allGroupMembers[fromId] ??
@@ -8206,9 +8208,37 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
               PeerContact(nodeId: fromId, name: fromName.isNotEmpty ? fromName : 'Member', publicKeyB64: '');
           _activePeers[fromId] = peerObj;
           _incomingJoinRequestIds.remove(fromId);
-          unawaited(_createOfferForPeer(peerObj));
+          final plist = (data['participants'] is List)
+              ? (data['participants'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty && e != widget.myNodeId).toList()
+              : <String>[fromId];
+          for (final pid in plist) {
+            final mpObj = widget.allGroupMembers[pid] ?? _activePeers[pid] ?? (pid == fromId ? peerObj : null);
+            if (mpObj != null) {
+              _activePeers[pid] = mpObj;
+              unawaited(widget.onSendToMember(mpObj, 'GRP_CALL_JOIN', {
+                'roomId': _effectiveRoomId,
+                'groupId': widget.groupId,
+                'sentMs': DateTime.now().millisecondsSinceEpoch,
+              }));
+              unawaited(_createOfferForPeer(mpObj));
+            }
+          }
           if (mounted) setState(() {});
         }
+      }
+      return;
+    }
+
+    if (kind == 'GRP_CALL_NEW_PEER') {
+      final npId = (data['newPeerId'] ?? '').toString();
+      final npName = (data['newPeerName'] ?? 'Member').toString();
+      if (npId.isNotEmpty && npId != widget.myNodeId) {
+        final npObj = widget.allGroupMembers[npId] ??
+            _activePeers[npId] ??
+            PeerContact(nodeId: npId, name: npName, publicKeyB64: '');
+        _activePeers[npId] = npObj;
+        unawaited(_createOfferForPeer(npObj));
+        if (mounted) setState(() {});
       }
       return;
     }
@@ -8578,9 +8608,12 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                                   InkWell(
                                     onTap: () {
                                       _incomingJoinRequestIds.remove(rp.nodeId);
+                                      _acceptedJoinRequestIds.add(rp.nodeId);
+                                      final allRoomMembers = [widget.myNodeId, ..._connectedPeerIds].toList();
                                       unawaited(widget.onSendToMember(rp, 'GRP_CALL_ACCEPT_JOIN', {
                                         'roomId': _effectiveRoomId,
                                         'groupId': widget.groupId,
+                                        'participants': allRoomMembers,
                                         'sentMs': DateTime.now().millisecondsSinceEpoch,
                                       }));
                                       unawaited(widget.onSendToMember(rp, 'GRP_CALL_JOIN', {
@@ -8588,6 +8621,17 @@ class _GroupWebRtcCallScreenState extends State<GroupWebRtcCallScreen> {
                                         'groupId': widget.groupId,
                                         'sentMs': DateTime.now().millisecondsSinceEpoch,
                                       }));
+                                      for (final cid in _connectedPeerIds) {
+                                        final cp = _activePeers[cid];
+                                        if (cp != null && cid != rp.nodeId) {
+                                          unawaited(widget.onSendToMember(cp, 'GRP_CALL_NEW_PEER', {
+                                            'roomId': _effectiveRoomId,
+                                            'groupId': widget.groupId,
+                                            'newPeerId': rp.nodeId,
+                                            'newPeerName': rp.name,
+                                          }));
+                                        }
+                                      }
                                       unawaited(_createOfferForPeer(rp));
                                       if (mounted) setState(() {});
                                     },
