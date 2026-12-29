@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.0.0_254)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.0.1_255)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1357,7 +1357,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '254';
+        const currentBuildTag = '255';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1731,7 +1731,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.0.0_254';
+      const currentVerTag = 'v6.0.1_255';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -4530,6 +4530,26 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   String _compressSchedule = 'threshold_1_5gb';
   int _lastAutoCompressMs = 0;
   int _totalCompressedSavedBytes = 0;
+  bool _compressionUserPaused = false;
+  bool _compressionAutoPaused = false;
+
+  Future<void> _waitWhileCompressionPaused({bool isScheduled = false}) async {
+    while (mounted) {
+      bool hotOrLowBat = false;
+      try {
+        hotOrLowBat = (await _nativeCh.invokeMethod<bool>('isDeviceBusyOrHot')) == true;
+      } catch (_) {}
+      final playingOrOtherApp = isScheduled && !_appIsInForeground;
+      final shouldPause = _compressionUserPaused || hotOrLowBat || playingOrOtherApp;
+      if (_compressionAutoPaused != (hotOrLowBat || playingOrOtherApp)) {
+        _compressionAutoPaused = (hotOrLowBat || playingOrOtherApp);
+        if (mounted) setState(() {});
+      }
+      unawaited(_nativeCh.invokeMethod('setCompressionPaused', {'paused': shouldPause}));
+      if (!shouldPause) break;
+      await Future.delayed(const Duration(seconds: 2));
+    }
+  }
 
   String _fastFileFingerprint(List<int> bytes) {
     int h1 = 0x811c9dc5;
@@ -4566,6 +4586,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final seenHashes = <String, String>{};
       final now = DateTime.now().millisecondsSinceEpoch;
       for (int i = 0; i < _messages.length; i++) {
+        await _waitWhileCompressionPaused(isScheduled: isScheduled);
         final m = _messages[i];
         final fp = m.filePath ?? '';
         if (fp.isEmpty) continue;
@@ -4742,6 +4763,34 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                                 label: Text(runningNow ? tr('جاري الضغط الفائق (AV1/WebP)...', 'Compressing (AV1/WebP)...') : tr('ضغط البيانات الآن', 'Compress Data Now')),
                               ),
                             ),
+                            if (runningNow) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      onPressed: () {
+                                        _compressionUserPaused = !_compressionUserPaused;
+                                        unawaited(_nativeCh.invokeMethod('setCompressionPaused', {'paused': _compressionUserPaused}));
+                                        setPageState(() {});
+                                      },
+                                      icon: Icon(_compressionUserPaused ? Icons.play_arrow_rounded : Icons.pause_rounded),
+                                      label: Text(_compressionUserPaused ? tr('استئناف الضغط', 'Resume') : tr('إيقاف مؤقت', 'Pause')),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_compressionUserPaused || _compressionAutoPaused)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: Text(
+                                    _compressionUserPaused
+                                        ? tr('⏸️ متوقف مؤقتاً بطلبك — اضغط استئناف للمتابعة', '⏸️ Paused by user — tap Resume to continue')
+                                        : tr('🌡️ متوقف مؤقتاً تلقائياً لحماية أداء الهاتف والألعاب والحرارة', '🌡️ Auto-paused to protect gaming/CPU performance & temperature'),
+                                    style: const TextStyle(color: Colors.orange, fontSize: 12, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                            ],
                             if (lastReport.isNotEmpty) ...[
                               const SizedBox(height: 10),
                               Text(lastReport, style: const TextStyle(color: Color(0xFF059669), fontWeight: FontWeight.bold, fontSize: 13)),
@@ -4846,7 +4895,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.0.1');
                     },
                   ),
                   IconButton(
@@ -4984,7 +5033,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.0.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.0.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5003,7 +5052,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.0.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.0.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
