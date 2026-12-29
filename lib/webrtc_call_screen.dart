@@ -213,7 +213,12 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
     WebRtcCallBus.instance.listener = (peerId, kind, data) async {
       if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
-      if (kind == 'CALL_ICE_RESTART') {
+      if (kind == 'CALL_RING') {
+        if (!_connected && !DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
+          DirectCallEngine.instance.markRingAck(widget.peerNodeId);
+          unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
+        }
+      } else if (kind == 'CALL_ICE_RESTART') {
         final sdp = _optimizeSdp((data['sdp'] ?? '').toString());
         if (sdp.isNotEmpty) {
           await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
@@ -460,7 +465,11 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         }
       }
     } catch (_) {}
-    _markConnected();
+    Future.delayed(const Duration(seconds: 8), () {
+      if (mounted && !_disposed && !_connected) {
+        _hangup(notifyPeer: false);
+      }
+    });
   }
 
   void _markConnected() {
@@ -557,6 +566,59 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         body: SafeArea(
           child: Stack(
             children: [
+              AnimatedBuilder(
+                animation: DirectCallEngine.instance,
+                builder: (ctx, _) {
+                  final wCall = DirectCallEngine.instance.waitingCall;
+                  if (wCall == null) return const SizedBox.shrink();
+                  return Positioned(
+                    top: 12,
+                    left: 14,
+                    right: 14,
+                    child: Material(
+                      color: const Color(0xFF1E293B),
+                      elevation: 10,
+                      borderRadius: BorderRadius.circular(18),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              tr('📞 ${wCall.fromName} يتصل بك الآن', '📞 ${wCall.fromName} is calling you'),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: () => DirectCallEngine.instance.declineWaitingCall(),
+                                  icon: const Icon(Icons.call_end_rounded, color: Colors.redAccent, size: 18),
+                                  label: Text(tr('رفض', 'Decline'), style: const TextStyle(color: Colors.redAccent)),
+                                ),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF16A34A), foregroundColor: Colors.white),
+                                  onPressed: () async {
+                                    if (!_onHold && _pc != null) {
+                                      _onHold = true;
+                                      unawaited(widget.onSendSignal('CALL_HOLD', {'hold': true}));
+                                    }
+                                    await _hangup(notifyPeer: true);
+                                    DirectCallEngine.instance.acceptWaitingWithHold();
+                                  },
+                                  icon: const Icon(Icons.phone_paused_rounded, size: 18),
+                                  label: Text(tr('تعليق الحالية والرد', 'Hold & Answer')),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               if (widget.isVideo && _hasRemoteVideo)
                 Positioned.fill(
                   child: RTCVideoView(
