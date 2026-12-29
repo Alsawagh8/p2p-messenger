@@ -1882,17 +1882,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _drainIrohInboxNow() async {
-    if (_myIrohId.isEmpty) return;
     try {
-      final raw = await compute(_bgPollIrohInbox, _myIrohId);
-      if (raw != null && raw.isNotEmpty) {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          for (final item in decoded) {
-            if (item is String && item.isNotEmpty) {
-              await _handleIncomingEnvelope(item, 'iroh_wake');
-            }
-          }
+      final docs = await getApplicationDocumentsDirectory();
+      final inboxDir = Directory('${docs.path}/iroh_inbox');
+      if (!await inboxDir.exists()) return;
+      await for (final f in inboxDir.list().where((e) => e is File).cast<File>()) {
+        if (f.path.contains('ui_call_')) continue;
+        try {
+          final raw = await f.readAsString();
+          await f.delete();
+          await _processIncomingEnvelope(raw, '');
+        } catch (_) {
+          try { await f.delete(); } catch (_) {}
         }
       }
     } catch (_) {}
