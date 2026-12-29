@@ -251,7 +251,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
       final offer = RTCSessionDescription(optOfferSdp, rawOffer.type);
       await _pc!.setLocalDescription(offer);
       await _boostSendersUnlimitedQuality();
+      final stableCallId = '${DateTime.now().millisecondsSinceEpoch}_${widget.peerNodeId}';
       Map<String, dynamic> buildFreshOffer() => {
+        'callId': stableCallId,
         'video': widget.isVideo,
         'sdp': optOfferSdp,
         'sentMs': DateTime.now().millisecondsSinceEpoch,
