@@ -1310,6 +1310,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _initDeepLinks() async {
+    _nativeCh.setMethodCallHandler((call) async {
+      if (call.method == 'onWakePing') {
+        unawaited(_startIrohInternetEngine());
+        unawaited(_flushPendingMessages());
+        for (final p in _contacts.values.where((c) => !c.nodeId.startsWith('GRP_'))) {
+          unawaited(_sendControlSignal(p, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
+        }
+      }
+    });
     _deepLinkChannel.setMethodCallHandler((call) async {
       if (call.method == 'onSharedPayload' && call.arguments is Map) {
         final m = Map<String, dynamic>.from(call.arguments as Map);
@@ -3269,22 +3278,21 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     DirectDiagLog.instance.log('CALL_SIG', 'kind=$kind from=$fromName($fromId) fg=$_appIsInForeground');
     if (kind == 'CALL_OFFER') {
       final sentMs = int.tryParse('${data['sentMs'] ?? 0}') ?? 0;
-      if (sentMs > 0 && (DateTime.now().millisecondsSinceEpoch - sentMs) > 15000) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (sentMs > 0 && (nowMs - sentMs) > 15000) return;
       final sdpRaw = (data['sdp'] ?? '').toString();
-      final offerKey = '${fromId}_${data['sentMs'] ?? sdpRaw.hashCode}';
+      final offerKey = '${fromId}_${data['callId'] ?? sdpRaw.hashCode}';
       if (_handledCallOfferKeys.contains(offerKey)) return;
       _handledCallOfferKeys.add(offerKey);
-      if (_handledCallOfferKeys.length > 50) {
+      if (_handledCallOfferKeys.length > 80) {
         _handledCallOfferKeys.remove(_handledCallOfferKeys.first);
       }
       final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      _currentCallIsIncoming = true;
-      _incomingCallerPeer = peer;
       if (WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) {
-        if (mounted) {
+        if (WebRtcCallBus.instance.wasAnswered && _incomingCallerPeer?.nodeId != fromId && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              duration: const Duration(seconds: 8),
+              duration: const Duration(seconds: 6),
               backgroundColor: const Color(0xFF1E293B),
               content: Text(
                 tr('📞 ${peer.name} يتصل بك الآن أثناء انشغالك بمكالمة', '📞 ${peer.name} is calling you while busy'),
@@ -3295,6 +3303,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
         return;
       }
+      _currentCallIsIncoming = true;
+      _incomingCallerPeer = peer;
       WebRtcCallBus.instance.isScreenOpen = true;
       WebRtcCallBus.instance.openedFromBackground = !_appIsInForeground;
       _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, timestampMs: DateTime.now().millisecondsSinceEpoch));
