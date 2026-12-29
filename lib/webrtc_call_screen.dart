@@ -62,6 +62,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
   final List<RTCIceCandidate> _pendingCandidates = [];
+  final List<Map<String, dynamic>> _localIcePayloads = [];
 
   bool _connected = false;
   bool _ringingIncoming = false;
@@ -89,6 +90,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     unawaited(WakelockPlus.enable());
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallAudioRoute', {'speaker': _speakerOn}));
 
     WebRtcCallBus.instance.onAnswerFromBanner = () {
       if (!_disposed && _ringingIncoming) {
@@ -163,18 +165,24 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
     _pc!.onIceCandidate = (RTCIceCandidate c) {
       if (c.candidate != null && !_disposed) {
-        unawaited(widget.onSendSignal('CALL_ICE', {
+        final candMap = {
           'candidate': c.candidate,
           'sdpMid': c.sdpMid,
           'sdpMLineIndex': c.sdpMLineIndex,
-        }));
+        };
+        _localIcePayloads.add(candMap);
+        unawaited(widget.onSendSignal('CALL_ICE', candMap));
       }
     };
 
     _pc!.onTrack = (RTCTrackEvent event) {
       if (_disposed) return;
       if (event.streams.isNotEmpty) {
+        for (final at in event.streams[0].getAudioTracks()) {
+          at.enabled = true;
+        }
         _remoteRenderer.srcObject = event.streams[0];
+        unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallAudioRoute', {'speaker': _speakerOn}));
         if (event.track.kind == 'video' && mounted) {
           setState(() => _hasRemoteVideo = true);
         }
@@ -195,7 +203,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
             final restartOffer = await _pc!.createOffer({'iceRestart': true});
             final optSdp = _optimizeSdp(restartOffer.sdp ?? '');
             await _pc!.setLocalDescription(RTCSessionDescription(optSdp, restartOffer.type));
-            unawaited(widget.onSendSignal('CALL_OFFER', {'sdp': optSdp, 'video': widget.isVideo}));
+            unawaited(widget.onSendSignal('CALL_ICE_RESTART', {'sdp': optSdp, 'video': widget.isVideo}));
           } catch (_) {}
         }
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
@@ -205,7 +213,16 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
     WebRtcCallBus.instance.listener = (peerId, kind, data) async {
       if (_disposed || peerId != widget.peerNodeId || _pc == null) return;
-      if (kind == 'CALL_ANSWER') {
+      if (kind == 'CALL_ICE_RESTART') {
+        final sdp = _optimizeSdp((data['sdp'] ?? '').toString());
+        if (sdp.isNotEmpty) {
+          await _pc!.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+          final rawAns = await _pc!.createAnswer();
+          final optAns = _optimizeSdp(rawAns.sdp ?? '');
+          await _pc!.setLocalDescription(RTCSessionDescription(optAns, rawAns.type));
+          unawaited(widget.onSendSignal('CALL_ANSWER', {'video': widget.isVideo, 'sdp': optAns}));
+        }
+      } else if (kind == 'CALL_ANSWER') {
         if (!_connected) {
           final sdp = _optimizeSdp((data['sdp'] ?? '').toString());
           if (sdp.isNotEmpty) {
@@ -214,6 +231,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
               await _pc!.addCandidate(cand);
             }
             _pendingCandidates.clear();
+            for (final locCand in _localIcePayloads) {
+              unawaited(widget.onSendSignal('CALL_ICE', locCand));
+            }
           }
           _markConnected();
         }
@@ -258,12 +278,12 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
         'sdp': optOfferSdp,
         'sentMs': DateTime.now().millisecondsSinceEpoch,
       };
-      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
       _ringbackTimer?.cancel();
       _ringbackTimer = Timer.periodic(const Duration(milliseconds: 3200), (_) {
         if (!_disposed && !_connected) {
-          unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
-          if (!DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
+          if (DirectCallEngine.instance.hasRingAck(widget.peerNodeId)) {
+            unawaited(const MethodChannel('p2p_direct/native').invokeMethod('playRingbackTone'));
+          } else {
             unawaited(widget.onSendSignal('CALL_OFFER', buildFreshOffer()));
           }
         }
@@ -448,6 +468,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     _ringbackTimer?.cancel();
     _ringbackTimer = null;
     WebRtcCallBus.instance.wasAnswered = true;
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallAudioRoute', {'speaker': _speakerOn}));
     unawaited(Helper.setSpeakerphoneOn(_speakerOn));
     setState(() {
       _connected = true;
