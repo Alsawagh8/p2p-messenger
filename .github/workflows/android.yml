@@ -52,7 +52,7 @@ jobs:
             cargo-arm64-${{ runner.os }}-
 
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+        run: command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked --force
 
       - name: Generate Android Project & Permissions
         run: |
