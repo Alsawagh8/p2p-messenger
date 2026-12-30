@@ -5434,8 +5434,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
-    final kbInset = MediaQuery.of(context).viewInsets.bottom;
-    if (kbInset > 180) _lastKeyboardHeight = kbInset;
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('وجّه الكاميرا نحو باركود صديقك', 'Scan Friend QR Code')),
@@ -6494,6 +6492,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
+    final kbInset = MediaQuery.of(context).viewInsets.bottom;
+    if (kbInset > 180) _lastKeyboardHeight = kbInset;
     final chatMsgs = widget.messages
         .where((m) => m.peerNodeId == widget.peer.nodeId)
         .toList()
