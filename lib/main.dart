@@ -6768,19 +6768,24 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     final locMatch = RegExp(r'\[LOC:([^|\]]+)\|([^\]]+)\]').firstMatch(bodyText);
                                     var cleanBody = locMatch != null ? bodyText.replaceAll(locMatch.group(0)!, '').trim() : bodyText;
                                     String? quoteHeader;
-                                    String? quoteImgPath;
+                                    String? quoteTargetId;
+                                    Uint8List? quoteThumbBytes;
                                     bool quoteIsVid = false;
                                     if (cleanBody.startsWith('↩️ ') && cleanBody.contains('\n')) {
                                       final nl = cleanBody.indexOf('\n');
                                       var qLine = cleanBody.substring(3, nl).trim();
                                       cleanBody = cleanBody.substring(nl + 1).trim();
-                                      final qImgM = RegExp(r'\[QIMG:([^\]]+)\]').firstMatch(qLine);
+                                      final qIdM = RegExp(r'\[QID:([^\]]+)\]').firstMatch(qLine);
+                                      if (qIdM != null) {
+                                        quoteTargetId = qIdM.group(1);
+                                        qLine = qLine.replaceAll(qIdM.group(0)!, '').trim();
+                                      }
+                                      final qB64M = RegExp(r'\[QB64:([^\]]+)\]').firstMatch(qLine);
                                       final qVidM = RegExp(r'\[QVID:([^\]]+)\]').firstMatch(qLine);
-                                      if (qImgM != null) {
-                                        quoteImgPath = qImgM.group(1);
-                                        qLine = qLine.replaceAll(qImgM.group(0)!, '').trim();
+                                      if (qB64M != null) {
+                                        try { quoteThumbBytes = base64Decode(qB64M.group(1)!); } catch (_) {}
+                                        qLine = qLine.replaceAll(qB64M.group(0)!, '').trim();
                                       } else if (qVidM != null) {
-                                        quoteImgPath = qVidM.group(1);
                                         quoteIsVid = true;
                                         qLine = qLine.replaceAll(qVidM.group(0)!, '').trim();
                                       }
@@ -6791,48 +6796,66 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         if (quoteHeader != null)
-                                          Container(
-                                            margin: const EdgeInsets.only(bottom: 6),
-                                            padding: const EdgeInsets.all(6),
-                                            decoration: BoxDecoration(
-                                              color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.28 : 0.06),
-                                              borderRadius: BorderRadius.circular(10),
-                                              border: const Border(right: BorderSide(color: Color(0xFF059669), width: 3.5)),
-                                            ),
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Flexible(
-                                                  child: Text(
-                                                    quoteHeader,
-                                                    maxLines: 2,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 12.5,
-                                                      fontWeight: FontWeight.w600,
-                                                      color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : const Color(0xFF334155),
+                                          GestureDetector(
+                                            onTap: () {
+                                              if (!_scrollCtrl.hasClients) return;
+                                              final revMsgs = peerMsgs.reversed.toList();
+                                              int targetIdx = -1;
+                                              if (quoteTargetId != null) {
+                                                targetIdx = revMsgs.indexWhere((x) => x.id == quoteTargetId);
+                                              }
+                                              if (targetIdx == -1) {
+                                                final colonIdx = quoteHeader!.indexOf(':');
+                                                final qSub = colonIdx != -1 ? quoteHeader.substring(colonIdx + 1).trim() : quoteHeader;
+                                                if (qSub.isNotEmpty) {
+                                                  targetIdx = revMsgs.indexWhere((x) => x.id != m.id && (x.text.contains(qSub) || (qSub.contains('📷') && x.isImage) || (qSub.contains('🎬') && x.isVideo) || (qSub.contains('🎤') && x.isAudio)));
+                                                }
+                                              }
+                                              if (targetIdx != -1 && revMsgs.length > 1) {
+                                                final ratio = (targetIdx / (revMsgs.length - 1)).clamp(0.0, 1.0);
+                                                final maxExt = _scrollCtrl.position.maxScrollExtent;
+                                                _scrollCtrl.animateTo(maxExt * ratio, duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
+                                              }
+                                            },
+                                            child: Container(
+                                              margin: const EdgeInsets.only(bottom: 6),
+                                              padding: const EdgeInsets.all(6),
+                                              decoration: BoxDecoration(
+                                                color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.28 : 0.06),
+                                                borderRadius: BorderRadius.circular(10),
+                                                border: const Border(right: BorderSide(color: Color(0xFF059669), width: 3.5)),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      quoteHeader,
+                                                      maxLines: 2,
+                                                      overflow: TextOverflow.ellipsis,
+                                                      style: TextStyle(
+                                                        fontSize: 12.5,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : const Color(0xFF334155),
+                                                      ),
                                                     ),
                                                   ),
-                                                ),
-                                                if (quoteImgPath != null && File(quoteImgPath).existsSync()) ...[
-                                                  const SizedBox(width: 8),
-                                                  ClipRRect(
-                                                    borderRadius: BorderRadius.circular(7),
-                                                    child: Stack(
-                                                      alignment: Alignment.center,
-                                                      children: [
-                                                        Image.file(File(quoteImgPath), width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 44, height: 44)),
-                                                        if (quoteIsVid)
-                                                          Container(
-                                                            padding: const EdgeInsets.all(3),
-                                                            decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
-                                                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 16),
-                                                          ),
-                                                      ],
+                                                  if (quoteThumbBytes != null) ...[
+                                                    const SizedBox(width: 8),
+                                                    ClipRRect(
+                                                      borderRadius: BorderRadius.circular(7),
+                                                      child: Image.memory(quoteThumbBytes, width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 44, height: 44)),
                                                     ),
-                                                  ),
+                                                  ] else if (quoteIsVid) ...[
+                                                    const SizedBox(width: 8),
+                                                    Container(
+                                                      width: 44, height: 44,
+                                                      decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(7)),
+                                                      child: const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
+                                                    ),
+                                                  ],
                                                 ],
-                                              ],
+                                              ),
                                             ),
                                           ),
                                         if (cleanBody.isNotEmpty)
@@ -7371,9 +7394,23 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     : (rep.isVideo
                                         ? tr('🎬 فيديو', '🎬 Video')
                                         : (rep.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice message') : rep.text)));
-                            final qMedia = (rep.filePath != null && rep.filePath!.isNotEmpty && !(rep.text.startsWith('[VIEW_ONCE]') || rep.text.startsWith('[VIEWED_ONCE]')))
-                                ? (rep.isImage ? '[QIMG:${rep.filePath}]' : (rep.isVideo ? '[QVID:${rep.filePath}]' : ''))
-                                : '';
+                            String qMedia = '[QID:${rep.id}]';
+                            if (rep.filePath != null && rep.filePath!.isNotEmpty && !(rep.text.startsWith('[VIEW_ONCE]') || rep.text.startsWith('[VIEWED_ONCE]'))) {
+                              if (rep.isImage && File(rep.filePath!).existsSync()) {
+                                try {
+                                  final rawBytes = await File(rep.filePath!).readAsBytes();
+                                  final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 64, targetHeight: 64);
+                                  final frame = await codec.getNextFrame();
+                                  final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.png);
+                                  if (byteData != null) {
+                                    final b64Thumb = base64Encode(byteData.buffer.asUint8List());
+                                    qMedia += '[QB64:$b64Thumb]';
+                                  }
+                                } catch (_) {}
+                              } else if (rep.isVideo) {
+                                qMedia += '[QVID:1]';
+                              }
+                            }
                             payloadText = '↩️ $who: $preview$qMedia\n$t';
                           }
                           await widget.onSend(payloadText);

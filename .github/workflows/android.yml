@@ -58,67 +58,33 @@ jobs:
         run: |
           mkdir -p assets/stickers/coffee assets/stickers/characters assets/stickers/celebration
           python3 - << 'PYEOF'
-          import urllib.request, urllib.parse, os, base64
+          import urllib.request, os, base64
 
           fallback_png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
           proto = "https" + chr(58) + chr(47) + chr(47)
-          fluent_base = "githubusercontent.com" + chr(47) + "microsoft" + chr(47) + "fluentui-emoji" + chr(47) + "main" + chr(47) + "assets" + chr(47)
+          toss_base = "githubusercontent.com" + chr(47) + "toss" + chr(47) + "tossface" + chr(47) + "main" + chr(47) + "dist" + chr(47) + "png" + chr(47)
+          noto_base = "githubusercontent.com" + chr(47) + "googlefonts" + chr(47) + "noto-emoji" + chr(47) + "main" + chr(47) + "png" + chr(47) + "512" + chr(47)
           tw_base = "cdn.jsdelivr.net" + chr(47) + "gh" + chr(47) + "twitter" + chr(47) + "twemoji@14.0.2" + chr(47) + "assets" + chr(47) + "72x72" + chr(47)
 
           packs = {
-            "coffee": [
-              ("c1", "Hot beverage/3D/hot_beverage_3d.png", "2615"),
-              ("c2", "Bubble tea/3D/bubble_tea_3d.png", "1f9cb"),
-              ("c3", "Teacup without handle/3D/teacup_without_handle_3d.png", "1f375"),
-              ("c4", "Croissant/3D/croissant_3d.png", "1f950"),
-              ("c5", "Doughnut/3D/doughnut_3d.png", "1f369"),
-              ("c6", "Cookie/3D/cookie_3d.png", "1f36a"),
-              ("c7", "Cupcake/3D/cupcake_3d.png", "1f9c1"),
-              ("c8", "Shortcake/3D/shortcake_3d.png", "1f370"),
-              ("c9", "Chocolate bar/3D/chocolate_bar_3d.png", "1f36b"),
-              ("c10", "Beverage box/3D/beverage_box_3d.png", "1f9c3"),
-              ("c11", "Glass of milk/3D/glass_of_milk_3d.png", "1f95b"),
-              ("c12", "Honey pot/3D/honey_pot_3d.png", "1f36f"),
-            ],
-            "characters": [
-              ("ch1", "Partying face/3D/partying_face_3d.png", "1f973"),
-              ("ch2", "Smiling face with sunglasses/3D/smiling_face_with_sunglasses_3d.png", "1f60e"),
-              ("ch3", "Star-struck/3D/star-struck_3d.png", "1f929"),
-              ("ch4", "Smiling face with hearts/3D/smiling_face_with_hearts_3d.png", "1f970"),
-              ("ch5", "Face with tears of joy/3D/face_with_tears_of_joy_3d.png", "1f602"),
-              ("ch6", "Pleading face/3D/pleading_face_3d.png", "1f97a"),
-              ("ch7", "Thinking face/3D/thinking_face_3d.png", "1f914"),
-              ("ch8", "Face screaming in fear/3D/face_screaming_in_fear_3d.png", "1f631"),
-              ("ch9", "Exploding head/3D/exploding_head_3d.png", "1f92f"),
-              ("ch10", "Cold face/3D/cold_face_3d.png", "1f976"),
-              ("ch11", "Hot face/3D/hot_face_3d.png", "1f975"),
-              ("ch12", "Smiling face with halo/3D/smiling_face_with_halo_3d.png", "1f607"),
-            ],
-            "celebration": [
-              ("ce1", "Party popper/3D/party_popper_3d.png", "1f389"),
-              ("ce2", "Confetti ball/3D/confetti_ball_3d.png", "1f38a"),
-              ("ce3", "Wrapped gift/3D/wrapped_gift_3d.png", "1f381"),
-              ("ce4", "Balloon/3D/balloon_3d.png", "1f388"),
-              ("ce5", "Trophy/3D/trophy_3d.png", "1f3c6"),
-              ("ce6", "Rose/3D/rose_3d.png", "1f339"),
-              ("ce7", "Bouquet/3D/bouquet_3d.png", "1f490"),
-              ("ce8", "Red heart/3D/red_heart_3d.png", "2764"),
-              ("ce9", "Fire/3D/fire_3d.png", "1f525"),
-              ("ce10", "Star/3D/star_3d.png", "2b50"),
-              ("ce11", "Palms up together/Default/3D/palms_up_together_3d_default.png", "1f932"),
-              ("ce12", "Mosque/3D/mosque_3d.png", "1f54c"),
-            ],
+            "coffee": [("c1","2615"),("c2","1f9cb"),("c3","1f375"),("c4","1f950"),("c5","1f369"),("c6","1f36a"),("c7","1f9c1"),("c8","1f370"),("c9","1f36b"),("c10","1f9c3"),("c11","1f95b"),("c12","1f36f")],
+            "characters": [("ch1","1f973"),("ch2","1f60e"),("ch3","1f929"),("ch4","1f970"),("ch5","1f602"),("ch6","1f97a"),("ch7","1f914"),("ch8","1f631"),("ch9","1f92f"),("ch10","1f976"),("ch11","1f975"),("ch12","1f607")],
+            "celebration": [("ce1","1f389"),("ce2","1f38a"),("ce3","1f381"),("ce4","1f388"),("ce5","1f3c6"),("ce6","1f339"),("ce7","1f490"),("ce8","2764"),("ce9","1f525"),("ce10","2b50"),("ce11","1f932"),("ce12","1f54c")],
           }
 
           for pack, items in packs.items():
-              for name, fpath, twcode in items:
+              for name, code in items:
                   dst = f"assets/stickers/{pack}/{name}.png"
                   ok = False
-                  enc = "/".join(urllib.parse.quote(p) for p in fpath.split("/"))
-                  for url in [f"{proto}{fluent_base}{enc}", f"{proto}{tw_base}{twcode}.png"]:
+                  urls = [
+                      f"{proto}{toss_base}u{code.upper()}.png",
+                      f"{proto}{noto_base}emoji_u{code}.png",
+                      f"{proto}{tw_base}{code}.png",
+                  ]
+                  for url in urls:
                       try:
                           urllib.request.urlretrieve(url, dst)
-                          if os.path.exists(dst) and os.path.getsize(dst) > 200:
+                          if os.path.exists(dst) and os.path.getsize(dst) > 250:
                               ok = True
                               break
                       except Exception:
