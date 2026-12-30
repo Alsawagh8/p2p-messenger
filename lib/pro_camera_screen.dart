@@ -1234,22 +1234,27 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
 
   Future<void> _openDirectEmojiSheet() async {
     if (_isVideo) return;
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF0F172A),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => SizedBox(
-        height: MediaQuery.of(ctx).size.height * 0.56,
-        child: EmojiEditor(
+    await _bakeOverlaysIfAny();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProImageEditor.file(
+          File(_path),
           configs: ProImageEditorConfigs(
-            i18n: I18n(emojiEditor: I18nEmojiEditor(bottomNavigationBarText: tr('إيموجي', 'Emoji'))),
+            mainEditor: const MainEditorConfigs(enableCloseButton: true, tools: [SubEditorMode.emoji]),
+            i18n: I18n(
+              various: I18nVarious(loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...')),
+              emojiEditor: I18nEmojiEditor(bottomNavigationBarText: tr('إيموجي', 'Emoji')),
+            ),
           ),
           callbacks: ProImageEditorCallbacks(
-            onAddLayer: (layer) {
-              if (layer is EmojiLayer) {
-                Navigator.pop(ctx);
-                _addOverlay('emoji', layer.emoji);
+            onImageEditingComplete: (bytes) async {
+              final dir = await getTemporaryDirectory();
+              final out = File('${dir.path}/emoji_${DateTime.now().millisecondsSinceEpoch}.jpg');
+              await out.writeAsBytes(bytes);
+              if (mounted) {
+                setState(() => _path = out.path);
+                Navigator.of(context).pop();
               }
             },
           ),
