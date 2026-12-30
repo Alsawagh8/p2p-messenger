@@ -1195,21 +1195,35 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
               const SizedBox(height: 14),
               Wrap(
                 spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
-                children: stickerKinds.map((kind) => GestureDetector(
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    if (kind == 'location') {
-                      final lbl = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
-                      if (_realLat != null && _realLng != null) {
-                        _attachedLocationTag = '[LOC:${_realLat!.toStringAsFixed(6)},${_realLng!.toStringAsFixed(6)}|$lbl]';
-                      } else {
-                        _attachedLocationTag = '[LOC:0,0|$lbl]';
+                children: [
+                  ...stickerKinds.map((kind) => GestureDetector(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      if (kind == 'location') {
+                        final lbl = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
+                        if (_realLat != null && _realLng != null) {
+                          _attachedLocationTag = '[LOC:${_realLat!.toStringAsFixed(6)},${_realLng!.toStringAsFixed(6)}|$lbl]';
+                        } else {
+                          _attachedLocationTag = '[LOC:0,0|$lbl]';
+                        }
                       }
-                    }
-                    _addOverlay('widget', kind);
-                  },
-                  child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)), child: _buildStickerWidget(kind, size: 54)),
-                )).toList(),
+                      _addOverlay('widget', kind);
+                    },
+                    child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)), child: _buildStickerWidget(kind, size: 54)),
+                  )),
+                  ...['shape_arrow', 'shape_circle', 'shape_box', 'shape_bubble', 'widget_clock', 'widget_location'].map((st) => GestureDetector(
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _addOverlay('asset', 'assets/stickers/$st.png');
+                    },
+                    child: Container(
+                      width: 66, height: 66,
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
+                      child: Image.asset('assets/stickers/$st.png', fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.auto_awesome, color: Colors.white54)),
+                    ),
+                  )),
+                ],
               ),
             ],
           ),
@@ -1530,22 +1544,24 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                               onLongPress: () => setState(() => _overlays.removeWhere((x) => x.id == ov.id)),
                               child: Transform.scale(
                                 scale: ov.scale,
-                                child: ov.kind == 'widget'
-                                    ? _buildStickerWidget(ov.payload, size: 96)
-                                    : (ov.kind == 'emoji'
-                                        ? Text(ov.payload, style: const TextStyle(fontSize: 54))
-                                        : Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                            decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(10)),
-                                            child: Text(
-                                              ov.payload,
-                                              style: TextStyle(
-                                                color: ov.kind.startsWith('text:') ? Color(int.tryParse(ov.kind.substring(5)) ?? 0xFFFFFFFF) : Colors.white,
-                                                fontSize: 24,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          )),
+                                child: ov.kind == 'asset'
+                                    ? Image.asset(ov.payload, width: 120, height: 120)
+                                    : (ov.kind == 'widget'
+                                        ? _buildStickerWidget(ov.payload, size: 96)
+                                        : (ov.kind == 'emoji'
+                                            ? Text(ov.payload, style: const TextStyle(fontSize: 54))
+                                            : Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                                decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(10)),
+                                                child: Text(
+                                                  ov.payload,
+                                                  style: TextStyle(
+                                                    color: ov.kind.startsWith('text:') ? Color(int.tryParse(ov.kind.substring(5)) ?? 0xFFFFFFFF) : Colors.white,
+                                                    fontSize: 24,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ))),
                               ),
                             ),
                           )),
