@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.2.2_271)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.2.3_272)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1441,7 +1441,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '271';
+        const currentBuildTag = '272';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1819,7 +1819,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.2.2_271';
+      const currentVerTag = 'v6.2.3_272';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5132,7 +5132,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.2');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.3');
                     },
                   ),
                   IconButton(
@@ -5270,7 +5270,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.2.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.2.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5289,7 +5289,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.2.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.2.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5706,76 +5706,6 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   final _msgCtrl = TextEditingController();
   ChatMessage? _replyingToMsg;
-
-) async {
-    final ar = widget.isArabic;
-    final capCtrl = TextEditingController(text: _msgCtrl.text.trim());
-    bool viewOnce = false;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dCtx) => StatefulBuilder(
-        builder: (dCtx, setDState) => AlertDialog(
-          title: Text(tr('إرسال وسائط', 'Send Media')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: capCtrl,
-                decoration: InputDecoration(
-                  hintText: tr('أضف تعليقاً (اختياري)...', 'Add a caption (optional)...'),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => setDState(() => viewOnce = !viewOnce),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: viewOnce ? const Color(0xFF059669).withValues(alpha: 0.14) : Colors.grey.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: viewOnce ? const Color(0xFF059669) : Colors.grey.shade400),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        viewOnce ? Icons.looks_one_rounded : Icons.looks_one_outlined,
-                        color: viewOnce ? const Color(0xFF059669) : null,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          tr('المشاهدة لمرة واحدة ثم تختفي', 'View once then disappear'),
-                          style: TextStyle(fontWeight: FontWeight.w600, color: viewOnce ? const Color(0xFF059669) : null),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(tr('إلغاء', 'Cancel'))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF047857), foregroundColor: Colors.white),
-              onPressed: () => Navigator.pop(dCtx, true),
-              child: Text(tr('إرسال', 'Send')),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (confirmed == true) {
-      final cap = capCtrl.text.trim();
-      final finalTxt = viewOnce ? (cap.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] $cap') : cap;
-      _msgCtrl.clear();
-      await widget.onSend(finalTxt, fileName: fileName, filePath: filePath);
-      if (mounted) setState(() {});
-      _jumpToLatest();
-    }
-  }
   final _scrollCtrl = ScrollController();
   final _recorder = AudioRecorder();
   final _picker = ImagePicker();
@@ -6089,11 +6019,14 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   );
                   await WakelockPlus.disable();
                   if (res != null) {
-                    if (res.caption.isNotEmpty) _msgCtrl.text = res.caption;
-                    await _showMediaSendOptionsDialog(
-                      filePath: res.filePath,
-                      fileName: res.fileName,
-                    );
+                    final finalCap = res.viewOnce
+                        ? (res.caption.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] ${res.caption}')
+                        : res.caption;
+                    await widget.onSend(finalCap,
+                        fileName: res.fileName, filePath: res.filePath);
+                    _msgCtrl.clear();
+                    setState(() {});
+                    _jumpToLatest();
                   }
                 },
               ),
@@ -6117,11 +6050,14 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   );
                   await WakelockPlus.disable();
                   if (res != null) {
-                    if (res.caption.isNotEmpty) _msgCtrl.text = res.caption;
-                    await _showMediaSendOptionsDialog(
-                      filePath: res.filePath,
-                      fileName: res.fileName,
-                    );
+                    final finalCap = res.viewOnce
+                        ? (res.caption.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] ${res.caption}')
+                        : res.caption;
+                    await widget.onSend(finalCap,
+                        fileName: res.fileName, filePath: res.filePath);
+                    _msgCtrl.clear();
+                    setState(() {});
+                    _jumpToLatest();
                   }
                 },
               ),
@@ -6970,11 +6906,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   onTap: () async {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.image);
-                                    if (res != null && res.files.single.path != null) {
-                                      await _showMediaSendOptionsDialog(
-                                        filePath: res.files.single.path!,
-                                        fileName: res.files.single.name,
+                                    if (res != null && res.files.single.path != null && mounted) {
+                                      final rev = await Navigator.of(context).push<ProCameraResult>(
+                                        MaterialPageRoute(
+                                          builder: (_) => CapturedMediaReviewScreen(
+                                            filePath: res.files.single.path!,
+                                            isVideo: false,
+                                            initialCaption: _msgCtrl.text.trim(),
+                                          ),
+                                        ),
                                       );
+                                      if (rev != null) {
+                                        final finalCap = rev.viewOnce
+                                            ? (rev.caption.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] ${rev.caption}')
+                                            : rev.caption;
+                                        await widget.onSend(finalCap,
+                                            fileName: rev.fileName, filePath: rev.filePath);
+                                        _msgCtrl.clear();
+                                        setState(() {});
+                                        _jumpToLatest();
+                                      }
                                     }
                                   },
                                 ),
@@ -6988,11 +6939,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   onTap: () async {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.video);
-                                    if (res != null && res.files.single.path != null) {
-                                      await _showMediaSendOptionsDialog(
-                                        filePath: res.files.single.path!,
-                                        fileName: res.files.single.name,
+                                    if (res != null && res.files.single.path != null && mounted) {
+                                      final rev = await Navigator.of(context).push<ProCameraResult>(
+                                        MaterialPageRoute(
+                                          builder: (_) => CapturedMediaReviewScreen(
+                                            filePath: res.files.single.path!,
+                                            isVideo: true,
+                                            initialCaption: _msgCtrl.text.trim(),
+                                          ),
+                                        ),
                                       );
+                                      if (rev != null) {
+                                        final finalCap = rev.viewOnce
+                                            ? (rev.caption.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] ${rev.caption}')
+                                            : rev.caption;
+                                        await widget.onSend(finalCap,
+                                            fileName: rev.fileName, filePath: rev.filePath);
+                                        _msgCtrl.clear();
+                                        setState(() {});
+                                        _jumpToLatest();
+                                      }
                                     }
                                   },
                                 ),
