@@ -1923,6 +1923,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
   Future<void> _drainIrohInboxNow() async {
     try {
+      unawaited(_startIrohInternetEngine());
       final docs = await getApplicationDocumentsDirectory();
       final inboxDir = Directory('${docs.path}/iroh_inbox');
       if (!await inboxDir.exists()) return;
@@ -2593,7 +2594,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           'fileB64': fB64,
         });
         try {
-          final res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+          Future.delayed(const Duration(milliseconds: 550), () => unawaited(_sendAnonymousWakePing(mid)));
+          var res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+          if (res['ok'] != true) {
+            await Future.delayed(const Duration(milliseconds: 1400));
+            unawaited(_sendAnonymousWakePing(mid));
+            res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+          }
           if (res['ok'] == true) {
             doneSet.add(mid);
           }
@@ -2636,12 +2643,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       } catch (_) {}
     }
     unawaited(_sendAnonymousWakePing(peer.nodeId));
+    Future.delayed(const Duration(milliseconds: 550), () => unawaited(_sendAnonymousWakePing(peer.nodeId)));
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
         var res = await compute(_bgSendIrohEnvelope, [target, envelope]);
-        if (res['ok'] != true && fileB64 != null) {
-          await Future.delayed(const Duration(milliseconds: 1200));
+        if (res['ok'] != true) {
+          await Future.delayed(const Duration(milliseconds: 1400));
           unawaited(_sendAnonymousWakePing(peer.nodeId));
           res = await compute(_bgSendIrohEnvelope, [target, envelope]);
         }
@@ -3351,7 +3359,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final offerKey = '${fromId}_${rawCallId.isNotEmpty ? rawCallId : sdpRaw.hashCode}';
       if (rawCallId.isNotEmpty && _endedCallIds.contains(rawCallId)) return;
       final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
-      if (sentMs > 0 && (nowMs - sentMs) > 3500) {
+      if (sentMs > 0 && (nowMs - sentMs) > 9000) {
         if (_handledCallOfferKeys.contains(offerKey)) return;
         _handledCallOfferKeys.add(offerKey);
         _callLogs.insert(0, CallLogItem(id: '${nowMs}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, isMissed: true, timestampMs: nowMs));
@@ -5699,7 +5707,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   final _msgCtrl = TextEditingController();
   ChatMessage? _replyingToMsg;
 
-  Future<void> _showMediaSendOptionsDialog({required String filePath, required String fileName}) async {
+) async {
     final ar = widget.isArabic;
     final capCtrl = TextEditingController(text: _msgCtrl.text.trim());
     bool viewOnce = false;

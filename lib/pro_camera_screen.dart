@@ -17,7 +17,8 @@ class ProCameraResult {
   final String fileName;
   final String caption;
   final bool isVideo;
-  ProCameraResult({required this.filePath, required this.fileName, required this.caption, required this.isVideo});
+  final bool viewOnce;
+  ProCameraResult({required this.filePath, required this.fileName, required this.caption, required this.isVideo, this.viewOnce = false});
 }
 
 class _CamFilter {
@@ -114,7 +115,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         if (!mounted) return;
         final res = await Navigator.of(context).push<ProCameraResult>(
           MaterialPageRoute(
-            builder: (_) => _CapturedMediaReviewScreen(
+            builder: (_) => CapturedMediaReviewScreen(
               filePath: finalPath,
               isVideo: _isVideoMode,
               initialCaption: widget.initialCaption,
@@ -452,7 +453,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
       final finalPath = await _applyColorFilterToPhoto(shot.path);
       if (!mounted) return;
       final res = await Navigator.of(context).push<ProCameraResult>(
-        MaterialPageRoute(builder: (_) => _CapturedMediaReviewScreen(filePath: finalPath, isVideo: false, initialCaption: widget.initialCaption)),
+        MaterialPageRoute(builder: (_) => CapturedMediaReviewScreen(filePath: finalPath, isVideo: false, initialCaption: widget.initialCaption)),
       );
       if (res != null && mounted) Navigator.of(context).pop(res);
     } catch (_) {
@@ -487,7 +488,7 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
         setState(() => _isRecording = false);
         if (!mounted) return;
         final res = await Navigator.of(context).push<ProCameraResult>(
-          MaterialPageRoute(builder: (_) => _CapturedMediaReviewScreen(filePath: vid.path, isVideo: true, initialCaption: widget.initialCaption)),
+          MaterialPageRoute(builder: (_) => CapturedMediaReviewScreen(filePath: vid.path, isVideo: true, initialCaption: widget.initialCaption)),
         );
         if (res != null && mounted) Navigator.of(context).pop(res);
       }
@@ -820,20 +821,21 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 }
 
-class _CapturedMediaReviewScreen extends StatefulWidget {
+class CapturedMediaReviewScreen extends StatefulWidget {
   final String filePath;
   final bool isVideo;
   final String initialCaption;
-  const _CapturedMediaReviewScreen({required this.filePath, required this.isVideo, required this.initialCaption});
+  const CapturedMediaReviewScreen({required this.filePath, required this.isVideo, required this.initialCaption});
 
   @override
-  State<_CapturedMediaReviewScreen> createState() => _CapturedMediaReviewScreenState();
+  State<CapturedMediaReviewScreen> createState() => CapturedMediaReviewScreenState();
 }
 
-class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> {
+class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
   late String _path;
   late TextEditingController _capCtrl;
   VideoPlayerController? _vidCtrl;
+  bool _viewOnce = false;
 
   @override
   void initState() {
@@ -938,16 +940,67 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
               child: Row(
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _capCtrl,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: InputDecoration(
-                        hintText: tr('أضف تعليقاً...', 'Add a caption...'),
-                        hintStyle: const TextStyle(color: Colors.white54),
-                        filled: true,
-                        fillColor: const Color(0xFF1E293B),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E293B),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _capCtrl,
+                              style: const TextStyle(color: Colors.white),
+                              decoration: InputDecoration(
+                                hintText: tr('أضف تعليقاً...', 'Add a caption...'),
+                                hintStyle: const TextStyle(color: Colors.white54),
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 6),
+                            child: GestureDetector(
+                              onTap: () {
+                                setState(() => _viewOnce = !_viewOnce);
+                                ScaffoldMessenger.of(context).clearSnackBars();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    duration: const Duration(milliseconds: 1400),
+                                    content: Text(
+                                      _viewOnce
+                                          ? tr('تم تفعيل المشاهدة لمرة واحدة', 'View once enabled')
+                                          : tr('تم إلغاء المشاهدة لمرة واحدة', 'View once disabled'),
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _viewOnce ? const Color(0xFF10B981) : Colors.transparent,
+                                  border: Border.all(
+                                    color: _viewOnce ? const Color(0xFF10B981) : Colors.white70,
+                                    width: 1.7,
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  '1',
+                                  style: TextStyle(
+                                    color: _viewOnce ? Colors.black : Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -957,7 +1010,13 @@ class _CapturedMediaReviewScreenState extends State<_CapturedMediaReviewScreen> 
                     backgroundColor: const Color(0xFF047857),
                     onPressed: () {
                       _vidCtrl?.pause();
-                      Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: name, caption: _capCtrl.text.trim(), isVideo: widget.isVideo));
+                      Navigator.of(context).pop(ProCameraResult(
+                        filePath: _path,
+                        fileName: name,
+                        caption: _capCtrl.text.trim(),
+                        isVideo: widget.isVideo,
+                        viewOnce: _viewOnce,
+                      ));
                     },
                     child: const Icon(Icons.send_rounded, color: Colors.white),
                   ),
