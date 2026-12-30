@@ -82,10 +82,17 @@ jobs:
           for pack, items in packs.items():
               for name, code in items:
                   out = f"assets/stickers/{pack}/{name}.png"
-                  try:
-                      urllib.request.urlretrieve(base_url.format(code), out)
-                  except Exception:
-                      pass
+                  for url in [
+                      base_url.format(code),
+                      f"https://jsdelivr.net{code}.png",
+                  ]:
+                      try:
+                          urllib.request.urlretrieve(url, out)
+                          if os.path.exists(out) and os.path.getsize(out) > 200:
+                              break
+                      except Exception:
+                          pass
+                  assert os.path.exists(out) and os.path.getsize(out) > 200, f"Failed {out}"
           PYEOF
       - name: Generate Android Project & Permissions
         run: |
