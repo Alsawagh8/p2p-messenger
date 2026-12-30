@@ -1044,6 +1044,25 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
         ]),
       );
     }
+    if (kind == 'place_badge') {
+      final placeTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('المنطقة الحالية', 'Current Area');
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [Color(0xCC064E3B), Color(0xCC0F172A)]),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white54, width: 1.4),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(placeTxt, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 0.3)),
+            const SizedBox(height: 2),
+            Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF6EE7B7), fontWeight: FontWeight.bold, fontSize: 11.5)),
+          ],
+        ),
+      );
+    }
     return SizedBox(width: size, height: size, child: CustomPaint(painter: _StickerShapePainter(kind)));
   }
 
@@ -1141,7 +1160,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     if (_isVideo) return;
     await _fetchRealLocation();
     if (!mounted) return;
-    const stickerKinds = ['time', 'clock', 'location', 'arrow', 'circle', 'box', 'bubble', 'cloud'];
+    const stickerKinds = ['time', 'clock', 'location', 'place_badge', 'arrow', 'circle', 'box', 'bubble', 'cloud'];
     await showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF0F172A),
@@ -1278,7 +1297,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                   juno: tr('زاهي', 'Juno'),
                   kelvin: tr('مشمس', 'Kelvin'),
                   lark: tr('طبيعي', 'Lark'),
-                  lofi: tr('عميق', 'Lo-Fi'),
+                  loFi: tr('عميق', 'Lo-Fi'),
                   ludwig: tr('نقي', 'Ludwig'),
                   maven: tr('داكن دافئ', 'Maven'),
                   mayfair: tr('مضيء', 'Mayfair'),

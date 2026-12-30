@@ -6023,8 +6023,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   await WakelockPlus.disable();
                   if (res != null) {
                     final baseCap = res.locationTag.isNotEmpty
-                        ? (res.caption.isEmpty ? res.locationTag : '${res.caption}
-${res.locationTag}')
+                        ? (res.caption.isEmpty ? res.locationTag : '${res.caption}\n${res.locationTag}')
                         : res.caption;
                     final finalCap = res.viewOnce
                         ? (baseCap.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] $baseCap')
@@ -6058,8 +6057,7 @@ ${res.locationTag}')
                   await WakelockPlus.disable();
                   if (res != null) {
                     final baseCap = res.locationTag.isNotEmpty
-                        ? (res.caption.isEmpty ? res.locationTag : '${res.caption}
-${res.locationTag}')
+                        ? (res.caption.isEmpty ? res.locationTag : '${res.caption}\n${res.locationTag}')
                         : res.caption;
                     final finalCap = res.viewOnce
                         ? (baseCap.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] $baseCap')
@@ -7008,8 +7006,7 @@ ${res.locationTag}')
                                       );
                                       if (rev != null) {
                                         final baseCap = rev.locationTag.isNotEmpty
-                                            ? (rev.caption.isEmpty ? rev.locationTag : '${rev.caption}
-${rev.locationTag}')
+                                            ? (rev.caption.isEmpty ? rev.locationTag : '${rev.caption}\n${rev.locationTag}')
                                             : rev.caption;
                                         final finalCap = rev.viewOnce
                                             ? (baseCap.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] $baseCap')
@@ -7057,8 +7054,7 @@ ${rev.locationTag}')
                                       );
                                       if (rev != null) {
                                         final baseCap = rev.locationTag.isNotEmpty
-                                            ? (rev.caption.isEmpty ? rev.locationTag : '${rev.caption}
-${rev.locationTag}')
+                                            ? (rev.caption.isEmpty ? rev.locationTag : '${rev.caption}\n${rev.locationTag}')
                                             : rev.caption;
                                         final finalCap = rev.viewOnce
                                             ? (baseCap.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] $baseCap')
