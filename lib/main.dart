@@ -7836,7 +7836,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   if (_showStickerTray) ...[
                     const SizedBox(height: 8),
                     Container(
-                      height: _lastKeyboardHeight,
+                      height: (MediaQuery.of(context).size.height * 0.42).clamp(350.0, 440.0),
                       decoration: BoxDecoration(
                         color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(16),
