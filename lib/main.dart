@@ -1084,6 +1084,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   final List<Map<String, dynamic>> _pendingReactions = [];
   String _localIp = '';
   String? _activeChatPeerId;
+  String? _tabletSelectedPeerId;
 
   final Map<String, PeerContact> _contacts = {};
   final List<ChatMessage> _messages = [];
@@ -3122,7 +3123,12 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       child: Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: null,
-      child: Scaffold(
+      child: Builder(builder: (ctx) {
+        final isTablet = MediaQuery.of(ctx).size.width >= 720;
+        final selPeer = (_tabletSelectedPeerId != null && _contacts.containsKey(_tabletSelectedPeerId))
+            ? _contacts[_tabletSelectedPeerId]!
+            : null;
+        final mainNavScaffold = Scaffold(
         appBar: AppBar(
           title: Row(
             children: [
@@ -3173,7 +3179,43 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             NavigationDestination(icon: const Icon(Icons.settings_outlined), selectedIcon: const Icon(Icons.settings_rounded, color: Color(0xFF1E40AF)), label: tr('الإعدادات', 'Settings')),
           ],
         ),
-      ),
+      );
+        if (!isTablet) return mainNavScaffold;
+        return Scaffold(
+          body: Row(
+            children: [
+              SizedBox(width: 375, child: mainNavScaffold),
+              VerticalDivider(width: 1, thickness: 1, color: Theme.of(ctx).dividerColor.withValues(alpha: 0.25)),
+              Expanded(
+                child: selPeer != null
+                    ? KeyedSubtree(
+                        key: ValueKey('tab_chat_${selPeer.nodeId}'),
+                        child: _buildChatScreenForPeer(selPeer, widget.isArabic),
+                      )
+                    : Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(20),
+                              decoration: BoxDecoration(color: const Color(0xFF10B981).withValues(alpha: 0.12), shape: BoxShape.circle),
+                              child: const Icon(Icons.shield_rounded, color: Color(0xFF10B981), size: 54),
+                            ),
+                            const SizedBox(height: 16),
+                            const Text('Direct', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 6),
+                            Text(
+                              tr('اختر محادثة من القائمة للبدء', 'Select a chat from the list to start'),
+                              style: TextStyle(fontSize: 14.5, color: _adaptiveInk(ctx)),
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
+          ),
+        );
+      }),
       ),
     );
   }
@@ -3814,84 +3856,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     }
   }
 
-  Widget _buildChatsTab() {
-    final list = _contacts.values.toList();
-    if (list.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(22),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFDBEAFE),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(Icons.qr_code_scanner_rounded,
-                    size: 54, color: Color(0xFF1E40AF)),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                tr('لا توجد محادثات بعد', 'No chats yet'),
-                style: const TextStyle(
-                    fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                tr('امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً', "Scan your friend's QR code with the camera to start chatting"),
-                textAlign: TextAlign.center,
-                style: const TextStyle(height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.only(top: 6, bottom: 96),
-      itemCount: list.length,
-      separatorBuilder: (_, __) => const Divider(
-        height: 1,
-        thickness: 0.6,
-        indent: 84,
-        endIndent: 16,
-        color: Color(0xFFD6D0C4),
-      ),
-      itemBuilder: (ctx, i) {
-        final peer = list[i];
-        final peerMsgs = _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
-        final lastMsg = peerMsgs.isNotEmpty ? peerMsgs.last : null;
-        final hasPeerAv = _fastFileExists(peer.avatarPath);
-        final preview = lastMsg != null
-            ? (lastMsg.isAudio
-                ? (tr('🎤 رسالة صوتية', '🎤 Voice message'))
-                : lastMsg.isVideo
-                    ? (tr('🎬 مقطع فيديو', '🎬 Video'))
-                    : lastMsg.fileName != null
-                        ? (tr('📷 صورة', '📷 Photo'))
-                        : lastMsg.text)
-            : (peer.status.isNotEmpty
-                ? peer.status
-                : (tr('اضغط لبدء المحادثة', 'Tap to start chat')));
-        final timeStr = lastMsg != null ? _format12Hour(lastMsg.timestampMs, ar) : '';
 
-        return InkWell(
-          onLongPress: () => _confirmDeleteChatItem(peer),
-          onTap: () {
-            _activeChatPeerId = peer.nodeId;
-            if (_unreadCounts.containsKey(peer.nodeId)) {
-              setState(() => _unreadCounts.remove(peer.nodeId));
-            }
-            unawaited(_sendControlSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
-            SharedPreferences.getInstance()
-                .then((p) => p.setString('active_chat_peer', peer.nodeId));
-            _notifications.cancel(_peerNotifId(peer.nodeId));
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => DirectChatScreen(
+  Widget _buildChatScreenForPeer(PeerContact peer, bool ar) {
+    return DirectChatScreen(
                   peer: peer,
                   myAvatarPath: _myAvatarPath,
                   allPeers: _contacts.values.toList(),
@@ -3998,7 +3965,91 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   onSend: (txt, {fileName, filePath}) => _sendMessageToPeer(
                       peer, txt,
                       fileName: fileName, filePath: filePath),
+                );
+  }
+
+  Widget _buildChatsTab() {
+    final list = _contacts.values.toList();
+    if (list.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(22),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFDBEAFE),
+                  shape: BoxShape.circle,
                 ),
+                child: const Icon(Icons.qr_code_scanner_rounded,
+                    size: 54, color: Color(0xFF1E40AF)),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                tr('لا توجد محادثات بعد', 'No chats yet'),
+                style: const TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                tr('امسح باركود صديقك بالكاميرا لإضافته وبدء المحادثة فوراً', "Scan your friend's QR code with the camera to start chatting"),
+                textAlign: TextAlign.center,
+                style: const TextStyle(height: 1.5, color: Color(0xFF475569), fontSize: 13.5),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.only(top: 6, bottom: 96),
+      itemCount: list.length,
+      separatorBuilder: (_, __) => const Divider(
+        height: 1,
+        thickness: 0.6,
+        indent: 84,
+        endIndent: 16,
+        color: Color(0xFFD6D0C4),
+      ),
+      itemBuilder: (ctx, i) {
+        final peer = list[i];
+        final peerMsgs = _messages.where((m) => m.peerNodeId == peer.nodeId).toList();
+        final lastMsg = peerMsgs.isNotEmpty ? peerMsgs.last : null;
+        final hasPeerAv = _fastFileExists(peer.avatarPath);
+        final preview = lastMsg != null
+            ? (lastMsg.isAudio
+                ? (tr('🎤 رسالة صوتية', '🎤 Voice message'))
+                : lastMsg.isVideo
+                    ? (tr('🎬 مقطع فيديو', '🎬 Video'))
+                    : lastMsg.fileName != null
+                        ? (tr('📷 صورة', '📷 Photo'))
+                        : lastMsg.text)
+            : (peer.status.isNotEmpty
+                ? peer.status
+                : (tr('اضغط لبدء المحادثة', 'Tap to start chat')));
+        final timeStr = lastMsg != null ? _format12Hour(lastMsg.timestampMs, ar) : '';
+
+        return InkWell(
+          onLongPress: () => _confirmDeleteChatItem(peer),
+          onTap: () {
+            _activeChatPeerId = peer.nodeId;
+            if (_unreadCounts.containsKey(peer.nodeId)) {
+              setState(() => _unreadCounts.remove(peer.nodeId));
+            }
+            unawaited(_sendControlSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
+            SharedPreferences.getInstance()
+                .then((p) => p.setString('active_chat_peer', peer.nodeId));
+            _notifications.cancel(_peerNotifId(peer.nodeId));
+            if (MediaQuery.of(context).size.width >= 720) {
+              setState(() => _tabletSelectedPeerId = peer.nodeId);
+              return;
+            }
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => _buildChatScreenForPeer(peer, ar),
               ),
             ).then((_) {
               _activeChatPeerId = null;
