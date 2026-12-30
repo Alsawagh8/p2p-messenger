@@ -6415,9 +6415,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               } finally {
                                 await const MethodChannel('p2p_direct/native').invokeMethod('setSecureScreen', {'secure': false});
                                 try { if (File(pStr).existsSync()) await File(pStr).delete(); } catch (_) {}
-                                final idx = _messages.indexWhere((x) => x.id == m.id);
+                                final idx = widget.messages.indexWhere((x) => x.id == m.id);
                                 if (idx != -1) {
-                                  _messages[idx] = ChatMessage(
+                                  widget.messages[idx] = ChatMessage(
                                     id: m.id,
                                     peerNodeId: m.peerNodeId,
                                     isMe: m.isMe,
