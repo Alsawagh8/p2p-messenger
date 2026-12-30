@@ -6766,11 +6766,75 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     ),
                                   Builder(builder: (_) {
                                     final locMatch = RegExp(r'\[LOC:([^|\]]+)\|([^\]]+)\]').firstMatch(bodyText);
-                                    final cleanBody = locMatch != null ? bodyText.replaceAll(locMatch.group(0)!, '').trim() : bodyText;
+                                    var cleanBody = locMatch != null ? bodyText.replaceAll(locMatch.group(0)!, '').trim() : bodyText;
+                                    String? quoteHeader;
+                                    String? quoteImgPath;
+                                    bool quoteIsVid = false;
+                                    if (cleanBody.startsWith('↩️ ') && cleanBody.contains('\n')) {
+                                      final nl = cleanBody.indexOf('\n');
+                                      var qLine = cleanBody.substring(3, nl).trim();
+                                      cleanBody = cleanBody.substring(nl + 1).trim();
+                                      final qImgM = RegExp(r'\[QIMG:([^\]]+)\]').firstMatch(qLine);
+                                      final qVidM = RegExp(r'\[QVID:([^\]]+)\]').firstMatch(qLine);
+                                      if (qImgM != null) {
+                                        quoteImgPath = qImgM.group(1);
+                                        qLine = qLine.replaceAll(qImgM.group(0)!, '').trim();
+                                      } else if (qVidM != null) {
+                                        quoteImgPath = qVidM.group(1);
+                                        quoteIsVid = true;
+                                        qLine = qLine.replaceAll(qVidM.group(0)!, '').trim();
+                                      }
+                                      quoteHeader = qLine;
+                                    }
                                     return Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        if (quoteHeader != null)
+                                          Container(
+                                            margin: const EdgeInsets.only(bottom: 6),
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: Colors.black.withValues(alpha: Theme.of(context).brightness == Brightness.dark ? 0.28 : 0.06),
+                                              borderRadius: BorderRadius.circular(10),
+                                              border: const Border(right: BorderSide(color: Color(0xFF059669), width: 3.5)),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    quoteHeader,
+                                                    maxLines: 2,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w600,
+                                                      color: Theme.of(context).brightness == Brightness.dark ? Colors.white70 : const Color(0xFF334155),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (quoteImgPath != null && File(quoteImgPath).existsSync()) ...[
+                                                  const SizedBox(width: 8),
+                                                  ClipRRect(
+                                                    borderRadius: BorderRadius.circular(7),
+                                                    child: Stack(
+                                                      alignment: Alignment.center,
+                                                      children: [
+                                                        Image.file(File(quoteImgPath), width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 44, height: 44)),
+                                                        if (quoteIsVid)
+                                                          Container(
+                                                            padding: const EdgeInsets.all(3),
+                                                            decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                                                            child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 16),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
                                         if (cleanBody.isNotEmpty)
                                           GestureDetector(
                                             onTap: hasUrl
@@ -7307,7 +7371,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     : (rep.isVideo
                                         ? tr('🎬 فيديو', '🎬 Video')
                                         : (rep.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice message') : rep.text)));
-                            payloadText = '↩️ $who: $preview\n$t';
+                            final qMedia = (rep.filePath != null && rep.filePath!.isNotEmpty && !(rep.text.startsWith('[VIEW_ONCE]') || rep.text.startsWith('[VIEWED_ONCE]')))
+                                ? (rep.isImage ? '[QIMG:${rep.filePath}]' : (rep.isVideo ? '[QVID:${rep.filePath}]' : ''))
+                                : '';
+                            payloadText = '↩️ $who: $preview$qMedia\n$t';
                           }
                           await widget.onSend(payloadText);
                           setState(() {});

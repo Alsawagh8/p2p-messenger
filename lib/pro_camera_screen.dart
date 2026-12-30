@@ -1288,6 +1288,25 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                               Navigator.pop(ctx);
                               _addOverlay('file_sticker', p);
                             },
+                            onLongPress: () async {
+                              final del = await showDialog<bool>(
+                                context: ctx,
+                                builder: (dCtx) => AlertDialog(
+                                  backgroundColor: const Color(0xFF111827),
+                                  title: Text(tr('حذف الملصق؟', 'Delete sticker?'), style: const TextStyle(color: Colors.white, fontSize: 16)),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(tr('إلغاء', 'Cancel'))),
+                                    FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)), onPressed: () => Navigator.pop(dCtx, true), child: Text(tr('حذف', 'Delete'))),
+                                  ],
+                                ),
+                              );
+                              if (del == true) {
+                                customPaths.removeAt(i - 1);
+                                await prefs.setStringList('direct_custom_stickers_v1', customPaths);
+                                try { await File(p).delete(); } catch (_) {}
+                                setSState(() {});
+                              }
+                            },
                             child: Container(
                               padding: const EdgeInsets.all(6),
                               decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(16)),
@@ -1690,6 +1709,31 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                     ),
                     const Spacer(),
                     if (!_isVideo) ...[
+                      if (_overlays.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                if (_selectedOverlayId != null) {
+                                  _overlays.removeWhere((e) => e.id == _selectedOverlayId);
+                                  _selectedOverlayId = _overlays.isNotEmpty ? _overlays.last.id : null;
+                                } else if (_overlays.isNotEmpty) {
+                                  _overlays.removeLast();
+                                }
+                              });
+                            },
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFDC2626).withValues(alpha: 0.9),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(Icons.delete_outline_rounded, color: Colors.white, size: 20),
+                            ),
+                          ),
+                        ),
                       _topCircleBtn(icon: Icons.edit_rounded, tip: tr('رسم بالقلم', 'Draw'), onTap: _openDirectPaintEditor),
                       _topCircleBtn(icon: Icons.title_rounded, tip: tr('إضافة نص', 'Text'), onTap: _openDirectTextDialog),
                       _topCircleBtn(icon: Icons.sticky_note_2_outlined, tip: tr('ملصقات وأشكال', 'Stickers & Shapes'), onTap: _openDirectStickersSheet),
