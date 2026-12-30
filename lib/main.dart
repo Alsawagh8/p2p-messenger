@@ -6872,50 +6872,69 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF161616) : const Color(0xFFF7F8FA),
                 border: Border(top: BorderSide(color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF262626) : const Color(0xFFE5E7EB), width: 1)),
               ),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   if (_replyingToMsg != null)
-                    Expanded(
-                      child: Container(
-                        margin: const EdgeInsetsDirectional.only(end: 6),
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF059669).withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(12),
-                          border: BorderDirectional(start: BorderSide(color: const Color(0xFF059669), width: 3)),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _replyingToMsg!.isMe ? tr('الرد على نفسك', 'Replying to yourself') : tr('الرد على ${widget.peer.name}', 'Replying to ${widget.peer.name}'),
-                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
-                                  ),
-                                  Text(
-                                    _replyingToMsg!.isImage
-                                        ? tr('📷 صورة', '📷 Photo')
-                                        : (_replyingToMsg!.isVideo ? tr('🎬 فيديو', '🎬 Video') : (_replyingToMsg!.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice') : _replyingToMsg!.text)),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ],
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1F2C34) : const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(14),
+                        border: const BorderDirectional(start: BorderSide(color: Color(0xFF059669), width: 4)),
+                      ),
+                      child: Row(
+                        children: [
+                          if ((_replyingToMsg!.isImage || _replyingToMsg!.isVideo) &&
+                              _replyingToMsg!.filePath != null &&
+                              File(_replyingToMsg!.filePath!).existsSync())
+                            Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 10),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: _replyingToMsg!.isVideo
+                                      ? _VideoThumbPreview(filePath: _replyingToMsg!.filePath!)
+                                      : Image.file(File(_replyingToMsg!.filePath!), fit: BoxFit.cover, cacheWidth: 120),
+                                ),
                               ),
                             ),
-                            IconButton(
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              onPressed: () => setState(() => _replyingToMsg = null),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _replyingToMsg!.isMe ? tr('أنت', 'You') : widget.peer.name,
+                                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _replyingToMsg!.isImage
+                                      ? tr('📷 صورة', '📷 Photo')
+                                      : (_replyingToMsg!.isVideo ? tr('🎬 فيديو', '🎬 Video') : (_replyingToMsg!.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice') : _replyingToMsg!.text)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                          IconButton(
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                            onPressed: () => setState(() => _replyingToMsg = null),
+                          ),
+                        ],
                       ),
                     ),
+                  Row(
+                    children: [
                   // 1. Attachment (+) button
                   IconButton(
                     icon: Icon(Icons.add_circle_outline_rounded,
@@ -7148,6 +7167,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         },
                       ),
                     ),
+                    ],
+                  ),
                 ],
               ),
             ),
