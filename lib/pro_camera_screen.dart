@@ -12,13 +12,27 @@ import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'app_i18n.dart';
 
+class ProCameraRecipient {
+  final String id;
+  final String name;
+  const ProCameraRecipient({required this.id, required this.name});
+}
+
 class ProCameraResult {
   final String filePath;
   final String fileName;
   final String caption;
   final bool isVideo;
   final bool viewOnce;
-  ProCameraResult({required this.filePath, required this.fileName, required this.caption, required this.isVideo, this.viewOnce = false});
+  final List<String> extraRecipientIds;
+  ProCameraResult({
+    required this.filePath,
+    required this.fileName,
+    required this.caption,
+    required this.isVideo,
+    this.viewOnce = false,
+    this.extraRecipientIds = const [],
+  });
 }
 
 class _CamFilter {
@@ -825,7 +839,17 @@ class CapturedMediaReviewScreen extends StatefulWidget {
   final String filePath;
   final bool isVideo;
   final String initialCaption;
-  const CapturedMediaReviewScreen({required this.filePath, required this.isVideo, required this.initialCaption});
+  final String recipientName;
+  final List<ProCameraRecipient> availableRecipients;
+
+  const CapturedMediaReviewScreen({
+    super.key,
+    required this.filePath,
+    required this.isVideo,
+    required this.initialCaption,
+    this.recipientName = '',
+    this.availableRecipients = const [],
+  });
 
   @override
   State<CapturedMediaReviewScreen> createState() => CapturedMediaReviewScreenState();
@@ -836,6 +860,8 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
   late TextEditingController _capCtrl;
   VideoPlayerController? _vidCtrl;
   bool _viewOnce = false;
+  final Set<String> _extraRecipientIds = {};
+  static bool _seenPrivacySheet = false;
 
   @override
   void initState() {
@@ -861,13 +887,183 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     super.dispose();
   }
 
+  String _formatNowTime() {
+    final now = DateTime.now();
+    final h12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    final mm = now.minute.toString().padLeft(2, '0');
+    final suffix = tr(now.hour >= 12 ? 'م' : 'ص', now.hour >= 12 ? 'PM' : 'AM');
+    return '$h12:$mm $suffix';
+  }
+
+  Future<void> _showDirectViewOnceSheet() async {
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111827) : Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF047857).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF059669), width: 2),
+                ),
+                alignment: Alignment.center,
+                child: const Text('1×', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF059669))),
+              ),
+              const SizedBox(height: 14),
+              Text(tr('حماية العرض لمرة واحدة في Direct', 'Direct Single-View Privacy'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              Row(children: [
+                const Icon(Icons.auto_delete_outlined, color: Color(0xFF059669), size: 22),
+                const SizedBox(width: 12),
+                Expanded(child: Text(tr('تُحذف الصورة أو الفيديو تلقائياً من المحادثة فور إغلاقها بعد المشاهدة.', 'Photos and videos disappear from the chat immediately after being viewed once.'), style: const TextStyle(fontSize: 13.5, height: 1.4))),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                const Icon(Icons.shield_outlined, color: Color(0xFF059669), size: 22),
+                const SizedBox(width: 12),
+                Expanded(child: Text(tr('لا يمكن للمستلم حفظها أو إعادة توجيهها أو التقاط لقطة شاشة أثناء عرضها.', 'Recipients cannot save, forward, or capture a screenshot while viewing.'), style: const TextStyle(fontSize: 13.5, height: 1.4))),
+              ]),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(tr('فهمت', 'Got it'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  Future<void> _openRecipientSelector() async {
+    if (widget.availableRecipients.isEmpty) return;
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF111827) : Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setMState) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                child: Row(
+                  children: [
+                    Text(tr('إرسال إلى جهات اتصال إضافية', 'Send to additional chats'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    const Spacer(),
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('تم', 'Done'), style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF047857)))),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: widget.availableRecipients.length,
+                  itemBuilder: (_, i) {
+                    final r = widget.availableRecipients[i];
+                    final checked = _extraRecipientIds.contains(r.id);
+                    return CheckboxListTile(
+                      value: checked,
+                      activeColor: const Color(0xFF047857),
+                      title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      onChanged: (v) {
+                        setMState(() => v == true ? _extraRecipientIds.add(r.id) : _extraRecipientIds.remove(r.id));
+                        if (mounted) setState(() {});
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openEditor() async {
     if (widget.isVideo) return;
+    const builtInStickers = [
+      'assets/stickers/widget_clock.png',
+      'assets/stickers/widget_location.png',
+      'assets/stickers/shape_arrow.png',
+      'assets/stickers/shape_circle.png',
+      'assets/stickers/shape_box.png',
+      'assets/stickers/shape_bubble.png',
+    ];
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ProImageEditor.file(
           File(_path),
           configs: ProImageEditorConfigs(
+            mainEditor: const MainEditorConfigs(
+              enableCloseButton: true,
+              tools: [SubEditorMode.paint, SubEditorMode.text, SubEditorMode.sticker, SubEditorMode.cropRotate],
+            ),
+            stickerEditor: StickerEditorConfigs(
+              enabled: true,
+              buildStickers: (setLayer, scrollController) => Container(
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(color: Color(0xFF0F172A), borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+                child: ListView(
+                  controller: scrollController,
+                  children: [
+                    Text(tr('ملصقات ذكية وأشكال', 'Smart Badges & Shapes'), style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: [
+                        GestureDetector(
+                          onTap: () => setLayer(Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
+                            child: Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 18)),
+                          )),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                            child: Text(_formatNowTime(), style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                        ...builtInStickers.map((asset) => GestureDetector(
+                          onTap: () => setLayer(Image.asset(asset, width: 110, height: 110)),
+                          child: Container(
+                            width: 64,
+                            height: 64,
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14)),
+                            child: Image.asset(asset, fit: BoxFit.contain),
+                          ),
+                        )),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(tr('رموز تعبيرية سريعة', 'Quick Reactions'), style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 12,
+                      children: ['❤️', '😂', '👍', '🔥', '👏', '🤲', '🌹', '⭐', '✅', '❗', '📍', '🎉']
+                          .map((em) => GestureDetector(onTap: () => setLayer(Text(em, style: const TextStyle(fontSize: 54))), child: Text(em, style: const TextStyle(fontSize: 32))))
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             i18n: I18n(
               various: I18nVarious(
                 loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...'),
@@ -878,10 +1074,8 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
               ),
               paintEditor: I18nPaintEditor(bottomNavigationBarText: tr('رسم', 'Paint')),
               textEditor: I18nTextEditor(bottomNavigationBarText: tr('نص', 'Text'), inputHintText: tr('اكتب نصاً...', 'Enter text...')),
-              cropRotateEditor: I18nCropRotateEditor(bottomNavigationBarText: tr('قص وتدوير', 'Crop/Rotate')),
-              tuneEditor: I18nTuneEditor(bottomNavigationBarText: tr('ضبط', 'Tune')),
-              filterEditor: I18nFilterEditor(bottomNavigationBarText: tr('فلاتر', 'Filter')),
-              blurEditor: I18nBlurEditor(bottomNavigationBarText: tr('تمويه', 'Blur')),
+              stickerEditor: I18nStickerEditor(bottomNavigationBarText: tr('ملصقات وأشكال', 'Stickers')),
+              cropRotateEditor: I18nCropRotateEditor(bottomNavigationBarText: tr('قص وتدوير', 'Crop')),
             ),
           ),
           callbacks: ProImageEditorCallbacks(
@@ -900,127 +1094,143 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     );
   }
 
+  Future<void> _saveCopyToDevice() async {
+    try {
+      final ext = _path.split('.').last;
+      final dlDir = Directory('/storage/emulated/0/Download');
+      if (!await dlDir.exists()) await dlDir.create(recursive: true);
+      final dest = File('${dlDir.path}/Direct_${DateTime.now().millisecondsSinceEpoch}.$ext');
+      await File(_path).copy(dest.path);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 2), content: Text(tr('تم حفظ النسخة في التنزيلات', 'Saved copy to Downloads'))));
+      }
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = _path.split('/').last;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        actions: [
-          if (!widget.isVideo)
-            IconButton(icon: const Icon(Icons.tune_rounded), tooltip: tr('تعديل الصورة', 'Edit Photo'), onPressed: _openEditor),
-        ],
-      ),
-      body: Column(
+      body: Stack(
         children: [
-          Expanded(
+          Positioned.fill(
             child: Center(
               child: widget.isVideo
                   ? (_vidCtrl != null && _vidCtrl!.value.isInitialized
                       ? GestureDetector(
-                          onTap: () { setState(() { _vidCtrl!.value.isPlaying ? _vidCtrl!.pause() : _vidCtrl!.play(); }); },
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              AspectRatio(aspectRatio: _vidCtrl!.value.aspectRatio, child: VideoPlayer(_vidCtrl!)),
-                              if (!_vidCtrl!.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 68),
-                            ],
-                          ),
+                          onTap: () => setState(() => _vidCtrl!.value.isPlaying ? _vidCtrl!.pause() : _vidCtrl!.play()),
+                          child: Stack(alignment: Alignment.center, children: [
+                            AspectRatio(aspectRatio: _vidCtrl!.value.aspectRatio, child: VideoPlayer(_vidCtrl!)),
+                            if (!_vidCtrl!.value.isPlaying) const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 68),
+                          ]),
                         )
                       : const CircularProgressIndicator(color: Colors.white))
                   : Image.file(File(_path), fit: BoxFit.contain),
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1E293B),
-                        borderRadius: BorderRadius.circular(24),
+          Positioned(
+            top: 0, left: 0, right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    CircleAvatar(backgroundColor: Colors.black54, child: IconButton(icon: const Icon(Icons.close_rounded, color: Colors.white), onPressed: () => Navigator.of(context).pop())),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (!widget.isVideo)
+                            IconButton(icon: const Icon(Icons.auto_fix_high_rounded, color: Colors.white, size: 21), tooltip: tr('رسم ونص وملصقات', 'Draw, Text & Stickers'), onPressed: _openEditor),
+                          IconButton(icon: const Icon(Icons.download_rounded, color: Colors.white, size: 21), tooltip: tr('حفظ في الجهاز', 'Save to Device'), onPressed: _saveCopyToDevice),
+                        ],
                       ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 0, left: 0, right: 0,
+            child: SafeArea(
+              top: false,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.bottomCenter, end: Alignment.topCenter, colors: [Colors.black87, Colors.transparent])),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(color: const Color(0xFF111827), borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white24)),
                       child: Row(
                         children: [
                           Expanded(
                             child: TextField(
                               controller: _capCtrl,
                               style: const TextStyle(color: Colors.white),
-                              decoration: InputDecoration(
-                                hintText: tr('أضف تعليقاً...', 'Add a caption...'),
-                                hintStyle: const TextStyle(color: Colors.white54),
-                                border: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                              ),
+                              decoration: InputDecoration(hintText: tr('إضافة شرح توضيحي...', 'Add a caption...'), hintStyle: const TextStyle(color: Colors.white54), border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11)),
                             ),
                           ),
                           Padding(
                             padding: const EdgeInsetsDirectional.only(end: 6),
                             child: GestureDetector(
-                              onTap: () {
-                                setState(() => _viewOnce = !_viewOnce);
-                                ScaffoldMessenger.of(context).clearSnackBars();
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    duration: const Duration(milliseconds: 1400),
-                                    content: Text(
-                                      _viewOnce
-                                          ? tr('تم تفعيل المشاهدة لمرة واحدة', 'View once enabled')
-                                          : tr('تم إلغاء المشاهدة لمرة واحدة', 'View once disabled'),
-                                    ),
-                                  ),
-                                );
+                              onTap: () async {
+                                final next = !_viewOnce;
+                                setState(() => _viewOnce = next);
+                                if (next && !_seenPrivacySheet) {
+                                  _seenPrivacySheet = true;
+                                  await _showDirectViewOnceSheet();
+                                }
                               },
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 160),
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: _viewOnce ? const Color(0xFF10B981) : Colors.transparent,
-                                  border: Border.all(
-                                    color: _viewOnce ? const Color(0xFF10B981) : Colors.white70,
-                                    width: 1.7,
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  '1',
-                                  style: TextStyle(
-                                    color: _viewOnce ? Colors.black : Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: _viewOnce ? const Color(0xFF059669) : Colors.white10, border: Border.all(color: _viewOnce ? const Color(0xFF34D399) : Colors.white54, width: 1.5)),
+                                child: const Text('1×', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
                               ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  FloatingActionButton(
-                    mini: true,
-                    backgroundColor: const Color(0xFF047857),
-                    onPressed: () {
-                      _vidCtrl?.pause();
-                      Navigator.of(context).pop(ProCameraResult(
-                        filePath: _path,
-                        fileName: name,
-                        caption: _capCtrl.text.trim(),
-                        isVideo: widget.isVideo,
-                        viewOnce: _viewOnce,
-                      ));
-                    },
-                    child: const Icon(Icons.send_rounded, color: Colors.white),
-                  ),
-                ],
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        if (widget.recipientName.isNotEmpty)
+                          GestureDetector(
+                            onTap: widget.availableRecipients.isNotEmpty ? _openRecipientSelector : null,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              decoration: BoxDecoration(color: const Color(0xFF1F2937), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white24)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(_extraRecipientIds.isEmpty ? widget.recipientName : '${widget.recipientName} (+${_extraRecipientIds.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                  if (widget.availableRecipients.isNotEmpty) ...[const SizedBox(width: 6), const Icon(Icons.group_add_rounded, color: Color(0xFF34D399), size: 16)],
+                                ],
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        FloatingActionButton(
+                          mini: true,
+                          backgroundColor: const Color(0xFF047857),
+                          onPressed: () {
+                            _vidCtrl?.pause();
+                            Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: name, caption: _capCtrl.text.trim(), isVideo: widget.isVideo, viewOnce: _viewOnce, extraRecipientIds: _extraRecipientIds.toList()));
+                          },
+                          child: const Icon(Icons.send_rounded, color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

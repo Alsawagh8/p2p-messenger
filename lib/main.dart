@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.2.4_273)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.3.0_274)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1441,7 +1441,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '273';
+        const currentBuildTag = '274';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1819,7 +1819,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.2.4_273';
+      const currentVerTag = 'v6.3.0_274';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -3887,6 +3887,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   isArabic: ar,
                   messages: _messages,
                   onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
+                  onSendToPeerId: (pid, txt, {fileName, filePath}) async { final tp = _contacts[pid]; if (tp != null) await _sendMessageToPeer(tp, txt, fileName: fileName, filePath: filePath); },
                   onViewOnceOpened: (msgId) async { await _saveLocalData(); await _sendControlSignal(peer, 'VIEW_ONCE_OPENED', {'msgId': msgId}); },
                   onDeleteMessage: (msg, forEveryone) => _deleteMessageAction(peer, msg, forEveryone),
                   disappearHours: _disappearHours[peer.nodeId] ?? 0,
@@ -5132,7 +5133,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.4');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.3.0');
                     },
                   ),
                   IconButton(
@@ -5270,7 +5271,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.2.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.3.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5289,7 +5290,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.2.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.3.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5661,6 +5662,7 @@ class DirectChatScreen extends StatefulWidget {
   final Future<void> Function(PeerContact target, String filePath, String fileName)
       onForwardToPeer;
   final Future<void> Function(String text, {String? fileName, String? filePath}) onSend;
+  final Future<void> Function(String peerId, String text, {String? fileName, String? filePath})? onSendToPeerId;
 
   const DirectChatScreen({
     super.key,
@@ -5693,6 +5695,7 @@ class DirectChatScreen extends StatefulWidget {
     this.onTyping,
     required this.onForwardToPeer,
     required this.onSend,
+    this.onSendToPeerId,
   });
 
   @override
@@ -6379,17 +6382,26 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               }
                             },
                             child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.looks_one_rounded, color: Color(0xFF059669), size: 22),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF047857).withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: const Color(0xFF059669), width: 1.4),
+                                    ),
+                                    child: const Text(
+                                      '1×',
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF059669)),
+                                    ),
+                                  ),
                                   const SizedBox(width: 8),
                                   Text(
-                                    m.isVideo
-                                        ? tr('فيديو للعرض مرة واحدة', 'View once video')
-                                        : tr('صورة للعرض مرة واحدة', 'View once photo'),
-                                    style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                                    m.isVideo ? tr('فيديو', 'Video') : tr('صورة', 'Photo'),
+                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5, color: Color(0xFF059669)),
                                   ),
                                 ],
                               ),
@@ -6910,12 +6922,18 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.image);
                                     if (res != null && res.files.single.path != null && mounted) {
+                                      final others = widget.allPeers
+                                          .where((p) => p.nodeId != widget.peer.nodeId)
+                                          .map((p) => ProCameraRecipient(id: p.nodeId, name: p.name))
+                                          .toList();
                                       final rev = await Navigator.of(context).push<ProCameraResult>(
                                         MaterialPageRoute(
                                           builder: (_) => CapturedMediaReviewScreen(
                                             filePath: res.files.single.path!,
                                             isVideo: false,
                                             initialCaption: _msgCtrl.text.trim(),
+                                            recipientName: widget.peer.name,
+                                            availableRecipients: others,
                                           ),
                                         ),
                                       );
@@ -6925,6 +6943,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                             : rev.caption;
                                         await widget.onSend(finalCap,
                                             fileName: rev.fileName, filePath: rev.filePath);
+                                        for (final extraId in rev.extraRecipientIds) {
+                                          if (widget.onSendToPeerId != null) {
+                                            await widget.onSendToPeerId!(extraId, finalCap,
+                                                fileName: rev.fileName, filePath: rev.filePath);
+                                          }
+                                        }
                                         _msgCtrl.clear();
                                         setState(() {});
                                         _jumpToLatest();
@@ -6943,12 +6967,18 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.video);
                                     if (res != null && res.files.single.path != null && mounted) {
+                                      final others = widget.allPeers
+                                          .where((p) => p.nodeId != widget.peer.nodeId)
+                                          .map((p) => ProCameraRecipient(id: p.nodeId, name: p.name))
+                                          .toList();
                                       final rev = await Navigator.of(context).push<ProCameraResult>(
                                         MaterialPageRoute(
                                           builder: (_) => CapturedMediaReviewScreen(
                                             filePath: res.files.single.path!,
                                             isVideo: true,
                                             initialCaption: _msgCtrl.text.trim(),
+                                            recipientName: widget.peer.name,
+                                            availableRecipients: others,
                                           ),
                                         ),
                                       );
@@ -6958,6 +6988,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                             : rev.caption;
                                         await widget.onSend(finalCap,
                                             fileName: rev.fileName, filePath: rev.filePath);
+                                        for (final extraId in rev.extraRecipientIds) {
+                                          if (widget.onSendToPeerId != null) {
+                                            await widget.onSendToPeerId!(extraId, finalCap,
+                                                fileName: rev.fileName, filePath: rev.filePath);
+                                          }
+                                        }
                                         _msgCtrl.clear();
                                         setState(() {});
                                         _jumpToLatest();
