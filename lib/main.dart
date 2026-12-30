@@ -1433,10 +1433,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
       },
     );
-    await _notifications
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+    try {
+      await _notifications
+          .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+    } catch (_) {}
+    try {
+      await [Permission.microphone, Permission.camera].request();
+    } catch (_) {}
+    try {
+      await Permission.ignoreBatteryOptimizations.request();
+    } catch (_) {}
     try {
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
@@ -3747,8 +3755,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _callLogs.insert(0, CallLogItem(id: '${DateTime.now().millisecondsSinceEpoch}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVideo, isIncoming: false, timestampMs: DateTime.now().millisecondsSinceEpoch));
     unawaited(_saveLocalData());
     Navigator.of(context, rootNavigator: true).push(
-      MaterialPageRoute(
-        builder: (_) => WebRtcCallScreen(
+      PageRouteBuilder(
+        opaque: true,
+        transitionDuration: Duration.zero,
+        reverseTransitionDuration: Duration.zero,
+        pageBuilder: (_, __, ___) => ColoredBox(
+          color: const Color(0xFF0A0F18),
+          child: WebRtcCallScreen(
           peerNodeId: peer.nodeId,
           peerName: peer.name,
           peerAvatarPath: peer.avatarPath,
@@ -3756,6 +3769,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           isVideo: isVideo,
           isArabic: ar,
           onSendSignal: (k, p) => _sendControlSignal(peer, k, p),
+          ),
         ),
       ),
     ).then((_) {
