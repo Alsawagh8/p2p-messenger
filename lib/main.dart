@@ -1440,10 +1440,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     try {
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
-        final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '277';
-        if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
-          await prefs.setString('fsi_prompt_build', currentBuildTag);
+        {
           if (mounted) {
             await showDialog<void>(
               context: context,
