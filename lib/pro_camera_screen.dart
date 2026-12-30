@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/rendering.dart';
 import 'dart:math' as math;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -848,76 +849,6 @@ class _StickerShapePainter extends CustomPainter {
     final stroke = Paint()
       ..color = const Color(0xFF10B981)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 5.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final fill = Paint()
-      ..color = const Color(0xFFECFDF5)
-      ..style = PaintingStyle.fill;
-
-    if (kind == 'arrow') {
-      canvas.drawLine(Offset(w * 0.18, h * 0.82), Offset(w * 0.80, h * 0.20), stroke);
-      final p = Path()
-        ..moveTo(w * 0.84, h * 0.16)
-        ..lineTo(w * 0.56, h * 0.20)
-        ..lineTo(w * 0.80, h * 0.44)
-        ..close();
-      canvas.drawPath(p, Paint()..color = const Color(0xFF10B981));
-    } else if (kind == 'circle') {
-      canvas.drawCircle(Offset(w / 2, h / 2), w * 0.38, stroke);
-    } else if (kind == 'box') {
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.14, h * 0.14, w * 0.72, h * 0.72), const Radius.circular(14)), stroke);
-    } else if (kind == 'bubble') {
-      final r = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.10, h * 0.16, w * 0.80, h * 0.54), const Radius.circular(18));
-      canvas.drawRRect(r, fill);
-      canvas.drawRRect(r, stroke);
-      final tail = Path()
-        ..moveTo(w * 0.28, h * 0.70)
-        ..lineTo(w * 0.20, h * 0.88)
-        ..lineTo(w * 0.44, h * 0.70);
-      canvas.drawPath(tail, fill);
-      canvas.drawPath(tail, stroke);
-    } else if (kind == 'cloud') {
-      final path = Path()
-        ..addOval(Rect.fromCircle(center: Offset(w * 0.32, h * 0.48), radius: w * 0.18))
-        ..addOval(Rect.fromCircle(center: Offset(w * 0.50, h * 0.36), radius: w * 0.22))
-        ..addOval(Rect.fromCircle(center: Offset(w * 0.68, h * 0.48), radius: w * 0.18))
-        ..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.22, h * 0.44, w * 0.56, h * 0.24), const Radius.circular(14)));
-      canvas.drawPath(path, fill);
-      canvas.drawPath(path, stroke);
-      canvas.drawCircle(Offset(w * 0.28, h * 0.78), 6, fill);
-      canvas.drawCircle(Offset(w * 0.28, h * 0.78), 6, stroke);
-      canvas.drawCircle(Offset(w * 0.20, h * 0.88), 4, fill);
-      canvas.drawCircle(Offset(w * 0.20, h * 0.88), 4, stroke);
-    } else if (kind == 'clock') {
-      final c = Offset(w / 2, h / 2);
-      final rad = w * 0.40;
-      canvas.drawCircle(c, rad, Paint()..color = Colors.white);
-      canvas.drawCircle(c, rad, stroke);
-      final now = DateTime.now();
-      final minAng = (now.minute / 60.0) * 6.28318 - 1.5708;
-      final hrAng = (((now.hour % 12) + now.minute / 60.0) / 12.0) * 6.28318 - 1.5708;
-      canvas.drawLine(c, Offset(c.dx + rad * 0.50 * math.cos(hrAng), c.dy + rad * 0.50 * math.sin(hrAng)), Paint()..color = const Color(0xFF0F172A)..strokeWidth = 4..strokeCap = StrokeCap.round);
-      canvas.drawLine(c, Offset(c.dx + rad * 0.72 * math.cos(minAng), c.dy + rad * 0.72 * math.sin(minAng)), Paint()..color = const Color(0xFFDC2626)..strokeWidth = 3..strokeCap = StrokeCap.round);
-      canvas.drawCircle(c, 4, Paint()..color = const Color(0xFF047857));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _StickerShapePainter extends CustomPainter {
-  final String kind;
-  const _StickerShapePainter(this.kind);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final stroke = Paint()
-      ..color = const Color(0xFF10B981)
-      ..style = PaintingStyle.stroke
       ..strokeWidth = 5.0
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
@@ -1146,7 +1077,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                   redo: tr('إعادة', 'Redo'),
                   eraser: tr('ممحاة', 'Eraser'),
                   lineWidth: tr('سمك الخط', 'Line width'),
-                  freeStyle: tr('حر', 'Freehand'),
+                  freestyle: tr('حر', 'Freehand'),
                   arrow: tr('سهم', 'Arrow'),
                   line: tr('خط', 'Line'),
                   rectangle: tr('مربع', 'Rectangle'),
