@@ -1014,7 +1014,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
             ),
             stickerEditor: StickerEditorConfigs(
               enabled: true,
-              buildStickers: (setLayer, scrollController) => Container(
+              builder: (setLayer, scrollController) => Container(
                 padding: const EdgeInsets.all(14),
                 decoration: const BoxDecoration(color: Color(0xFF0F172A), borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
                 child: ListView(
