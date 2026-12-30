@@ -1027,11 +1027,11 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                       runSpacing: 12,
                       children: [
                         GestureDetector(
-                          onTap: () => setLayer(Container(
+                          onTap: () => setLayer(WidgetLayer(widget: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
                             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
                             child: Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 18)),
-                          )),
+                          ))),
                           child: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
@@ -1039,7 +1039,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                           ),
                         ),
                         ...builtInStickers.map((asset) => GestureDetector(
-                          onTap: () => setLayer(Image.asset(asset, width: 110, height: 110)),
+                          onTap: () => setLayer(WidgetLayer(widget: Image.asset(asset, width: 110, height: 110))),
                           child: Container(
                             width: 64,
                             height: 64,
@@ -1057,7 +1057,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                       spacing: 12,
                       runSpacing: 12,
                       children: ['❤️', '😂', '👍', '🔥', '👏', '🤲', '🌹', '⭐', '✅', '❗', '📍', '🎉']
-                          .map((em) => GestureDetector(onTap: () => setLayer(Text(em, style: const TextStyle(fontSize: 54))), child: Text(em, style: const TextStyle(fontSize: 32))))
+                          .map((em) => GestureDetector(onTap: () => setLayer(WidgetLayer(widget: Text(em, style: const TextStyle(fontSize: 54)))), child: Text(em, style: const TextStyle(fontSize: 32))))
                           .toList(),
                     ),
                   ],
