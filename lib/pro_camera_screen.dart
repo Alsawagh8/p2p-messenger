@@ -1029,7 +1029,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
         _formatNowTime(),
         style: TextStyle(
           color: Colors.white,
-          fontWeight: FontWeight.w900,
+          fontWeight: FontWeight.w400,
           fontSize: size > 70 ? 34 : 18,
           shadows: snapShadow,
         ),
@@ -1046,7 +1046,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
             locTxt,
             style: TextStyle(
               color: Colors.white,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w400,
               fontSize: size > 70 ? 28 : 14,
               shadows: snapShadow,
             ),
@@ -1064,7 +1064,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
             textAlign: TextAlign.center,
             style: TextStyle(
               color: Colors.white,
-              fontWeight: FontWeight.w900,
+              fontWeight: FontWeight.w400,
               fontSize: size > 70 ? 32 : 15,
               letterSpacing: 0.4,
               shadows: snapShadow,
@@ -1074,7 +1074,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
             _formatNowTime(),
             style: TextStyle(
               color: Colors.white.withValues(alpha: 0.92),
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w400,
               fontSize: size > 70 ? 18 : 11,
               shadows: snapShadow,
             ),
@@ -1179,53 +1179,128 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     if (_isVideo) return;
     await _fetchRealLocation();
     if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    var customPaths = List<String>.from(prefs.getStringList('direct_custom_stickers_v1') ?? []);
+    if (!mounted) return;
     const stickerKinds = ['time', 'clock', 'location', 'place_badge', 'arrow', 'circle', 'box', 'bubble', 'cloud'];
+    final coffeeAssets = List.generate(12, (i) => 'assets/stickers/coffee/c${i + 1}.png');
+    final charAssets = List.generate(12, (i) => 'assets/stickers/characters/ch${i + 1}.png');
+    final celebAssets = List.generate(12, (i) => 'assets/stickers/celebration/ce${i + 1}.png');
+
+    Widget buildAssetGrid(BuildContext sheetCtx, List<String> assets) {
+      return GridView.builder(
+        padding: const EdgeInsets.all(14),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 12, crossAxisSpacing: 12),
+        itemCount: assets.length,
+        itemBuilder: (_, i) => GestureDetector(
+          onTap: () {
+            Navigator.pop(sheetCtx);
+            _addOverlay('asset', assets[i]);
+          },
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(16)),
+            child: Image.asset(assets[i], fit: BoxFit.contain),
+          ),
+        ),
+      );
+    }
+
     await showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF0F172A),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(tr('الوقت والموقع والأشكال والغيوم', 'Time, Location, Shapes & Clouds'), style: const TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ...stickerKinds.map((kind) => GestureDetector(
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      if (kind == 'location') {
-                        final lbl = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
-                        if (_realLat != null && _realLng != null) {
-                          _attachedLocationTag = '[LOC:${_realLat!.toStringAsFixed(6)},${_realLng!.toStringAsFixed(6)}|$lbl]';
-                        } else {
-                          _attachedLocationTag = '[LOC:0,0|$lbl]';
-                        }
-                      }
-                      _addOverlay('widget', kind);
-                    },
-                    child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)), child: _buildStickerWidget(kind, size: 54)),
-                  )),
-                  ...['shape_arrow', 'shape_circle', 'shape_box', 'shape_bubble', 'widget_clock', 'widget_location'].map((st) => GestureDetector(
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _addOverlay('asset', 'assets/stickers/$st.png');
-                    },
-                    child: Container(
-                      width: 66, height: 66,
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
-                      child: Image.asset('assets/stickers/$st.png', fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.auto_awesome, color: Colors.white54)),
-                    ),
-                  )),
-                ],
-              ),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSState) => DefaultTabController(
+          length: 5,
+          child: SizedBox(
+            height: MediaQuery.of(ctx).size.height * 0.48,
+            child: Column(
+              children: [
+                TabBar(
+                  isScrollable: true,
+                  indicatorColor: const Color(0xFF10B981),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: Colors.white54,
+                  tabs: [
+                    Tab(text: tr('الوقت والموقع', 'Time & Place')),
+                    const Tab(text: '☕'),
+                    const Tab(text: '🥳'),
+                    const Tab(text: '🎉'),
+                    Tab(text: tr('+ ملصقاتي', '+ My Stickers')),
+                  ],
+                ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      SingleChildScrollView(
+                        padding: const EdgeInsets.all(14),
+                        child: Wrap(
+                          spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
+                          children: stickerKinds.map((kind) => GestureDetector(
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              if (kind == 'location') {
+                                final lbl = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
+                                if (_realLat != null && _realLng != null) {
+                                  _attachedLocationTag = '[LOC:${_realLat!.toStringAsFixed(6)},${_realLng!.toStringAsFixed(6)}|$lbl]';
+                                } else {
+                                  _attachedLocationTag = '[LOC:0,0|$lbl]';
+                                }
+                              }
+                              _addOverlay('widget', kind);
+                            },
+                            child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)), child: _buildStickerWidget(kind, size: 54)),
+                          )).toList(),
+                        ),
+                      ),
+                      buildAssetGrid(ctx, coffeeAssets),
+                      buildAssetGrid(ctx, charAssets),
+                      buildAssetGrid(ctx, celebAssets),
+                      GridView.builder(
+                        padding: const EdgeInsets.all(14),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 12, crossAxisSpacing: 12),
+                        itemCount: customPaths.length + 1,
+                        itemBuilder: (_, i) {
+                          if (i == 0) {
+                            return GestureDetector(
+                              onTap: () async {
+                                final pick = await FilePicker.platform.pickFiles(type: FileType.image);
+                                if (pick != null && pick.files.single.path != null) {
+                                  final appDir = await getApplicationDocumentsDirectory();
+                                  final stDir = Directory('${appDir.path}/custom_stickers');
+                                  if (!await stDir.exists()) await stDir.create(recursive: true);
+                                  final saved = await File(pick.files.single.path!).copy('${stDir.path}/st_${DateTime.now().millisecondsSinceEpoch}.png');
+                                  customPaths.insert(0, saved.path);
+                                  await prefs.setStringList('direct_custom_stickers_v1', customPaths);
+                                  setSState(() {});
+                                }
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(color: const Color(0xFF047857).withValues(alpha: 0.25), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF10B981), width: 1.6)),
+                                child: const Icon(Icons.add_rounded, color: Color(0xFF34D399), size: 34),
+                              ),
+                            );
+                          }
+                          final p = customPaths[i - 1];
+                          return GestureDetector(
+                            onTap: () {
+                              Navigator.pop(ctx);
+                              _addOverlay('file_sticker', p);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(16)),
+                              child: Image.file(File(p), fit: BoxFit.contain),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1234,29 +1309,48 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
 
   Future<void> _openDirectEmojiSheet() async {
     if (_isVideo) return;
-    await _bakeOverlaysIfAny();
-    if (!mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProImageEditor.file(
-          File(_path),
-          configs: ProImageEditorConfigs(
-            mainEditor: const MainEditorConfigs(enableCloseButton: true, tools: [SubEditorMode.emoji]),
-            i18n: I18n(
-              various: I18nVarious(loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...')),
-              emojiEditor: I18nEmojiEditor(bottomNavigationBarText: tr('إيموجي', 'Emoji')),
-            ),
-          ),
-          callbacks: ProImageEditorCallbacks(
-            onImageEditingComplete: (bytes) async {
-              final dir = await getTemporaryDirectory();
-              final out = File('${dir.path}/emoji_${DateTime.now().millisecondsSinceEpoch}.jpg');
-              await out.writeAsBytes(bytes);
-              if (mounted) {
-                setState(() => _path = out.path);
-                Navigator.of(context).pop();
-              }
-            },
+    const categories = <String, List<String>>{
+      '😀': ['😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','😉','😌','😍','🥰','😘','😗','😋','😛','😜','🤪','🤨','🧐','🤓','😎','🥳','🤩','😏','😒','😞','😔','😟','😕','🙁','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤬','🤯','😳','🥵','🥶','😱','😨','😰','😥','😓','🤗','🤔','🤭','🤫','🤥','😶','😐','😑','😬','🙄','😯','😦','😧','😮','😲','🥱','😴','🤤','😪','😵','🤐','🥴','🤢','🤮','🤧','😷','🤒','🤕'],
+      '❤️': ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖','💘','💝','👍','👎','👏','🙌','👐','🤲','🤝','🙏','✌️','🤞','🤟','🤘','👌','🤌','🤏','👈','👉','👆','👇','☝️','✋','🤚','🖐️','🖖','👋','🤙','💪','✍️','🤳'],
+      '☕': ['☕','🍵','🧋','🥤','🧃','🥛','🍯','🥐','🍩','🍪','🧁','🍰','🎂','🍫','🍬','🍭','🍎','🍊','🍋','🍌','🍉','🍇','🍓','🍒','🍑','🥭','🍍','🥥','🥑','🍔','🍟','🍕','🌭','🥪','🌮','🌯','🥙','🧆','🥗','🍿'],
+      '🎉': ['🎉','🎊','🎁','🎈','🎀','🏆','🥇','🥈','🥉','⚽','🏀','🎮','🎯','🎲','🎭','🎨','🎬','🎤','🎧','🎼','🎹','🥁','🎷','🎺','🎸','🎻','🌹','🌺','🌸','🌼','🌻','🌷','🌱','🌲','🌳','🌴','🌵','🍀','🍁','🍂','🍃','☀️','🌙','⭐','🌟','✨','⚡','🔥','💧','🌈'],
+      '🕌': ['🕌','🕋','📿','🤲','🌙','⭐','🕯️','🧭','📍','🚗','🚕','🚙','🚌','✈️','🚀','🛸','⛵','🏖️','🏜️','🏝️','🏔️','🏠','🏡','🏢','🏥','🏦','🏨','🏪','🏫','⚠️','✅','❌','❗','❓','💯','🔔','📌','🔒','🔓'],
+    };
+    final keys = categories.keys.toList();
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => DefaultTabController(
+        length: keys.length,
+        child: SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.46,
+          child: Column(
+            children: [
+              TabBar(
+                indicatorColor: const Color(0xFF10B981),
+                tabs: keys.map((k) => Tab(child: Text(k, style: const TextStyle(fontSize: 22)))).toList(),
+              ),
+              Expanded(
+                child: TabBarView(
+                  children: keys.map((k) {
+                    final list = categories[k]!;
+                    return GridView.builder(
+                      padding: const EdgeInsets.all(12),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                      itemCount: list.length,
+                      itemBuilder: (_, i) => GestureDetector(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          _addOverlay('emoji', list[i]);
+                        },
+                        child: Center(child: Text(list[i], style: const TextStyle(fontSize: 30))),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1403,7 +1497,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                 width: 62, height: 62,
                 decoration: BoxDecoration(color: const Color(0xFF047857).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF059669), width: 2)),
                 alignment: Alignment.center,
-                child: const Text('1×', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF059669))),
+                child: const Text('1×', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w400, color: Color(0xFF059669))),
               ),
               const SizedBox(height: 14),
               Text(tr('حماية العرض لمرة واحدة في Direct', 'Direct Single-View Privacy'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.bold)),
@@ -1549,8 +1643,10 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                               onLongPress: () => setState(() => _overlays.removeWhere((x) => x.id == ov.id)),
                               child: Transform.scale(
                                 scale: ov.scale,
-                                child: ov.kind == 'asset'
-                                    ? Image.asset(ov.payload, width: 120, height: 120)
+                                child: ov.kind == 'file_sticker'
+                                    ? Image.file(File(ov.payload), width: 130, height: 130)
+                                    : ov.kind == 'asset'
+                                    ? Image.asset(ov.payload, width: 130, height: 130)
                                     : (ov.kind == 'widget'
                                         ? _buildStickerWidget(ov.payload, size: 96)
                                         : (ov.kind == 'emoji'
@@ -1704,16 +1800,20 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                               onTap: () async {
                                 final next = !_viewOnce;
                                 setState(() => _viewOnce = next);
-                                if (next && !_seenPrivacySheet) {
-                                  _seenPrivacySheet = true;
-                                  await _showDirectViewOnceSheet();
+                                if (next) {
+                                  final prefs = await SharedPreferences.getInstance();
+                                  final shown = prefs.getBool('direct_seen_vo_sheet_v1') ?? false;
+                                  if (!shown) {
+                                    await prefs.setBool('direct_seen_vo_sheet_v1', true);
+                                    if (mounted) await _showDirectViewOnceSheet();
+                                  }
                                 }
                               },
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 160),
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), color: _viewOnce ? const Color(0xFF059669) : Colors.white10, border: Border.all(color: _viewOnce ? const Color(0xFF34D399) : Colors.white54, width: 1.5)),
-                                child: const Text('1×', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
+                                child: const Text('1×', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w400, fontSize: 13)),
                               ),
                             ),
                           ),
