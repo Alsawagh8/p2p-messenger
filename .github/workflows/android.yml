@@ -57,7 +57,7 @@ jobs:
       - name: Download & bundle illustrated offline sticker packs
         run: |
           mkdir -p assets/stickers/coffee assets/stickers/characters assets/stickers/celebration
-          git clone --depth 1 --filter=blob:none --sparse https://github.com /tmp/noto
+          REPO="googlefonts/noto-emoji" && git clone --depth 1 --filter=blob:none --sparse "https://github.com{REPO}.git" /tmp/noto
           git -C /tmp/noto sparse-checkout set png/128
           python3 - << 'PYEOF'
           import shutil, os
