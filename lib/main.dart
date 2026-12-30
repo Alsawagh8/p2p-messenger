@@ -5434,6 +5434,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   @override
   Widget build(BuildContext context) {
     final ar = widget.isArabic;
+    final kbInset = MediaQuery.of(context).viewInsets.bottom;
+    if (kbInset > 180) _lastKeyboardHeight = kbInset;
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('وجّه الكاميرا نحو باركود صديقك', 'Scan Friend QR Code')),
@@ -5782,6 +5784,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   int _lastTypingSentMs = 0;
   late int _currentDisappearHours = widget.disappearHours;
   bool _showStickerTray = false;
+  int _stickerTabIdx = 0;
+  final PageController _stickerPageCtrl = PageController();
+  double _lastKeyboardHeight = 315.0;
   List<String> _chatCustomStickers = [];
   bool _stickersLoaded = false;
 
@@ -5884,6 +5889,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
 
   Future<void> _handleAddStickerFromSource(bool fromWhatsApp) async {
     if (fromWhatsApp && Platform.isAndroid) {
+      if (!await Permission.manageExternalStorage.isGranted) {
+        await Permission.manageExternalStorage.request();
+      }
       final waDirs = [
         Directory('/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers'),
         Directory('/storage/emulated/0/WhatsApp/Media/WhatsApp Stickers'),
@@ -7501,11 +7509,74 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     ),
                   Row(
                     children: [
-                  // 1. Attachment (+) button
-                  IconButton(
-                    icon: Icon(Icons.add_circle_outline_rounded,
-                        color: _adaptiveInk(context), size: 26),
-                    onPressed: () {
+                  // 3. Text input or Recording banner
+                  Expanded(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Offstage(
+                          offstage: !_isRecording,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.fiber_manual_record_rounded,
+                                    color: Colors.red, size: 16),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${tr('جارٍ التسجيل', 'Recording')} ${_recSeconds}s',
+                                  style: const TextStyle(
+                                      color: Colors.red, fontWeight: FontWeight.bold),
+                                ),
+                                const Spacer(),
+                                GestureDetector(
+                                  onTap: _cancelVoiceRecord,
+                                  child: Text(tr('إلغاء', 'Cancel'),
+                                      style: const TextStyle(color: Colors.black54)),
+                                ),
+                              ],
+                            ),
+                          )
+                        ),
+                        Opacity(
+                          opacity: _isRecording ? 0.0 : 1.0,
+                          child: TextField(
+                            controller: _msgCtrl,
+                            minLines: 1,
+                            maxLines: 5,
+                            keyboardType: TextInputType.multiline,
+                            onChanged: (txt) {
+                              setState(() {});
+                              if (txt.trim().isNotEmpty && widget.onTyping != null) {
+                                final nowMs = DateTime.now().millisecondsSinceEpoch;
+                                if (nowMs - _lastTypingSentMs > 2500) {
+                                  _lastTypingSentMs = nowMs;
+                                  widget.onTyping!();
+                                }
+                              }
+                            },
+                            onTap: () {
+                              if (_showStickerTray) setState(() => _showStickerTray = false);
+                              _jumpToLatest();
+                            },
+                            style: const TextStyle(color: Color(0xFF0F172A)),
+                            decoration: InputDecoration(
+                              hintText: tr('اكتب رسالة...', 'Type a message...'),
+                              hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
+                              prefixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                                    icon: const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF334155), size: 22),
+                                    onPressed: () {
+
                       showModalBottomSheet(
                         context: context,
                         backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF161616) : Colors.white,
@@ -7640,80 +7711,31 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         ),
                       );
                     },
-                  ),
-                  // 3. Text input or Recording banner
-                  Expanded(
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        Offstage(
-                          offstage: !_isRecording,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: Colors.red.shade50,
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.fiber_manual_record_rounded,
-                                    color: Colors.red, size: 16),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '${tr('جارٍ التسجيل', 'Recording')} ${_recSeconds}s',
-                                  style: const TextStyle(
-                                      color: Colors.red, fontWeight: FontWeight.bold),
-                                ),
-                                const Spacer(),
-                                GestureDetector(
-                                  onTap: _cancelVoiceRecord,
-                                  child: Text(tr('إلغاء', 'Cancel'),
-                                      style: const TextStyle(color: Colors.black54)),
-                                ),
-                              ],
-                            ),
-                          )
-                        ),
-                        Opacity(
-                          opacity: _isRecording ? 0.0 : 1.0,
-                          child: TextField(
-                            controller: _msgCtrl,
-                            minLines: 1,
-                            maxLines: 5,
-                            keyboardType: TextInputType.multiline,
-                            onChanged: (txt) {
-                              setState(() {});
-                              if (txt.trim().isNotEmpty && widget.onTyping != null) {
-                                final nowMs = DateTime.now().millisecondsSinceEpoch;
-                                if (nowMs - _lastTypingSentMs > 2500) {
-                                  _lastTypingSentMs = nowMs;
-                                  widget.onTyping!();
-                                }
-                              }
-                            },
-                            onTap: () {
-                              if (_showStickerTray) setState(() => _showStickerTray = false);
-                              _jumpToLatest();
-                            },
-                            style: const TextStyle(color: Color(0xFF0F172A)),
-                            decoration: InputDecoration(
-                              hintText: tr('اكتب رسالة...', 'Type a message...'),
-                              hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
-                              prefixIcon: IconButton(
-                                icon: const Icon(Icons.camera_alt_rounded,
-                                    color: Color(0xFF0F172A), size: 22),
-                                onPressed: _openCameraOptions,
+                  
+                                  ),
+                                  IconButton(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 34, minHeight: 36),
+                                    icon: const Icon(Icons.photo_camera_outlined, color: Color(0xFF334155), size: 22),
+                                    onPressed: _openCameraOptions,
+                                  ),
+                                ],
                               ),
                               suffixIcon: IconButton(
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 38, minHeight: 36),
                                 icon: Icon(
                                   _showStickerTray ? Icons.keyboard_rounded : Icons.sticky_note_2_outlined,
-                                  color: _showStickerTray ? const Color(0xFF059669) : const Color(0xFF475569),
+                                  color: _showStickerTray ? const Color(0xFF059669) : const Color(0xFF334155),
                                   size: 22,
                                 ),
                                 onPressed: () {
                                   FocusScope.of(context).unfocus();
                                   if (!_stickersLoaded) unawaited(_loadChatCustomStickers());
-                                  setState(() => _showStickerTray = !_showStickerTray);
+                                  setState(() {
+                                    _showStickerTray = !_showStickerTray;
+                                    if (_showStickerTray) _stickerTabIdx = 0;
+                                  });
                                 },
                               ),
                               border: OutlineInputBorder(
@@ -7814,7 +7836,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   if (_showStickerTray) ...[
                     const SizedBox(height: 8),
                     Container(
-                      height: 235,
+                      height: _lastKeyboardHeight,
                       decoration: BoxDecoration(
                         color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(16),
@@ -7822,72 +7844,154 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       ),
                       child: Column(
                         children: [
-                          Expanded(
-                            child: Builder(builder: (_) {
-                              final builtInAssets = <String>[
-                                ...List.generate(12, (i) => 'assets/stickers/coffee/c${i + 1}.png'),
-                                ...List.generate(12, (i) => 'assets/stickers/characters/ch${i + 1}.png'),
-                                ...List.generate(12, (i) => 'assets/stickers/celebration/ce${i + 1}.png'),
-                              ];
-                              final totalCount = _chatCustomStickers.length + builtInAssets.length;
-                              return GridView.builder(
-                                padding: const EdgeInsets.all(8),
-                                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 5,
-                                  mainAxisSpacing: 6,
-                                  crossAxisSpacing: 6,
-                                ),
-                                itemCount: totalCount,
-                                itemBuilder: (_, idx) {
-                                  if (idx < _chatCustomStickers.length) {
-                                    final fPath = _chatCustomStickers[idx];
-                                    return GestureDetector(
-                                      onTap: () => _sendStickerAssetOrFile(fPath, isAsset: false),
-                                      onLongPress: () async {
-                                        final del = await showDialog<bool>(
-                                          context: context,
-                                          builder: (dCtx) => AlertDialog(
-                                            backgroundColor: const Color(0xFF111827),
-                                            title: Text(tr('حذف الملصق؟', 'Delete sticker?'), style: const TextStyle(color: Colors.white, fontSize: 16)),
-                                            actions: [
-                                              TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(tr('إلغاء', 'Cancel'))),
-                                              FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)), onPressed: () => Navigator.pop(dCtx, true), child: Text(tr('حذف', 'Delete'))),
-                                            ],
-                                          ),
-                                        );
-                                        if (del == true) {
-                                          final prefs = await SharedPreferences.getInstance();
-                                          _chatCustomStickers.removeAt(idx);
-                                          await prefs.setStringList('direct_custom_stickers_v1', _chatCustomStickers);
-                                          try { await File(fPath).delete(); } catch (_) {}
-                                          if (mounted) setState(() {});
-                                        }
-                                      },
-                                      child: Container(
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: BoxDecoration(
-                                          color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Colors.white,
-                                          borderRadius: BorderRadius.circular(14),
-                                        ),
-                                        child: Image.file(File(fPath), fit: BoxFit.contain),
-                                      ),
-                                    );
-                                  }
-                                  final assetPath = builtInAssets[idx - _chatCustomStickers.length];
-                                  return GestureDetector(
-                                    onTap: () => _sendStickerAssetOrFile(assetPath, isAsset: true),
+                          Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            decoration: BoxDecoration(
+                              border: Border(bottom: BorderSide(color: Colors.grey.withValues(alpha: 0.18))),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      setState(() => _stickerTabIdx = 0);
+                                      if (_stickerPageCtrl.hasClients) {
+                                        _stickerPageCtrl.animateToPage(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+                                      }
+                                    },
                                     child: Container(
-                                      padding: const EdgeInsets.all(6),
+                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
-                                        color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Colors.white,
-                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border(bottom: BorderSide(color: _stickerTabIdx == 0 ? const Color(0xFF059669) : Colors.transparent, width: 2.5)),
                                       ),
-                                      child: Image.asset(assetPath, fit: BoxFit.contain),
+                                      child: Text(
+                                        tr('ملصقاتي', 'My Stickers'),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: _stickerTabIdx == 0 ? const Color(0xFF059669) : Colors.grey,
+                                        ),
+                                      ),
                                     ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      setState(() => _stickerTabIdx = 1);
+                                      if (_stickerPageCtrl.hasClients) {
+                                        _stickerPageCtrl.animateToPage(1, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+                                      }
+                                    },
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        border: Border(bottom: BorderSide(color: _stickerTabIdx == 1 ? const Color(0xFF059669) : Colors.transparent, width: 2.5)),
+                                      ),
+                                      child: Text(
+                                        tr('الملصقات', 'Stickers'),
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                          color: _stickerTabIdx == 1 ? const Color(0xFF059669) : Colors.grey,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: PageView(
+                              controller: _stickerPageCtrl,
+                              onPageChanged: (idx) => setState(() => _stickerTabIdx = idx),
+                              children: [
+                                // Page 0: ملصقاتي (All imported/created stickers)
+                                _chatCustomStickers.isEmpty
+                                    ? Center(
+                                        child: Text(
+                                          tr('لا توجد ملصقات مضافة بعد — اضغط إضافة ملصق بالأسفل', 'No custom stickers yet — tap Add Sticker below'),
+                                          style: const TextStyle(color: Colors.grey, fontSize: 12.5),
+                                        ),
+                                      )
+                                    : GridView.builder(
+                                        padding: const EdgeInsets.all(8),
+                                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: 5,
+                                          mainAxisSpacing: 6,
+                                          crossAxisSpacing: 6,
+                                        ),
+                                        itemCount: _chatCustomStickers.length,
+                                        itemBuilder: (_, idx) {
+                                          final fPath = _chatCustomStickers[idx];
+                                          return GestureDetector(
+                                            onTap: () => _sendStickerAssetOrFile(fPath, isAsset: false),
+                                            onLongPress: () async {
+                                              final del = await showDialog<bool>(
+                                                context: context,
+                                                builder: (dCtx) => AlertDialog(
+                                                  backgroundColor: const Color(0xFF111827),
+                                                  title: Text(tr('حذف الملصق؟', 'Delete sticker?'), style: const TextStyle(color: Colors.white, fontSize: 16)),
+                                                  actions: [
+                                                    TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(tr('إلغاء', 'Cancel'))),
+                                                    FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)), onPressed: () => Navigator.pop(dCtx, true), child: Text(tr('حذف', 'Delete'))),
+                                                  ],
+                                                ),
+                                              );
+                                              if (del == true) {
+                                                final prefs = await SharedPreferences.getInstance();
+                                                _chatCustomStickers.removeAt(idx);
+                                                await prefs.setStringList('direct_custom_stickers_v1', _chatCustomStickers);
+                                                try { await File(fPath).delete(); } catch (_) {}
+                                                if (mounted) setState(() {});
+                                              }
+                                            },
+                                            child: Container(
+                                              padding: const EdgeInsets.all(4),
+                                              decoration: BoxDecoration(
+                                                color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Colors.white,
+                                                borderRadius: BorderRadius.circular(12),
+                                              ),
+                                              child: Image.file(File(fPath), fit: BoxFit.contain),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                // Page 1: الملصقات (Built-in app stickers)
+                                Builder(builder: (_) {
+                                  final builtInAssets = <String>[
+                                    ...List.generate(12, (i) => 'assets/stickers/coffee/c${i + 1}.png'),
+                                    ...List.generate(12, (i) => 'assets/stickers/characters/ch${i + 1}.png'),
+                                    ...List.generate(12, (i) => 'assets/stickers/celebration/ce${i + 1}.png'),
+                                  ];
+                                  return GridView.builder(
+                                    padding: const EdgeInsets.all(8),
+                                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 5,
+                                      mainAxisSpacing: 6,
+                                      crossAxisSpacing: 6,
+                                    ),
+                                    itemCount: builtInAssets.length,
+                                    itemBuilder: (_, idx) {
+                                      final assetPath = builtInAssets[idx];
+                                      return GestureDetector(
+                                        onTap: () => _sendStickerAssetOrFile(assetPath, isAsset: true),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(5),
+                                          decoration: BoxDecoration(
+                                            color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Colors.white,
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Image.asset(assetPath, fit: BoxFit.contain),
+                                        ),
+                                      );
+                                    },
                                   );
-                                },
-                              );
-                            }),
+                                }),
+                              ],
+                            ),
                           ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
