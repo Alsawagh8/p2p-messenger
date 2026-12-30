@@ -1020,47 +1020,66 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
   }
 
   Widget _buildStickerWidget(String kind, {double size = 90}) {
+    const snapShadow = [
+      Shadow(color: Colors.black87, blurRadius: 8, offset: Offset(0, 2)),
+      Shadow(color: Colors.black54, blurRadius: 16, offset: Offset(0, 4)),
+    ];
     if (kind == 'time') {
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
-        child: Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 17)),
+      return Text(
+        _formatNowTime(),
+        style: TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w900,
+          fontSize: size > 70 ? 34 : 18,
+          shadows: snapShadow,
+        ),
       );
     }
     if (kind == 'location') {
-      final locTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.96),
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3))],
-          border: Border.all(color: const Color(0xFFDC2626), width: 1.8),
-        ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.location_pin, color: Color(0xFFDC2626), size: 22),
-          const SizedBox(width: 5),
-          Text(locTxt, style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 14.5)),
-        ]),
+      final locTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('تحديد الموقع...', 'Locating...');
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.location_pin, color: const Color(0xFFEF4444), size: size > 70 ? 30 : 18, shadows: snapShadow),
+          const SizedBox(width: 4),
+          Text(
+            locTxt,
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w900,
+              fontSize: size > 70 ? 28 : 14,
+              shadows: snapShadow,
+            ),
+          ),
+        ],
       );
     }
     if (kind == 'place_badge') {
       final placeTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('المنطقة الحالية', 'Current Area');
-      return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [Color(0xCC064E3B), Color(0xCC0F172A)]),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white54, width: 1.4),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(placeTxt, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16, letterSpacing: 0.3)),
-            const SizedBox(height: 2),
-            Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF6EE7B7), fontWeight: FontWeight.bold, fontSize: 11.5)),
-          ],
-        ),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            placeTxt,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w900,
+              fontSize: size > 70 ? 32 : 15,
+              letterSpacing: 0.4,
+              shadows: snapShadow,
+            ),
+          ),
+          Text(
+            _formatNowTime(),
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.92),
+              fontWeight: FontWeight.w700,
+              fontSize: size > 70 ? 18 : 11,
+              shadows: snapShadow,
+            ),
+          ),
+        ],
       );
     }
     return SizedBox(width: size, height: size, child: CustomPaint(painter: _StickerShapePainter(kind)));
@@ -1201,25 +1220,24 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
 
   Future<void> _openDirectEmojiSheet() async {
     if (_isVideo) return;
-    const emojis = ['❤️', '😂', '😍', '👍', '🔥', '👏', '🤲', '🌹', '⭐', '✅', '❗', '🎉', '😢', '😮', '🤔', '💯', '🙏', '🥳', '😎', '🌟'];
     await showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: const Color(0xFF0F172A),
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(tr('اختر رمزاً تعبيرياً', 'Choose an Emoji'), style: const TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 14, runSpacing: 14,
-                children: emojis.map((em) => GestureDetector(onTap: () { Navigator.pop(ctx); _addOverlay('emoji', em); }, child: Text(em, style: const TextStyle(fontSize: 34)))).toList(),
-              ),
-            ],
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.56,
+        child: EmojiEditor(
+          configs: ProImageEditorConfigs(
+            i18n: I18n(emojiEditor: I18nEmojiEditor(bottomNavigationBarText: tr('إيموجي', 'Emoji'))),
+          ),
+          callbacks: ProImageEditorCallbacks(
+            onAddLayer: (layer) {
+              if (layer is EmojiLayer) {
+                Navigator.pop(ctx);
+                _addOverlay('emoji', layer.emoji);
+              }
+            },
           ),
         ),
       ),
