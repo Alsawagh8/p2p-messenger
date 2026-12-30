@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.2.3_272)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.2.4_273)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1441,7 +1441,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '272';
+        const currentBuildTag = '273';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1819,7 +1819,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.2.3_272';
+      const currentVerTag = 'v6.2.4_273';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5132,7 +5132,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.3');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.4');
                     },
                   ),
                   IconButton(
@@ -5270,7 +5270,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.2.3 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.2.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5289,7 +5289,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.2.3)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.2.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -6234,8 +6234,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
                 final m = chatMsgs[i];
-                final isViewOnce = m.text.startsWith('[VIEW_ONCE]');
-                final isViewedOnce = m.text.startsWith('[VIEWED_ONCE]');
+                final isViewOnce = m.text.contains('[VIEW_ONCE]');
+                final isViewedOnce = m.text.contains('[VIEWED_ONCE]');
                 final fileExists = !isViewOnce && !isViewedOnce && _fastFileExists(m.filePath);
                 final hasValidImage = m.isImage && fileExists;
                 final hasValidAudio = m.isAudio && fileExists;
@@ -6374,7 +6374,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     reaction: m.reaction,
                                   );
                                 }
-                                if (widget.onViewOnceOpened != null) unawaited(widget.onViewOnceOpened!(m.id));
+                                if (widget.onViewOnceOpened != null) await widget.onViewOnceOpened!(m.id);
                                 if (mounted) setState(() {});
                               }
                             },
@@ -6624,7 +6624,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             final rawHeader = isGroupChat
                                 ? (m.isMe ? (tr('أنت', 'You')) : (isGroupIncoming ? m.text.split('\n').first : ''))
                                 : '';
-                            final bodyText = isGroupIncoming ? m.text.substring(rawHeader.length + 1) : m.text;
+                            final rawBody = isGroupIncoming ? m.text.substring(rawHeader.length + 1) : m.text;
+                            final bodyText = rawBody
+                                .replaceFirst(RegExp(r'^\[VIEW_ONCE\]\s*'), '')
+                                .replaceFirst(RegExp(r'^\[VIEWED_ONCE\]\s*'), '');
                             final senderHeader = hasMediaTop ? '' : rawHeader;
                             if (hasMediaTop && bodyText.trim().isEmpty) {
                               return const SizedBox.shrink();
