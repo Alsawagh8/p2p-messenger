@@ -62,33 +62,63 @@ jobs:
 
           fallback_png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
           proto = "https" + chr(58) + chr(47) + chr(47)
-          toss_base = "githubusercontent.com" + chr(47) + "toss" + chr(47) + "tossface" + chr(47) + "main" + chr(47) + "dist" + chr(47) + "png" + chr(47)
-          noto_base = "githubusercontent.com" + chr(47) + "googlefonts" + chr(47) + "noto-emoji" + chr(47) + "main" + chr(47) + "png" + chr(47) + "512" + chr(47)
-          tw_base = "cdn.jsdelivr.net" + chr(47) + "gh" + chr(47) + "twitter" + chr(47) + "twemoji@14.0.2" + chr(47) + "assets" + chr(47) + "72x72" + chr(47)
+          ek_base = "gstatic.com" + chr(47) + "android" + chr(47) + "keyboard" + chr(47) + "emojikitchen" + chr(47)
 
           packs = {
-            "coffee": [("c1","2615"),("c2","1f9cb"),("c3","1f375"),("c4","1f950"),("c5","1f369"),("c6","1f36a"),("c7","1f9c1"),("c8","1f370"),("c9","1f36b"),("c10","1f9c3"),("c11","1f95b"),("c12","1f36f")],
-            "characters": [("ch1","1f973"),("ch2","1f60e"),("ch3","1f929"),("ch4","1f970"),("ch5","1f602"),("ch6","1f97a"),("ch7","1f914"),("ch8","1f631"),("ch9","1f92f"),("ch10","1f976"),("ch11","1f975"),("ch12","1f607")],
-            "celebration": [("ce1","1f389"),("ce2","1f38a"),("ce3","1f381"),("ce4","1f388"),("ce5","1f3c6"),("ce6","1f339"),("ce7","1f490"),("ce8","2764"),("ce9","1f525"),("ce10","2b50"),("ce11","1f932"),("ce12","1f54c")],
+            "coffee": [
+              ("c1", "20201001/u2615/u2615_u1f60d.png"),
+              ("c2", "20201001/u2615/u2615_u1f62d.png"),
+              ("c3", "20201001/u2615/u2615_u1f602.png"),
+              ("c4", "20201001/u2615/u2615_u1f621.png"),
+              ("c5", "20201001/u2615/u2615_u1f973.png"),
+              ("c6", "20201001/u2615/u2615_u1f60e.png"),
+              ("c7", "20201001/u2615/u2615_u1f634.png"),
+              ("c8", "20201001/u2615/u2615_u1f494.png"),
+              ("c9", "20201001/u1f369/u1f369_u1f60d.png"),
+              ("c10", "20201001/u1f36a/u1f36a_u1f602.png"),
+              ("c11", "20201001/u1f370/u1f370_u1f973.png"),
+              ("c12", "20201001/u1f9cb/u1f9cb_u1f60d.png"),
+            ],
+            "characters": [
+              ("ch1", "20201001/u1f431/u1f431_u1f602.png"),
+              ("ch2", "20201001/u1f431/u1f431_u1f60d.png"),
+              ("ch3", "20201001/u1f431/u1f431_u1f62d.png"),
+              ("ch4", "20201001/u1f431/u1f431_u1f60e.png"),
+              ("ch5", "20201001/u1f436/u1f436_u1f973.png"),
+              ("ch6", "20201001/u1f436/u1f436_u1f60d.png"),
+              ("ch7", "20201001/u1f43b/u1f43b_u1f970.png"),
+              ("ch8", "20201001/u1f427/u1f427_u1f973.png"),
+              ("ch9", "20201001/u1f98a/u1f98a_u1f60e.png"),
+              ("ch10", "20201001/u1f438/u1f438_u1f602.png"),
+              ("ch11", "20201001/u1f981/u1f981_u1f60e.png"),
+              ("ch12", "20201001/u1f43c/u1f43c_u1f634.png"),
+            ],
+            "celebration": [
+              ("ce1", "20201001/u1f389/u1f389_u1f60d.png"),
+              ("ce2", "20201001/u1f381/u1f381_u1f973.png"),
+              ("ce3", "20201001/u1f388/u1f388_u1f602.png"),
+              ("ce4", "20201001/u1f3c6/u1f3c6_u1f60e.png"),
+              ("ce5", "20201001/u1f339/u1f339_u1f60d.png"),
+              ("ce6", "20201001/u1f490/u1f490_u1f970.png"),
+              ("ce7", "20201001/u2764-ufe0f/u2764-ufe0f_u1f525.png"),
+              ("ce8", "20201001/u2764-ufe0f/u2764-ufe0f_u1f973.png"),
+              ("ce9", "20201001/u1f525/u1f525_u1f60e.png"),
+              ("ce10", "20201001/u2b50/u2b50_u1f929.png"),
+              ("ce11", "20201001/u1f319/u1f319_u1f60d.png"),
+              ("ce12", "20201001/u2600-ufe0f/u2600-ufe0f_u1f60e.png"),
+            ],
           }
 
           for pack, items in packs.items():
-              for name, code in items:
+              for name, path in items:
                   dst = f"assets/stickers/{pack}/{name}.png"
                   ok = False
-                  urls = [
-                      f"{proto}{toss_base}u{code.upper()}.png",
-                      f"{proto}{noto_base}emoji_u{code}.png",
-                      f"{proto}{tw_base}{code}.png",
-                  ]
-                  for url in urls:
-                      try:
-                          urllib.request.urlretrieve(url, dst)
-                          if os.path.exists(dst) and os.path.getsize(dst) > 250:
-                              ok = True
-                              break
-                      except Exception:
-                          pass
+                  try:
+                      urllib.request.urlretrieve(f"{proto}{ek_base}{path}", dst)
+                      if os.path.exists(dst) and os.path.getsize(dst) > 500:
+                          ok = True
+                  except Exception:
+                      pass
                   if not ok:
                       open(dst, "wb").write(fallback_png)
           PYEOF
