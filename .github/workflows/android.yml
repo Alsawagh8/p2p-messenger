@@ -58,69 +58,70 @@ jobs:
         run: |
           mkdir -p assets/stickers/coffee assets/stickers/characters assets/stickers/celebration
           python3 - << 'PYEOF'
-          import urllib.request, os, base64
+          import urllib.request, os
 
-          fallback_png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
           proto = "https" + chr(58) + chr(47) + chr(47)
           ek_base = "gstatic.com" + chr(47) + "android" + chr(47) + "keyboard" + chr(47) + "emojikitchen" + chr(47)
+          dates = ["20201001", "20210218", "20210521", "20210831", "20220506", "20220815", "20230301", "20231113"]
 
           packs = {
             "coffee": [
-              ("c1", "20201001/u2615/u2615_u1f60d.png"),
-              ("c2", "20201001/u2615/u2615_u1f62d.png"),
-              ("c3", "20201001/u2615/u2615_u1f602.png"),
-              ("c4", "20201001/u2615/u2615_u1f621.png"),
-              ("c5", "20201001/u2615/u2615_u1f973.png"),
-              ("c6", "20201001/u2615/u2615_u1f60e.png"),
-              ("c7", "20201001/u2615/u2615_u1f634.png"),
-              ("c8", "20201001/u2615/u2615_u1f494.png"),
-              ("c9", "20201001/u1f369/u1f369_u1f60d.png"),
-              ("c10", "20201001/u1f36a/u1f36a_u1f602.png"),
-              ("c11", "20201001/u1f370/u1f370_u1f973.png"),
-              ("c12", "20201001/u1f9cb/u1f9cb_u1f60d.png"),
+              ("c1", "u2615/u2615_u1f60d.png"),
+              ("c2", "u2615/u2615_u1f62d.png"),
+              ("c3", "u2615/u2615_u1f602.png"),
+              ("c4", "u2615/u2615_u1f621.png"),
+              ("c5", "u2615/u2615_u1f973.png"),
+              ("c6", "u2615/u2615_u1f60e.png"),
+              ("c7", "u2615/u2615_u1f634.png"),
+              ("c8", "u2615/u2615_u1f494.png"),
+              ("c9", "u1f369/u1f369_u1f60d.png"),
+              ("c10", "u1f36a/u1f36a_u1f602.png"),
+              ("c11", "u1f370/u1f370_u1f973.png"),
+              ("c12", "u1f9cb/u1f9cb_u1f60d.png"),
             ],
             "characters": [
-              ("ch1", "20201001/u1f431/u1f431_u1f602.png"),
-              ("ch2", "20201001/u1f431/u1f431_u1f60d.png"),
-              ("ch3", "20201001/u1f431/u1f431_u1f62d.png"),
-              ("ch4", "20201001/u1f431/u1f431_u1f60e.png"),
-              ("ch5", "20201001/u1f436/u1f436_u1f973.png"),
-              ("ch6", "20201001/u1f436/u1f436_u1f60d.png"),
-              ("ch7", "20201001/u1f43b/u1f43b_u1f970.png"),
-              ("ch8", "20201001/u1f427/u1f427_u1f973.png"),
-              ("ch9", "20201001/u1f98a/u1f98a_u1f60e.png"),
-              ("ch10", "20201001/u1f438/u1f438_u1f602.png"),
-              ("ch11", "20201001/u1f981/u1f981_u1f60e.png"),
-              ("ch12", "20201001/u1f43c/u1f43c_u1f634.png"),
+              ("ch1", "u1f431/u1f431_u1f602.png"),
+              ("ch2", "u1f431/u1f431_u1f60d.png"),
+              ("ch3", "u1f431/u1f431_u1f62d.png"),
+              ("ch4", "u1f431/u1f431_u1f60e.png"),
+              ("ch5", "u1f436/u1f436_u1f973.png"),
+              ("ch6", "u1f436/u1f436_u1f60d.png"),
+              ("ch7", "u1f43b/u1f43b_u1f970.png"),
+              ("ch8", "u1f427/u1f427_u1f973.png"),
+              ("ch9", "u1f98a/u1f98a_u1f60e.png"),
+              ("ch10", "u1f438/u1f438_u1f602.png"),
+              ("ch11", "u1f981/u1f981_u1f60e.png"),
+              ("ch12", "u1f43c/u1f43c_u1f634.png"),
             ],
             "celebration": [
-              ("ce1", "20201001/u1f389/u1f389_u1f60d.png"),
-              ("ce2", "20201001/u1f381/u1f381_u1f973.png"),
-              ("ce3", "20201001/u1f388/u1f388_u1f602.png"),
-              ("ce4", "20201001/u1f3c6/u1f3c6_u1f60e.png"),
-              ("ce5", "20201001/u1f339/u1f339_u1f60d.png"),
-              ("ce6", "20201001/u1f490/u1f490_u1f970.png"),
-              ("ce7", "20201001/u2764-ufe0f/u2764-ufe0f_u1f525.png"),
-              ("ce8", "20201001/u2764-ufe0f/u2764-ufe0f_u1f973.png"),
-              ("ce9", "20201001/u1f525/u1f525_u1f60e.png"),
-              ("ce10", "20201001/u2b50/u2b50_u1f929.png"),
-              ("ce11", "20201001/u1f319/u1f319_u1f60d.png"),
-              ("ce12", "20201001/u2600-ufe0f/u2600-ufe0f_u1f60e.png"),
+              ("ce1", "u1f389/u1f389_u1f60d.png"),
+              ("ce2", "u1f381/u1f381_u1f973.png"),
+              ("ce3", "u1f388/u1f388_u1f602.png"),
+              ("ce4", "u1f3c6/u1f3c6_u1f60e.png"),
+              ("ce5", "u1f339/u1f339_u1f60d.png"),
+              ("ce6", "u1f490/u1f490_u1f970.png"),
+              ("ce7", "u2764-ufe0f/u2764-ufe0f_u1f525.png"),
+              ("ce8", "u2764-ufe0f/u2764-ufe0f_u1f973.png"),
+              ("ce9", "u1f525/u1f525_u1f60e.png"),
+              ("ce10", "u2b50/u2b50_u1f929.png"),
+              ("ce11", "u1f319/u1f319_u1f60d.png"),
+              ("ce12", "u2600-ufe0f/u2600-ufe0f_u1f60e.png"),
             ],
           }
 
           for pack, items in packs.items():
-              for name, path in items:
+              for name, subpath in items:
                   dst = f"assets/stickers/{pack}/{name}.png"
                   ok = False
-                  try:
-                      urllib.request.urlretrieve(f"{proto}{ek_base}{path}", dst)
-                      if os.path.exists(dst) and os.path.getsize(dst) > 500:
-                          ok = True
-                  except Exception:
-                      pass
-                  if not ok:
-                      open(dst, "wb").write(fallback_png)
+                  for d in dates:
+                      try:
+                          urllib.request.urlretrieve(f"{proto}{ek_base}{d}/{subpath}", dst)
+                          if os.path.exists(dst) and os.path.getsize(dst) > 1000:
+                              ok = True
+                              break
+                      except Exception:
+                          pass
+                  assert ok, f"Failed to download real sticker {pack}/{name}"
           PYEOF
       - name: Generate Android Project & Permissions
         run: |
