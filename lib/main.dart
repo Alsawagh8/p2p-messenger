@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.2.0_269)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.2.1_270)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -689,28 +689,50 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
     _loadMeta();
   }
 
+  static String _toHttps(String rawUrl) {
+    final s = rawUrl.trim();
+    if (s.startsWith('http://')) return 'https://${s.substring(7)}';
+    return s;
+  }
+
   Future<void> _loadMeta() async {
-    final u = widget.url.trim();
-    if (_cache.containsKey(u)) {
-      if (mounted) setState(() => _meta = _cache[u]);
+    final safeUrl = _toHttps(widget.url);
+    if (_cache.containsKey(safeUrl)) {
+      if (mounted) setState(() => _meta = _cache[safeUrl]);
       return;
     }
-    final uri = Uri.tryParse(u);
+    final uri = Uri.tryParse(safeUrl);
     final host = (uri?.host ?? '').toLowerCase().replaceFirst('www.', '');
     String title = host;
-    String desc = u;
+    String desc = safeUrl;
     String thumb = '';
     String badgeType = 'web';
 
     if (host.contains('mega.nz') || host.contains('mega.io')) {
       badgeType = 'cloud';
       title = 'MEGA Cloud Storage';
-      desc = widget.isArabic ? 'ملف أو مجلد مشترك على سحابة MEGA' : 'Shared file or folder on MEGA Cloud';
+      desc = widget.isArabic ? 'ملف أو مجلد مشترك على MEGA' : 'Shared file or folder on MEGA';
     } else if (host.contains('google.com') || host.contains('google.com')) {
       badgeType = 'cloud';
       title = 'Google Drive';
-      desc = widget.isArabic ? 'مستند أو ملف مشترك على Google Drive' : 'Shared item on Google Drive';
-    } else if (host.contains('dropbox.com') || host.contains('icloud.com') || host.contains('live.com') || host.contains('1drv.ms')) {
+      desc = widget.isArabic ? 'ملف مشترك على Google Drive' : 'Shared item on Google Drive';
+    } else if (host.contains('apple.com') || host.contains('icloud.com')) {
+      badgeType = 'cloud';
+      title = 'Apple / iCloud';
+      desc = widget.isArabic ? 'محتوى مشترك من Apple' : 'Shared Apple link';
+    } else if (host.contains('snapchat.com')) {
+      badgeType = 'web';
+      title = 'Snapchat';
+      desc = widget.isArabic ? 'مشاركة سناب شات' : 'Snapchat share';
+    } else if (host.contains('instagram.com')) {
+      badgeType = 'web';
+      title = 'Instagram';
+      desc = widget.isArabic ? 'منشور إنستغرام' : 'Instagram post';
+    } else if (host.contains('x.com') || host.contains('twitter.com')) {
+      badgeType = 'web';
+      title = 'X (Twitter)';
+      desc = widget.isArabic ? 'منشور على منصة X' : 'Post on X';
+    } else if (host.contains('dropbox.com') || host.contains('live.com') || host.contains('1drv.ms')) {
       badgeType = 'cloud';
       title = host.toUpperCase();
       desc = widget.isArabic ? 'رابط تخزين سحابي' : 'Cloud storage link';
@@ -725,24 +747,24 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
         vid = uri!.pathSegments.first;
       } else {
         vid = uri?.queryParameters['v'] ?? '';
-        if (vid.isEmpty && (uri?.pathSegments.length ?? 0) >= 2 && (uri!.pathSegments[0] == 'shorts' || uri.pathSegments[0] == 'live')) {
+        if (vid.isEmpty && (uri?.pathSegments.length ?? 0) >= 2 && (uri!.pathSegments[0] == 'shorts' || uri.pathSegments[0] == 'live' || uri.pathSegments[0] == 'embed')) {
           vid = uri.pathSegments[1];
         }
       }
       if (vid.isNotEmpty) {
-        thumb = 'https://youtube.com';
+        thumb = 'https://ytimg.com';
       }
       title = 'YouTube';
       desc = widget.isArabic ? 'فيديو يوتيوب' : 'YouTube Video';
     }
 
     final initial = {'title': title, 'desc': desc, 'thumb': thumb, 'badge': badgeType, 'host': host};
-    _cache[u] = initial;
+    _cache[safeUrl] = initial;
     if (mounted) setState(() => _meta = initial);
 
     if (badgeType == 'youtube') {
       try {
-        final oembedUrl = Uri.parse('https://youtube.com{Uri.encodeComponent(u)}&format=json');
+        final oembedUrl = Uri.parse('https://youtube.com{Uri.encodeComponent(safeUrl)}&format=json');
         final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
         final req = await client.getUrl(oembedUrl);
         final resp = await req.close().timeout(const Duration(seconds: 5));
@@ -751,7 +773,7 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
           final j = jsonDecode(body) as Map<String, dynamic>;
           final ytTitle = (j['title'] ?? '').toString().trim();
           final ytAuthor = (j['author_name'] ?? '').toString().trim();
-          final ytThumb = (j['thumbnail_url'] ?? '').toString().trim();
+          final ytThumb = _toHttps((j['thumbnail_url'] ?? '').toString());
           final updated = {
             'title': ytTitle.isNotEmpty ? ytTitle : title,
             'desc': ytAuthor.isNotEmpty ? ytAuthor : desc,
@@ -759,51 +781,69 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
             'badge': badgeType,
             'host': host,
           };
-          _cache[u] = updated;
+          _cache[safeUrl] = updated;
           if (mounted) setState(() => _meta = updated);
         }
-        client.close(force: true);
+        client.close();
       } catch (_) {}
       return;
     }
 
-    try {
-      final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
-      final req = await client.getUrl(Uri.parse(u));
-      req.headers.set('User-Agent', 'Mozilla/5.0 (compatible; LinkPreview/1.0)');
-      final resp = await req.close().timeout(const Duration(seconds: 5));
-      if (resp.statusCode >= 200 && resp.statusCode < 400) {
-        final bytes = await resp.fold<List<int>>(<int>[], (acc, chunk) {
-          if (acc.length < 65536) acc.addAll(chunk);
-          return acc;
-        });
-        final html = utf8.decode(bytes, allowMalformed: true);
-        String extractMeta(String prop) {
-          final m1 = RegExp('<meta[^>]+(?:property|name)=["\']$prop["\'][^>]+content=["\']([^"\']+)["\']', caseSensitive: false).firstMatch(html);
-          if (m1 != null) return m1.group(1)!.trim();
-          final m2 = RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']$prop["\']', caseSensitive: false).firstMatch(html);
-          return m2?.group(1)?.trim() ?? '';
+    if (uri != null && uri.scheme == 'https') {
+      try {
+        final fetchUri = (host.contains('x.com') || host.contains('twitter.com'))
+            ? Uri.parse('https://fxtwitter.com${uri.path}')
+            : uri;
+        final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+        final req = await client.getUrl(fetchUri);
+        req.headers.set('User-Agent', 'Mozilla/5.0 (compatible; DirectPreview/1.0)');
+        final resp = await req.close().timeout(const Duration(seconds: 5));
+        if (resp.statusCode == 200) {
+          final chunks = <int>[];
+          await for (final c in resp) {
+            chunks.addAll(c);
+            if (chunks.length > 65536) break;
+          }
+          final rawText = utf8.decode(chunks, allowMalformed: true);
+          String ogImg = '';
+          String ogTitle = '';
+          String ogDesc = '';
+          if (fetchUri.host.contains('fxtwitter.com')) {
+            try {
+              final j = jsonDecode(rawText) as Map<String, dynamic>;
+              final tw = (j['tweet'] is Map) ? j['tweet'] as Map : const {};
+              ogTitle = (tw['author'] is Map ? (tw['author']['name'] ?? '') : '').toString();
+              ogDesc = (tw['text'] ?? '').toString();
+              final photos = (tw['media'] is Map && tw['media']['photos'] is List) ? tw['media']['photos'] as List : const [];
+              if (photos.isNotEmpty && photos.first is Map) {
+                ogImg = _toHttps((photos.first['url'] ?? '').toString());
+              }
+            } catch (_) {}
+          } else {
+            final mImg = RegExp(r'<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']', caseSensitive: false).firstMatch(rawText)
+                ?? RegExp(r'<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']', caseSensitive: false).firstMatch(rawText);
+            final mTitle = RegExp(r'<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']', caseSensitive: false).firstMatch(rawText)
+                ?? RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(rawText);
+            final mDesc = RegExp(r'<meta[^>]+(?:property|name)=["']og:description["'][^>]+content=["']([^"']+)["']', caseSensitive: false).firstMatch(rawText);
+            if (mImg != null) ogImg = _toHttps(mImg.group(1) ?? '');
+            if (mTitle != null) ogTitle = (mTitle.group(1) ?? '').trim();
+            if (mDesc != null) ogDesc = (mDesc.group(1) ?? '').trim();
+          }
+          if (ogImg.isNotEmpty || ogTitle.isNotEmpty) {
+            final updated = {
+              'title': ogTitle.isNotEmpty ? ogTitle : title,
+              'desc': ogDesc.isNotEmpty ? ogDesc : desc,
+              'thumb': ogImg.startsWith('https://') ? ogImg : thumb,
+              'badge': badgeType,
+              'host': host,
+            };
+            _cache[safeUrl] = updated;
+            if (mounted) setState(() => _meta = updated);
+          }
         }
-        final ogTitle = extractMeta('og:title');
-        final ogDesc = extractMeta('og:description');
-        final ogImg = extractMeta('og:image');
-        String pageTitle = ogTitle;
-        if (pageTitle.isEmpty) {
-          final tm = RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(html);
-          pageTitle = tm?.group(1)?.trim() ?? '';
-        }
-        final updated = {
-          'title': pageTitle.isNotEmpty ? pageTitle : title,
-          'desc': ogDesc.isNotEmpty ? ogDesc : desc,
-          'thumb': ogImg.startsWith('http') ? ogImg : thumb,
-          'badge': badgeType,
-          'host': host,
-        };
-        _cache[u] = updated;
-        if (mounted) setState(() => _meta = updated);
-      }
-      client.close(force: true);
-    } catch (_) {}
+        client.close();
+      } catch (_) {}
+    }
   }
 
   @override
@@ -1401,7 +1441,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '269';
+        const currentBuildTag = '270';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1779,7 +1819,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.2.0_269';
+      const currentVerTag = 'v6.2.1_270';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5084,7 +5124,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.1');
                     },
                   ),
                   IconButton(
@@ -5222,7 +5262,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.2.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.2.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5241,7 +5281,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.2.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.2.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
