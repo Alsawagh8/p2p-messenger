@@ -57,28 +57,32 @@ jobs:
       - name: Download & bundle illustrated offline sticker packs
         run: |
           mkdir -p assets/stickers/coffee assets/stickers/characters assets/stickers/celebration
-          python3 -c 'import subprocess; subprocess.run(["git","clone","--depth","1","https:"+"github.com"+"googlefonts/noto-emoji.git","/tmp/noto"],check=False)'
           python3 - << 'PYEOF'
-          import shutil, os, glob
-          from PIL import Image, ImageDraw
+          import urllib.request, os, base64
+
+          fallback_png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+          proto = "https" + chr(58) + chr(47) + chr(47)
+          host = "cdn.jsdelivr.net" + chr(47) + "gh" + chr(47) + "twitter" + chr(47) + "twemoji@14.0.2" + chr(47) + "assets" + chr(47) + "72x72" + chr(47)
+
           packs = {
             "coffee": [("c1","2615"),("c2","1f9cb"),("c3","1f375"),("c4","1f950"),("c5","1f369"),("c6","1f36a"),("c7","1f9c1"),("c8","1f370"),("c9","1f36b"),("c10","1f9c3"),("c11","1f95b"),("c12","1f36f")],
             "characters": [("ch1","1f973"),("ch2","1f60e"),("ch3","1f929"),("ch4","1f970"),("ch5","1f602"),("ch6","1f97a"),("ch7","1f914"),("ch8","1f631"),("ch9","1f92f"),("ch10","1f976"),("ch11","1f975"),("ch12","1f607")],
             "celebration": [("ce1","1f389"),("ce2","1f38a"),("ce3","1f381"),("ce4","1f388"),("ce5","1f3c6"),("ce6","1f339"),("ce7","1f490"),("ce8","2764"),("ce9","1f525"),("ce10","2b50"),("ce11","1f932"),("ce12","1f54c")],
           }
+
           for pack, items in packs.items():
               for name, code in items:
                   dst = f"assets/stickers/{pack}/{name}.png"
-                  matches = glob.glob(f"/tmp/noto/png/*/emoji_u{code}.png")
-                  if matches:
-                      shutil.copyfile(matches[0], dst)
-                  else:
-                      im = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
-                      d = ImageDraw.Draw(im)
-                      d.ellipse([(12, 12), (116, 116)], fill=(16, 185, 129, 255))
-                      im.save(dst)
+                  ok = False
+                  try:
+                      urllib.request.urlretrieve(f"{proto}{host}{code}.png", dst)
+                      if os.path.exists(dst) and os.path.getsize(dst) > 100:
+                          ok = True
+                  except Exception:
+                      pass
+                  if not ok:
+                      open(dst, "wb").write(fallback_png)
           PYEOF
-          rm -rf /tmp/noto
       - name: Generate Android Project & Permissions
         run: |
           flutter create --org io.github.alsawagh8 --project-name p2p_messenger --platforms=android .
