@@ -28,6 +28,7 @@ class ProCameraResult {
   final bool isVideo;
   final bool viewOnce;
   final List<String> extraRecipientIds;
+  final String locationTag;
   ProCameraResult({
     required this.filePath,
     required this.fileName,
@@ -35,6 +36,7 @@ class ProCameraResult {
     required this.isVideo,
     this.viewOnce = false,
     this.extraRecipientIds = const [],
+    this.locationTag = '',
   });
 }
 
@@ -955,6 +957,12 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
   final GlobalKey _composeKey = GlobalKey();
   double _baseScale = 1.0;
   String _realLocationLabel = '';
+  double? _realLat;
+  double? _realLng;
+  String _attachedLocationTag = '';
+  bool _isInlineTextTyping = false;
+  final TextEditingController _inlineTextCtrl = TextEditingController();
+  Color _inlineTextColor = Colors.white;
 
   @override
   void initState() {
@@ -968,9 +976,16 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
 
   Future<void> _fetchRealLocation() async {
     try {
-      final res = await const MethodChannel('p2p_direct/native').invokeMethod<String>('getRealLocationName');
-      if (mounted && res != null && res.trim().isNotEmpty) {
-        setState(() => _realLocationLabel = res.trim());
+      final res = await const MethodChannel('p2p_direct/native').invokeMapMethod<String, dynamic>('requestAndGetLocation');
+      if (mounted && res != null) {
+        final lbl = (res['label'] ?? '').toString().trim();
+        final lat = (res['lat'] as num?)?.toDouble();
+        final lng = (res['lng'] as num?)?.toDouble();
+        setState(() {
+          if (lbl.isNotEmpty) _realLocationLabel = lbl;
+          _realLat = lat;
+          _realLng = lng;
+        });
       }
     } catch (_) {}
   }
@@ -1013,14 +1028,19 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
       );
     }
     if (kind == 'location') {
-      final locTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('تحديد الموقع...', 'Locating...');
+      final locTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.96),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3))],
+          border: Border.all(color: const Color(0xFFDC2626), width: 1.8),
+        ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.location_on_rounded, color: Color(0xFF059669), size: 20),
-          const SizedBox(width: 4),
-          Text(locTxt, style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 14)),
+          const Icon(Icons.location_pin, color: Color(0xFFDC2626), size: 22),
+          const SizedBox(width: 5),
+          Text(locTxt, style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 14.5)),
         ]),
       );
     }
@@ -1103,27 +1123,18 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     );
   }
 
-  Future<void> _openDirectTextDialog() async {
+  void _openDirectTextDialog() {
     if (_isVideo) return;
-    final txtCtrl = TextEditingController();
-    final res = await showDialog<String>(
-      context: context,
-      builder: (dCtx) => AlertDialog(
-        backgroundColor: const Color(0xFF111827),
-        title: Text(tr('إضافة نص على الصورة', 'Add text on photo'), style: const TextStyle(color: Colors.white, fontSize: 16)),
-        content: TextField(
-          controller: txtCtrl,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white, fontSize: 17),
-          decoration: InputDecoration(hintText: tr('اكتب هنا...', 'Type here...'), hintStyle: const TextStyle(color: Colors.white54), filled: true, fillColor: const Color(0xFF1E293B), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr('إلغاء', 'Cancel'))),
-          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857)), onPressed: () => Navigator.pop(dCtx, txtCtrl.text.trim()), child: Text(tr('إضافة', 'Add'))),
-        ],
-      ),
-    );
-    if (res != null && res.isNotEmpty) _addOverlay('text', res);
+    _inlineTextCtrl.clear();
+    setState(() => _isInlineTextTyping = true);
+  }
+
+  void _commitInlineText() {
+    final txt = _inlineTextCtrl.text.trim();
+    if (txt.isNotEmpty) {
+      _addOverlay('text:${_inlineTextColor.toARGB32()}', txt);
+    }
+    setState(() => _isInlineTextTyping = false);
   }
 
   Future<void> _openDirectStickersSheet() async {
@@ -1147,7 +1158,18 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
               Wrap(
                 spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
                 children: stickerKinds.map((kind) => GestureDetector(
-                  onTap: () { Navigator.pop(ctx); _addOverlay('widget', kind); },
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    if (kind == 'location') {
+                      final lbl = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('الموقع الحالي', 'Current Location');
+                      if (_realLat != null && _realLng != null) {
+                        _attachedLocationTag = '[LOC:${_realLat!.toStringAsFixed(6)},${_realLng!.toStringAsFixed(6)}|$lbl]';
+                      } else {
+                        _attachedLocationTag = '[LOC:0,0|$lbl]';
+                      }
+                    }
+                    _addOverlay('widget', kind);
+                  },
                   child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)), child: _buildStickerWidget(kind, size: 54)),
                 )).toList(),
               ),
@@ -1228,7 +1250,56 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                 done: tr('تم', 'Done'),
                 back: tr('رجوع', 'Back'),
               ),
-              filterEditor: I18nFilterEditor(bottomNavigationBarText: tr('فلاتر', 'Filters'), done: tr('تم', 'Done'), back: tr('رجوع', 'Back')),
+              filterEditor: I18nFilterEditor(
+                bottomNavigationBarText: tr('فلاتر', 'Filters'),
+                done: tr('تم', 'Done'),
+                back: tr('رجوع', 'Back'),
+                filters: I18nFilters(
+                  none: tr('بدون فلتر', 'None'),
+                  addictiveBlue: tr('أزرق حيوي', 'Addictive Blue'),
+                  addictiveRed: tr('أحمر حيوي', 'Addictive Red'),
+                  aden: tr('هادئ', 'Aden'),
+                  amaro: tr('مشرق', 'Amaro'),
+                  ashby: tr('دافئ ناعم', 'Ashby'),
+                  brannan: tr('كلاسيكي', 'Brannan'),
+                  brooklyn: tr('ضبابي', 'Brooklyn'),
+                  charmes: tr('وردي دافئ', 'Charmes'),
+                  clarendon: tr('تباين عالٍ', 'Clarendon'),
+                  crema: tr('كريمي', 'Crema'),
+                  dogpatch: tr('عتيق', 'Dogpatch'),
+                  earlybird: tr('ذهبي', 'Earlybird'),
+                  f1977: tr('سبعينيات', '1977'),
+                  gingham: tr('ناعم', 'Gingham'),
+                  ginza: tr('دافئ لامع', 'Ginza'),
+                  hefe: tr('غني', 'Hefe'),
+                  helena: tr('معتدل', 'Helena'),
+                  hudson: tr('بارد', 'Hudson'),
+                  inkwell: tr('أبيض وأسود', 'B&W'),
+                  juno: tr('زاهي', 'Juno'),
+                  kelvin: tr('مشمس', 'Kelvin'),
+                  lark: tr('طبيعي', 'Lark'),
+                  lofi: tr('عميق', 'Lo-Fi'),
+                  ludwig: tr('نقي', 'Ludwig'),
+                  maven: tr('داكن دافئ', 'Maven'),
+                  mayfair: tr('مضيء', 'Mayfair'),
+                  moon: tr('قمري', 'Moon'),
+                  nashville: tr('دافئ فاتح', 'Nashville'),
+                  perpetua: tr('باستيل', 'Perpetua'),
+                  reyes: tr('مغبر', 'Reyes'),
+                  rise: tr('شروق', 'Rise'),
+                  sierra: tr('ضبابي دافئ', 'Sierra'),
+                  skyline: tr('سماوي', 'Skyline'),
+                  slumber: tr('حالم', 'Slumber'),
+                  stinson: tr('خفيف', 'Stinson'),
+                  sutro: tr('سينمائي داكن', 'Sutro'),
+                  toaster: tr('محمص', 'Toaster'),
+                  valencia: tr('فالنسيا', 'Valencia'),
+                  vesper: tr('مسائي', 'Vesper'),
+                  walden: tr('مشرق ناعم', 'Walden'),
+                  willow: tr('رمادي ناعم', 'Willow'),
+                  xProII: tr('احترافي', 'X-Pro II'),
+                ),
+              ),
               blurEditor: I18nBlurEditor(bottomNavigationBarText: tr('تمويه', 'Blur'), done: tr('تم', 'Done'), back: tr('رجوع', 'Back')),
             ),
           ),
@@ -1428,8 +1499,15 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                                         ? Text(ov.payload, style: const TextStyle(fontSize: 54))
                                         : Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                            decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
-                                            child: Text(ov.payload, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+                                            decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(10)),
+                                            child: Text(
+                                              ov.payload,
+                                              style: TextStyle(
+                                                color: ov.kind.startsWith('text:') ? Color(int.tryParse(ov.kind.substring(5)) ?? 0xFFFFFFFF) : Colors.white,
+                                                fontSize: 24,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
                                           )),
                               ),
                             ),
@@ -1470,6 +1548,72 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
               ),
             ),
           ),
+          if (_isInlineTextTyping)
+            Positioned.fill(
+              child: Container(
+                color: Colors.black.withValues(alpha: 0.62),
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: () => setState(() => _isInlineTextTyping = false),
+                              child: Text(tr('إلغاء', 'Cancel'), style: const TextStyle(color: Colors.white70, fontSize: 15)),
+                            ),
+                            const Spacer(),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857)),
+                              onPressed: _commitInlineText,
+                              child: Text(tr('تم', 'Done'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: 40,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [Colors.white, Colors.black, const Color(0xFF10B981), const Color(0xFFEF4444), const Color(0xFFFACC15), const Color(0xFF38BDF8)]
+                              .map((c) => GestureDetector(
+                                    onTap: () => setState(() => _inlineTextColor = c),
+                                    child: Container(
+                                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                                      width: _inlineTextColor == c ? 32 : 26,
+                                      height: _inlineTextColor == c ? 32 : 26,
+                                      decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                                    ),
+                                  ))
+                              .toList(),
+                        ),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 24),
+                            child: TextField(
+                              controller: _inlineTextCtrl,
+                              autofocus: true,
+                              textAlign: TextAlign.center,
+                              maxLines: null,
+                              style: TextStyle(color: _inlineTextColor, fontSize: 28, fontWeight: FontWeight.bold),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                hintText: tr('اكتب على الصورة...', 'Type on photo...'),
+                                hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 26),
+                              ),
+                              onSubmitted: (_) => _commitInlineText(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             bottom: 0, left: 0, right: 0,
             child: SafeArea(
@@ -1544,7 +1688,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                             _vidCtrl?.pause();
                             await _bakeOverlaysIfAny();
                             if (!context.mounted) return;
-                            Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: _path.split('/').last, caption: _capCtrl.text.trim(), isVideo: _isVideo, viewOnce: _viewOnce, extraRecipientIds: _extraRecipientIds.toList()));
+                            Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: _path.split('/').last, caption: _capCtrl.text.trim(), isVideo: _isVideo, viewOnce: _viewOnce, extraRecipientIds: _extraRecipientIds.toList(), locationTag: _attachedLocationTag));
                           },
                           child: const Icon(Icons.send_rounded, color: Colors.white),
                         ),
