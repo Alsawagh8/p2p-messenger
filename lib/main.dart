@@ -1289,7 +1289,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               !m.text.startsWith('v=0'))
           .toList();
       for (final m in list) {
-        final idx = _messages.indexWhere((x) => x.id == m.id);
+        final idx = widget.messages.indexWhere((x) => x.id == m.id);
         if (idx < 0) {
           _messages.add(m);
           changed = true;
@@ -3404,7 +3404,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final idx = _messages.indexWhere((m) => m.id == targetId);
         if (idx != -1) {
           final oldM = _messages[idx];
-          _messages[idx] = ChatMessage(
+          widget.messages[idx] = ChatMessage(
             id: oldM.id,
             peerNodeId: oldM.peerNodeId,
             isMe: oldM.isMe,
@@ -3839,6 +3839,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                   isArabic: ar,
                   messages: _messages,
                   onReactToMessage: (msg, emoji) => _sendReactionToPeer(peer, msg, emoji),
+                  onViewOnceOpened: (msgId) async { await _saveLocalData(); await _sendControlSignal(peer, 'VIEW_ONCE_OPENED', {'msgId': msgId}); },
                   onDeleteMessage: (msg, forEveryone) => _deleteMessageAction(peer, msg, forEveryone),
                   disappearHours: _disappearHours[peer.nodeId] ?? 0,
                   onSetDisappearHours: (hrs) => _setDisappearTimer(peer, hrs),
@@ -5590,6 +5591,7 @@ class DirectChatScreen extends StatefulWidget {
   final bool isArabic;
   final List<ChatMessage> messages;
   final Future<void> Function(ChatMessage msg, String? emoji) onReactToMessage;
+  final Future<void> Function(String msgId)? onViewOnceOpened;
   final Future<void> Function(ChatMessage msg, bool forEveryone) onDeleteMessage;
   final int disappearHours;
   final Future<void> Function(int hours) onSetDisappearHours;
@@ -5622,6 +5624,7 @@ class DirectChatScreen extends StatefulWidget {
     required this.isArabic,
     required this.messages,
     required this.onReactToMessage,
+    this.onViewOnceOpened,
     required this.onDeleteMessage,
     this.disappearHours = 0,
     required this.onSetDisappearHours,
@@ -6360,7 +6363,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                         sentTime: _fmtTime(m.timestampMs),
                                         isArabic: ar,
                                         allPeers: const [],
-                                        onForwardToPeer: (_, __, ___) async {},
+                                        onForwardToPeer: (_) async {},
                                         currentReaction: null,
                                         onReact: (_) async {},
                                         onQuickReply: (_) async {},
@@ -6387,7 +6390,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     reaction: m.reaction,
                                   );
                                 }
-                                unawaited(_sendControlSignal(widget.peer, 'VIEW_ONCE_OPENED', {'msgId': m.id}));
+                                if (widget.onViewOnceOpened != null) unawaited(widget.onViewOnceOpened!(m.id));
                                 if (mounted) setState(() {});
                               }
                             },
