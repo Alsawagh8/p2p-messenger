@@ -6799,7 +6799,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                           GestureDetector(
                                             onTap: () {
                                               if (!_scrollCtrl.hasClients) return;
-                                              final revMsgs = peerMsgs.reversed.toList();
+                                              final revMsgs = widget.messages.where((e) => e.peerNodeId == widget.peer.nodeId).toList().reversed.toList();
                                               int targetIdx = -1;
                                               if (quoteTargetId != null) {
                                                 targetIdx = revMsgs.indexWhere((x) => x.id == quoteTargetId);
