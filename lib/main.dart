@@ -820,11 +820,11 @@ class _RichLinkPreviewCardState extends State<_RichLinkPreviewCard> {
               }
             } catch (_) {}
           } else {
-            final mImg = RegExp(r'<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']', caseSensitive: false).firstMatch(rawText)
-                ?? RegExp(r'<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']', caseSensitive: false).firstMatch(rawText);
-            final mTitle = RegExp(r'<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']', caseSensitive: false).firstMatch(rawText)
-                ?? RegExp(r'<title[^>]*>([^<]+)</title>', caseSensitive: false).firstMatch(rawText);
-            final mDesc = RegExp(r'<meta[^>]+(?:property|name)=["']og:description["'][^>]+content=["']([^"']+)["']', caseSensitive: false).firstMatch(rawText);
+            final mImg = RegExp(r"""<meta[^>]+(?:property|name)=["']og:image["'][^>]+content=["']([^"']+)["']""", caseSensitive: false).firstMatch(rawText)
+                ?? RegExp(r"""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:image["']""", caseSensitive: false).firstMatch(rawText);
+            final mTitle = RegExp(r"""<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']""", caseSensitive: false).firstMatch(rawText)
+                ?? RegExp(r"""<title[^>]*>([^<]+)</title>""", caseSensitive: false).firstMatch(rawText);
+            final mDesc = RegExp(r"""<meta[^>]+(?:property|name)=["']og:description["'][^>]+content=["']([^"']+)["']""", caseSensitive: false).firstMatch(rawText);
             if (mImg != null) ogImg = _toHttps(mImg.group(1) ?? '');
             if (mTitle != null) ogTitle = (mTitle.group(1) ?? '').trim();
             if (mDesc != null) ogDesc = (mDesc.group(1) ?? '').trim();
@@ -1329,7 +1329,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
               !m.text.startsWith('v=0'))
           .toList();
       for (final m in list) {
-        final idx = widget.messages.indexWhere((x) => x.id == m.id);
+        final idx = _messages.indexWhere((x) => x.id == m.id);
         if (idx < 0) {
           _messages.add(m);
           changed = true;
@@ -3444,7 +3444,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final idx = _messages.indexWhere((m) => m.id == targetId);
         if (idx != -1) {
           final oldM = _messages[idx];
-          widget.messages[idx] = ChatMessage(
+          _messages[idx] = ChatMessage(
             id: oldM.id,
             peerNodeId: oldM.peerNodeId,
             isMe: oldM.isMe,
