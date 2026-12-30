@@ -90,7 +90,9 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     unawaited(WakelockPlus.enable());
     _ringingIncoming = widget.isIncoming;
     _speakerOn = widget.isVideo;
-    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallAudioRoute', {'speaker': _speakerOn}));
+    if (!widget.isIncoming) {
+      unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallAudioRoute', {'speaker': _speakerOn}));
+    }
 
     WebRtcCallBus.instance.onAnswerFromBanner = () {
       if (!_disposed && _ringingIncoming) {
@@ -435,6 +437,7 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
 
   Future<void> _answerIncomingCall() async {
     unawaited(const MethodChannel('p2p_direct/native').invokeMethod('stopSystemRingtone'));
+    unawaited(const MethodChannel('p2p_direct/native').invokeMethod('setCallAudioRoute', {'speaker': _speakerOn}));
     int waitMs = 0;
     while (_pc == null && !_disposed && waitMs < 2500) {
       await Future.delayed(const Duration(milliseconds: 100));
@@ -506,7 +509,13 @@ class _WebRtcCallScreenState extends State<WebRtcCallScreen> {
     final wasOut = WebRtcCallBus.instance.openedFromBackground;
     WebRtcCallBus.instance.openedFromBackground = false;
     await const MethodChannel('p2p_direct/native').invokeMethod('setCallScreenLockMode', {'enabled': false, 'wasOutside': wasOut});
-    if (mounted) Navigator.of(context).pop();
+    if (mounted && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    } else if (mounted) {
+      Future.delayed(const Duration(milliseconds: 120), () {
+        if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
+      });
+    }
   }
 
   @override

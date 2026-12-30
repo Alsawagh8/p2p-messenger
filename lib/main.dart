@@ -3295,6 +3295,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
 
 
   final Set<String> _handledCallOfferKeys = {};
+  final Set<String> _endedCallIds = {};
   final Map<String, Set<String>> _groupDeliveredMembers = {};
 
   void _handleWebRtcSignal(
@@ -3305,15 +3306,37 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (kind == 'CALL_OFFER') {
       final sentMs = int.tryParse('${data['sentMs'] ?? 0}') ?? 0;
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      if (sentMs > 0 && (nowMs - sentMs) > 15000) return;
+      final rawCallId = (data['callId'] ?? '').toString();
       final sdpRaw = (data['sdp'] ?? '').toString();
-      final offerKey = '${fromId}_${data['callId'] ?? sdpRaw.hashCode}';
+      final offerKey = '${fromId}_${rawCallId.isNotEmpty ? rawCallId : sdpRaw.hashCode}';
+      if (rawCallId.isNotEmpty && _endedCallIds.contains(rawCallId)) return;
+      final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
+      if (sentMs > 0 && (nowMs - sentMs) > 3500) {
+        if (_handledCallOfferKeys.contains(offerKey)) return;
+        _handledCallOfferKeys.add(offerKey);
+        _callLogs.insert(0, CallLogItem(id: '${nowMs}', peerNodeId: peer.nodeId, peerName: peer.name, isVideo: isVidLog, isIncoming: true, isMissed: true, timestampMs: nowMs));
+        unawaited(_saveLocalData());
+        if (mounted) {
+          setState(() {
+            if (_tabIndex != 1) _missedCallsCount++;
+          });
+        }
+        final missedId = 8800 + (peer.nodeId.hashCode.abs() % 500);
+        unawaited(_notifications.show(
+          missedId,
+          peer.name,
+          isVidLog ? tr('📹 مكالمة فيديو فائتة', '📹 Missed video call') : tr('📞 مكالمة صوتية فائتة', '📞 Missed voice call'),
+          const NotificationDetails(
+            android: AndroidNotificationDetails('p2p_missed_calls_v2', 'Missed Calls', importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.call),
+          ),
+        ));
+        return;
+      }
       if (_handledCallOfferKeys.contains(offerKey)) return;
       _handledCallOfferKeys.add(offerKey);
       if (_handledCallOfferKeys.length > 80) {
         _handledCallOfferKeys.remove(_handledCallOfferKeys.first);
       }
-      final isVidLog = (data['video'] == true || data['video'].toString().toLowerCase() == 'true');
       if (WebRtcCallBus.instance.isScreenOpen || GroupCallBus.instance.isScreenOpen) {
         if (WebRtcCallBus.instance.wasAnswered && _incomingCallerPeer?.nodeId != fromId && mounted) {
           unawaited(_sendControlSignal(peer, 'CALL_RING', {'callId': data['callId']}));
@@ -3376,7 +3399,32 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         WebRtcCallBus.instance.isScreenOpen = false;
       }
     } else {
+      if (kind == 'VIEW_ONCE_OPENED') {
+        final targetId = (data['msgId'] ?? '').toString();
+        final idx = _messages.indexWhere((m) => m.id == targetId);
+        if (idx != -1) {
+          final oldM = _messages[idx];
+          _messages[idx] = ChatMessage(
+            id: oldM.id,
+            peerNodeId: oldM.peerNodeId,
+            isMe: oldM.isMe,
+            text: '[VIEWED_ONCE]',
+            fileName: null,
+            filePath: null,
+            timestampMs: oldM.timestampMs,
+            sentToNet: oldM.sentToNet,
+            delivered: oldM.delivered,
+            reaction: oldM.reaction,
+          );
+          _messagesRevision.value++;
+          unawaited(_saveLocalData());
+          if (mounted) setState(() {});
+        }
+        return;
+      }
       if (kind == 'CALL_END') {
+        final endCallId = (data['callId'] ?? '').toString();
+        if (endCallId.isNotEmpty) _endedCallIds.add(endCallId);
         WebRtcCallBus.instance.dispatch(fromId, kind, data);
         final wasOut = WebRtcCallBus.instance.openedFromBackground;
         WebRtcCallBus.instance.openedFromBackground = false;
