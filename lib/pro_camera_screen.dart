@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
@@ -835,6 +836,76 @@ class _ProCameraScreenState extends State<ProCameraScreen> with WidgetsBindingOb
   }
 }
 
+class _StickerShapePainter extends CustomPainter {
+  final String kind;
+  const _StickerShapePainter(this.kind);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = const Color(0xFF10B981)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = const Color(0xFFECFDF5)
+      ..style = PaintingStyle.fill;
+
+    if (kind == 'arrow') {
+      canvas.drawLine(Offset(w * 0.18, h * 0.82), Offset(w * 0.80, h * 0.20), stroke);
+      final p = Path()
+        ..moveTo(w * 0.84, h * 0.16)
+        ..lineTo(w * 0.56, h * 0.20)
+        ..lineTo(w * 0.80, h * 0.44)
+        ..close();
+      canvas.drawPath(p, Paint()..color = const Color(0xFF10B981));
+    } else if (kind == 'circle') {
+      canvas.drawCircle(Offset(w / 2, h / 2), w * 0.38, stroke);
+    } else if (kind == 'box') {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.14, h * 0.14, w * 0.72, h * 0.72), const Radius.circular(14)), stroke);
+    } else if (kind == 'bubble') {
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.10, h * 0.16, w * 0.80, h * 0.54), const Radius.circular(18));
+      canvas.drawRRect(r, fill);
+      canvas.drawRRect(r, stroke);
+      final tail = Path()
+        ..moveTo(w * 0.28, h * 0.70)
+        ..lineTo(w * 0.20, h * 0.88)
+        ..lineTo(w * 0.44, h * 0.70);
+      canvas.drawPath(tail, fill);
+      canvas.drawPath(tail, stroke);
+    } else if (kind == 'cloud') {
+      final path = Path()
+        ..addOval(Rect.fromCircle(center: Offset(w * 0.32, h * 0.48), radius: w * 0.18))
+        ..addOval(Rect.fromCircle(center: Offset(w * 0.50, h * 0.36), radius: w * 0.22))
+        ..addOval(Rect.fromCircle(center: Offset(w * 0.68, h * 0.48), radius: w * 0.18))
+        ..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.22, h * 0.44, w * 0.56, h * 0.24), const Radius.circular(14)));
+      canvas.drawPath(path, fill);
+      canvas.drawPath(path, stroke);
+      canvas.drawCircle(Offset(w * 0.28, h * 0.78), 6, fill);
+      canvas.drawCircle(Offset(w * 0.28, h * 0.78), 6, stroke);
+      canvas.drawCircle(Offset(w * 0.20, h * 0.88), 4, fill);
+      canvas.drawCircle(Offset(w * 0.20, h * 0.88), 4, stroke);
+    } else if (kind == 'clock') {
+      final c = Offset(w / 2, h / 2);
+      final rad = w * 0.40;
+      canvas.drawCircle(c, rad, Paint()..color = Colors.white);
+      canvas.drawCircle(c, rad, stroke);
+      final now = DateTime.now();
+      final minAng = (now.minute / 60.0) * 6.28318 - 1.5708;
+      final hrAng = (((now.hour % 12) + now.minute / 60.0) / 12.0) * 6.28318 - 1.5708;
+      canvas.drawLine(c, Offset(c.dx + rad * 0.50 * math.cos(hrAng), c.dy + rad * 0.50 * math.sin(hrAng)), Paint()..color = const Color(0xFF0F172A)..strokeWidth = 4..strokeCap = StrokeCap.round);
+      canvas.drawLine(c, Offset(c.dx + rad * 0.72 * math.cos(minAng), c.dy + rad * 0.72 * math.sin(minAng)), Paint()..color = const Color(0xFFDC2626)..strokeWidth = 3..strokeCap = StrokeCap.round);
+      canvas.drawCircle(c, 4, Paint()..color = const Color(0xFF047857));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class CapturedMediaReviewScreen extends StatefulWidget {
   final String filePath;
   final bool isVideo;
@@ -895,6 +966,28 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     return '$h12:$mm $suffix';
   }
 
+  Widget _buildStickerWidget(String kind, {double size = 92}) {
+    if (kind == 'time') {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
+        child: Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 17)),
+      );
+    }
+    if (kind == 'location') {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.location_on_rounded, color: Color(0xFF059669), size: 20),
+          const SizedBox(width: 4),
+          Text(tr('موقعي الحالي', 'My Location'), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 14)),
+        ]),
+      );
+    }
+    return SizedBox(width: size, height: size, child: CustomPaint(painter: _StickerShapePainter(kind)));
+  }
+
   Future<void> _showDirectViewOnceSheet() async {
     await showModalBottomSheet(
       context: context,
@@ -907,13 +1000,8 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 62,
-                height: 62,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF047857).withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF059669), width: 2),
-                ),
+                width: 62, height: 62,
+                decoration: BoxDecoration(color: const Color(0xFF047857).withValues(alpha: 0.14), borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF059669), width: 2)),
                 alignment: Alignment.center,
                 child: const Text('1×', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF059669))),
               ),
@@ -993,72 +1081,37 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     );
   }
 
-  Future<void> _openEditor() async {
+  Future<void> _openEditorWithTools(List<SubEditorMode> tools) async {
     if (widget.isVideo) return;
-    const builtInStickers = [
-      'assets/stickers/widget_clock.png',
-      'assets/stickers/widget_location.png',
-      'assets/stickers/shape_arrow.png',
-      'assets/stickers/shape_circle.png',
-      'assets/stickers/shape_box.png',
-      'assets/stickers/shape_bubble.png',
-    ];
+    const stickerKinds = ['time', 'clock', 'location', 'arrow', 'circle', 'box', 'bubble', 'cloud'];
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ProImageEditor.file(
           File(_path),
           configs: ProImageEditorConfigs(
-            mainEditor: const MainEditorConfigs(
-              enableCloseButton: true,
-              tools: [SubEditorMode.paint, SubEditorMode.text, SubEditorMode.sticker, SubEditorMode.cropRotate],
-            ),
+            mainEditor: MainEditorConfigs(enableCloseButton: true, tools: tools),
             stickerEditor: StickerEditorConfigs(
               enabled: true,
               builder: (setLayer, scrollController) => Container(
-                padding: const EdgeInsets.all(14),
+                padding: const EdgeInsets.all(16),
                 decoration: const BoxDecoration(color: Color(0xFF0F172A), borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
                 child: ListView(
                   controller: scrollController,
                   children: [
-                    Text(tr('ملصقات ذكية وأشكال', 'Smart Badges & Shapes'), style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 10),
+                    Text(tr('الوقت والموقع والأشكال والغيوم', 'Time, Location, Shapes & Clouds'), style: const TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 14),
                     Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: [
-                        GestureDetector(
-                          onTap: () => setLayer(WidgetLayer(widget: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
-                            child: Text(_formatNowTime(), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w900, fontSize: 18)),
-                          ))),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-                            child: Text(_formatNowTime(), style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-                          ),
+                      spacing: 14,
+                      runSpacing: 14,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: stickerKinds.map((kind) => GestureDetector(
+                        onTap: () => setLayer(WidgetLayer(widget: _buildStickerWidget(kind, size: 110))),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
+                          child: _buildStickerWidget(kind, size: 58),
                         ),
-                        ...builtInStickers.map((asset) => GestureDetector(
-                          onTap: () => setLayer(WidgetLayer(widget: Image.asset(asset, width: 110, height: 110))),
-                          child: Container(
-                            width: 64,
-                            height: 64,
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14)),
-                            child: Image.asset(asset, fit: BoxFit.contain),
-                          ),
-                        )),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(tr('رموز تعبيرية سريعة', 'Quick Reactions'), style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      children: ['❤️', '😂', '👍', '🔥', '👏', '🤲', '🌹', '⭐', '✅', '❗', '📍', '🎉']
-                          .map((em) => GestureDetector(onTap: () => setLayer(WidgetLayer(widget: Text(em, style: const TextStyle(fontSize: 54)))), child: Text(em, style: const TextStyle(fontSize: 32))))
-                          .toList(),
+                      )).toList(),
                     ),
                   ],
                 ),
@@ -1074,8 +1127,12 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
               ),
               paintEditor: I18nPaintEditor(bottomNavigationBarText: tr('رسم', 'Paint')),
               textEditor: I18nTextEditor(bottomNavigationBarText: tr('نص', 'Text'), inputHintText: tr('اكتب نصاً...', 'Enter text...')),
-              stickerEditor: I18nStickerEditor(bottomNavigationBarText: tr('ملصقات وأشكال', 'Stickers')),
-              cropRotateEditor: I18nCropRotateEditor(bottomNavigationBarText: tr('قص وتدوير', 'Crop')),
+              stickerEditor: I18nStickerEditor(bottomNavigationBarText: tr('ملصقات', 'Stickers')),
+              emojiEditor: I18nEmojiEditor(bottomNavigationBarText: tr('إيموجي', 'Emoji')),
+              cropRotateEditor: I18nCropRotateEditor(bottomNavigationBarText: tr('قص وتدوير', 'Crop/Rotate')),
+              tuneEditor: I18nTuneEditor(bottomNavigationBarText: tr('ضبط', 'Tune')),
+              filterEditor: I18nFilterEditor(bottomNavigationBarText: tr('فلاتر', 'Filter')),
+              blurEditor: I18nBlurEditor(bottomNavigationBarText: tr('تمويه', 'Blur')),
             ),
           ),
           callbacks: ProImageEditorCallbacks(
@@ -1107,6 +1164,22 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     } catch (_) {}
   }
 
+  Widget _topCircleBtn({required IconData icon, required String tip, required VoidCallback onTap}) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 6),
+      child: CircleAvatar(
+        radius: 19,
+        backgroundColor: Colors.black54,
+        child: IconButton(
+          padding: EdgeInsets.zero,
+          icon: Icon(icon, color: Colors.white, size: 19),
+          tooltip: tip,
+          onPressed: onTap,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = _path.split('/').last;
@@ -1134,23 +1207,27 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 child: Row(
                   children: [
-                    CircleAvatar(backgroundColor: Colors.black54, child: IconButton(icon: const Icon(Icons.close_rounded, color: Colors.white), onPressed: () => Navigator.of(context).pop())),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(24), border: Border.all(color: Colors.white24)),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (!widget.isVideo)
-                            IconButton(icon: const Icon(Icons.auto_fix_high_rounded, color: Colors.white, size: 21), tooltip: tr('رسم ونص وملصقات', 'Draw, Text & Stickers'), onPressed: _openEditor),
-                          IconButton(icon: const Icon(Icons.download_rounded, color: Colors.white, size: 21), tooltip: tr('حفظ في الجهاز', 'Save to Device'), onPressed: _saveCopyToDevice),
-                        ],
+                    CircleAvatar(
+                      radius: 19,
+                      backgroundColor: Colors.black54,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.close_rounded, color: Colors.white, size: 20),
+                        onPressed: () => Navigator.of(context).pop(),
                       ),
                     ),
+                    const Spacer(),
+                    if (!widget.isVideo) ...[
+                      _topCircleBtn(icon: Icons.edit_rounded, tip: tr('رسم بالقلم', 'Draw'), onTap: () => _openEditorWithTools(const [SubEditorMode.paint])),
+                      _topCircleBtn(icon: Icons.title_rounded, tip: tr('إضافة نص', 'Text'), onTap: () => _openEditorWithTools(const [SubEditorMode.text])),
+                      _topCircleBtn(icon: Icons.sticky_note_2_outlined, tip: tr('ملصقات وأشكال', 'Stickers & Shapes'), onTap: () => _openEditorWithTools(const [SubEditorMode.sticker])),
+                      _topCircleBtn(icon: Icons.emoji_emotions_outlined, tip: tr('إيموجي', 'Emoji'), onTap: () => _openEditorWithTools(const [SubEditorMode.emoji])),
+                      _topCircleBtn(icon: Icons.tune_rounded, tip: tr('قص وتدوير وتعديل', 'Crop, Rotate & Tune'), onTap: () => _openEditorWithTools(const [SubEditorMode.cropRotate, SubEditorMode.tune, SubEditorMode.filter, SubEditorMode.blur])),
+                    ],
+                    _topCircleBtn(icon: Icons.download_rounded, tip: tr('تحميل في الجهاز', 'Download'), onTap: _saveCopyToDevice),
                   ],
                 ),
               ),
