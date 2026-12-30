@@ -5896,7 +5896,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             await for (final ent in d.list(followLinks: false)) {
               if (ent is File) {
                 final low = ent.path.toLowerCase();
-                if (low.endsWith('.webp') || low.endsWith('.png')) {
+                if ((low.endsWith('.webp') || low.endsWith('.png')) && ent.lengthSync() > 1500) {
                   foundStickers.add(ent);
                 }
               }
