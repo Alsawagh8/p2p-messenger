@@ -1260,29 +1260,144 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                       GridView.builder(
                         padding: const EdgeInsets.all(14),
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 4, mainAxisSpacing: 12, crossAxisSpacing: 12),
-                        itemCount: customPaths.length + 1,
+                        itemCount: customPaths.length + 2,
                         itemBuilder: (_, i) {
                           if (i == 0) {
                             return GestureDetector(
                               onTap: () async {
-                                final pick = await FilePicker.platform.pickFiles(type: FileType.image);
-                                if (pick != null && pick.files.single.path != null) {
+                                final pick = await FilePicker.platform.pickFiles(type: FileType.image, allowMultiple: true);
+                                if (pick != null && pick.files.isNotEmpty) {
                                   final appDir = await getApplicationDocumentsDirectory();
                                   final stDir = Directory('${appDir.path}/custom_stickers');
                                   if (!await stDir.exists()) await stDir.create(recursive: true);
-                                  final saved = await File(pick.files.single.path!).copy('${stDir.path}/st_${DateTime.now().millisecondsSinceEpoch}.png');
-                                  customPaths.insert(0, saved.path);
+                                  int idx = 0;
+                                  for (final f in pick.files) {
+                                    if (f.path != null && File(f.path!).existsSync()) {
+                                      final saved = await File(f.path!).copy('${stDir.path}/st_${DateTime.now().millisecondsSinceEpoch}_${idx++}.png');
+                                      customPaths.insert(0, saved.path);
+                                    }
+                                  }
                                   await prefs.setStringList('direct_custom_stickers_v1', customPaths);
                                   setSState(() {});
                                 }
                               },
                               child: Container(
                                 decoration: BoxDecoration(color: const Color(0xFF047857).withValues(alpha: 0.25), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF10B981), width: 1.6)),
-                                child: const Icon(Icons.add_rounded, color: Color(0xFF34D399), size: 34),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.add_photo_alternate_rounded, color: Color(0xFF34D399), size: 28),
+                                    const SizedBox(height: 3),
+                                    Text(tr('استيراد حزمة', 'Import Pack'), style: const TextStyle(color: Color(0xFF6EE7B7), fontSize: 10.5, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+                                  ],
+                                ),
                               ),
                             );
                           }
-                          final p = customPaths[i - 1];
+                          if (i == 1) {
+                            return GestureDetector(
+                              onTap: () async {
+                                final pick = await FilePicker.platform.pickFiles(type: FileType.image);
+                                if (pick == null || pick.files.single.path == null) return;
+                                final srcPath = pick.files.single.path!;
+                                if (!ctx.mounted) return;
+                                final capCtrl = TextEditingController();
+                                final caption = await showDialog<String>(
+                                  context: ctx,
+                                  builder: (dCtx) => AlertDialog(
+                                    backgroundColor: const Color(0xFF111827),
+                                    title: Text(tr('إنشاء ملصق ريأكشن مع نص', 'Create Meme Sticker'), style: const TextStyle(color: Colors.white, fontSize: 16)),
+                                    content: TextField(
+                                      controller: capCtrl,
+                                      autofocus: true,
+                                      style: const TextStyle(color: Colors.white),
+                                      decoration: InputDecoration(
+                                        hintText: tr('مثال: والله إنك كفو / روق / مقضية...', 'e.g. Reaction caption...'),
+                                        hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr('إلغاء', 'Cancel'))),
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+                                        onPressed: () => Navigator.pop(dCtx, capCtrl.text.trim()),
+                                        child: Text(tr('إنشاء وحفظ', 'Create')),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (caption == null) return;
+                                final appDir = await getApplicationDocumentsDirectory();
+                                final stDir = Directory('${appDir.path}/custom_stickers');
+                                if (!await stDir.exists()) await stDir.create(recursive: true);
+                                final outFile = File('${stDir.path}/meme_${DateTime.now().millisecondsSinceEpoch}.png');
+                                try {
+                                  final rawBytes = await File(srcPath).readAsBytes();
+                                  final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 320, targetHeight: 320);
+                                  final frame = await codec.getNextFrame();
+                                  final img = frame.image;
+                                  final w = img.width.toDouble();
+                                  final h = img.height.toDouble();
+                                  final recorder = ui.PictureRecorder();
+                                  final canvas = Canvas(recorder);
+                                  final rrect = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, w, h), const Radius.circular(28));
+                                  canvas.clipRRect(rrect);
+                                  canvas.drawImage(img, Offset.zero, Paint());
+                                  if (caption.isNotEmpty) {
+                                    final strokeTp = TextPainter(
+                                      text: TextSpan(
+                                        text: caption,
+                                        style: TextStyle(
+                                          fontSize: (w * 0.13).clamp(18.0, 36.0),
+                                          fontWeight: FontWeight.w900,
+                                          foreground: Paint()..style = PaintingStyle.stroke..strokeWidth = 4.5..color = Colors.black,
+                                        ),
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      textDirection: TextDirection.rtl,
+                                    )..layout(maxWidth: w - 16);
+                                    final fillTp = TextPainter(
+                                      text: TextSpan(
+                                        text: caption,
+                                        style: TextStyle(
+                                          fontSize: (w * 0.13).clamp(18.0, 36.0),
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      textDirection: TextDirection.rtl,
+                                    )..layout(maxWidth: w - 16);
+                                    final dx = (w - fillTp.width) / 2;
+                                    final dy = h - fillTp.height - 10;
+                                    strokeTp.paint(canvas, Offset(dx, dy));
+                                    fillTp.paint(canvas, Offset(dx, dy));
+                                  }
+                                  final pic = recorder.endRecording();
+                                  final rendered = await pic.toImage(img.width, img.height);
+                                  final pngData = await rendered.toByteData(format: ui.ImageByteFormat.png);
+                                  if (pngData != null) {
+                                    await outFile.writeAsBytes(pngData.buffer.asUint8List());
+                                    customPaths.insert(0, outFile.path);
+                                    await prefs.setStringList('direct_custom_stickers_v1', customPaths);
+                                    setSState(() {});
+                                  }
+                                } catch (_) {}
+                              },
+                              child: Container(
+                                decoration: BoxDecoration(color: const Color(0xFF1D4ED8).withValues(alpha: 0.25), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF60A5FA), width: 1.6)),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.auto_fix_high_rounded, color: Color(0xFF93C5FD), size: 28),
+                                    const SizedBox(height: 3),
+                                    Text(tr('إنشاء ملصق', 'Create Sticker'), style: const TextStyle(color: Color(0xFFBFDBFE), fontSize: 10.5, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }
+                          final p = customPaths[i - 2];
                           return GestureDetector(
                             onTap: () {
                               Navigator.pop(ctx);
@@ -1301,7 +1416,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                                 ),
                               );
                               if (del == true) {
-                                customPaths.removeAt(i - 1);
+                                customPaths.removeAt(i - 2);
                                 await prefs.setStringList('direct_custom_stickers_v1', customPaths);
                                 try { await File(p).delete(); } catch (_) {}
                                 setSState(() {});
