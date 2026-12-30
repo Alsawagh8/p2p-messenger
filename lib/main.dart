@@ -5883,6 +5883,118 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }
 
   Future<void> _handleAddStickerFromSource(bool fromWhatsApp) async {
+    if (fromWhatsApp && Platform.isAndroid) {
+      final waDirs = [
+        Directory('/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Stickers'),
+        Directory('/storage/emulated/0/WhatsApp/Media/WhatsApp Stickers'),
+        Directory('/storage/emulated/0/Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Stickers'),
+      ];
+      final foundStickers = <File>[];
+      for (final d in waDirs) {
+        try {
+          if (await d.exists()) {
+            await for (final ent in d.list(followLinks: false)) {
+              if (ent is File) {
+                final low = ent.path.toLowerCase();
+                if (low.endsWith('.webp') || low.endsWith('.png')) {
+                  foundStickers.add(ent);
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (foundStickers.isNotEmpty && mounted) {
+        foundStickers.sort((a, b) => b.lastModifiedSync().compareTo(a.lastModifiedSync()));
+        final selected = <String>{};
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: const Color(0xFF111827),
+          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+          builder: (wCtx) => StatefulBuilder(
+            builder: (wCtx, setWState) => SizedBox(
+              height: MediaQuery.of(context).size.height * 0.62,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(tr('ملصقات واتساب (${foundStickers.length})', 'WhatsApp Stickers (${foundStickers.length})'),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                        TextButton(
+                          onPressed: () {
+                            setWState(() {
+                              if (selected.length == foundStickers.length) {
+                                selected.clear();
+                              } else {
+                                selected.addAll(foundStickers.map((e) => e.path));
+                              }
+                            });
+                          },
+                          child: Text(selected.length == foundStickers.length ? tr('إلغاء الكل', 'Clear') : tr('تحديد الكل', 'Select All')),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: GridView.builder(
+                      padding: const EdgeInsets.all(10),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 5, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                      itemCount: foundStickers.length,
+                      itemBuilder: (_, i) {
+                        final f = foundStickers[i];
+                        final isSel = selected.contains(f.path);
+                        return GestureDetector(
+                          onTap: () => setWState(() => isSel ? selected.remove(f.path) : selected.add(f.path)),
+                          child: Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: isSel ? const Color(0xFF059669).withValues(alpha: 0.35) : const Color(0xFF1E293B),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: isSel ? const Color(0xFF10B981) : Colors.transparent, width: 2),
+                            ),
+                            child: Image.file(f, fit: BoxFit.contain),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669), padding: const EdgeInsets.symmetric(vertical: 12)),
+                        onPressed: selected.isEmpty ? null : () async {
+                          final prefs = await SharedPreferences.getInstance();
+                          final list = List<String>.from(prefs.getStringList('direct_custom_stickers_v1') ?? []);
+                          final appDir = await getApplicationDocumentsDirectory();
+                          final stDir = Directory('${appDir.path}/custom_stickers');
+                          if (!await stDir.exists()) await stDir.create(recursive: true);
+                          int idx = 0;
+                          for (final sp in selected) {
+                            final out = await File(sp).copy('${stDir.path}/wa_${DateTime.now().millisecondsSinceEpoch}_${idx++}.webp');
+                            list.insert(0, out.path);
+                          }
+                          await prefs.setStringList('direct_custom_stickers_v1', list);
+                          if (mounted) setState(() => _chatCustomStickers = list);
+                          if (wCtx.mounted) Navigator.pop(wCtx);
+                        },
+                        child: Text(tr('إضافة المحدد (${selected.length})', 'Add Selected (${selected.length})'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        return;
+      }
+    }
     final res = await FilePicker.platform.pickFiles(
       type: fromWhatsApp ? FileType.any : FileType.custom,
       allowedExtensions: fromWhatsApp ? null : ['png', 'jpg', 'jpeg', 'webp', 'zip', 'wastickers'],
@@ -7702,10 +7814,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                   if (_showStickerTray) ...[
                     const SizedBox(height: 8),
                     Container(
-                      height: 270,
+                      height: 235,
                       decoration: BoxDecoration(
                         color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
                       ),
                       child: Column(
@@ -7719,11 +7831,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               ];
                               final totalCount = _chatCustomStickers.length + builtInAssets.length;
                               return GridView.builder(
-                                padding: const EdgeInsets.all(10),
+                                padding: const EdgeInsets.all(8),
                                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 4,
-                                  mainAxisSpacing: 10,
-                                  crossAxisSpacing: 10,
+                                  crossAxisCount: 5,
+                                  mainAxisSpacing: 6,
+                                  crossAxisSpacing: 6,
                                 ),
                                 itemCount: totalCount,
                                 itemBuilder: (_, idx) {
@@ -7778,7 +7890,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                             }),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               border: Border(top: BorderSide(color: Colors.grey.withValues(alpha: 0.2))),
                             ),
@@ -7789,19 +7901,23 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                   style: TextButton.styleFrom(
                                     backgroundColor: const Color(0xFF059669).withValues(alpha: 0.14),
                                     foregroundColor: const Color(0xFF059669),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                   ),
                                   onPressed: _handleCreateMemeStickerInChat,
-                                  icon: const Icon(Icons.add_circle_outline_rounded, size: 19),
-                                  label: Text(tr('إنشاء ملصق', 'Create Sticker'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                  icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
+                                  label: Text(tr('إنشاء ملصق', 'Create Sticker'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
                                 ),
                                 TextButton.icon(
                                   style: TextButton.styleFrom(
                                     backgroundColor: const Color(0xFF1D4ED8).withValues(alpha: 0.14),
                                     foregroundColor: const Color(0xFF1D4ED8),
-                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                    minimumSize: const Size(0, 30),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                   ),
                                   onPressed: () {
                                     showModalBottomSheet<void>(
@@ -7833,8 +7949,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                       ),
                                     );
                                   },
-                                  icon: const Icon(Icons.add_rounded, size: 20),
-                                  label: Text(tr('إضافة ملصق', 'Add Sticker'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5)),
+                                  icon: const Icon(Icons.add_rounded, size: 16),
+                                  label: Text(tr('إضافة ملصق', 'Add Sticker'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11.5)),
                                 ),
                               ],
                             ),
