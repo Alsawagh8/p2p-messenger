@@ -472,7 +472,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.1.4_268)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.2.0_269)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1401,7 +1401,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final allowed = await _nativeCh.invokeMethod<bool>('canUseFullScreenIntent') ?? true;
       if (!allowed && mounted) {
         final prefs = await SharedPreferences.getInstance();
-        const currentBuildTag = '268';
+        const currentBuildTag = '269';
         if (prefs.getString('fsi_prompt_build') != currentBuildTag) {
           await prefs.setString('fsi_prompt_build', currentBuildTag);
           if (mounted) {
@@ -1779,7 +1779,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.1.4_268';
+      const currentVerTag = 'v6.2.0_269';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5083,7 +5083,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.1.4');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.2.0');
                     },
                   ),
                   IconButton(
@@ -5221,7 +5221,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.1.4 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.2.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5240,7 +5240,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.1.4)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.2.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -5654,6 +5654,77 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
   }
 
   final _msgCtrl = TextEditingController();
+  ChatMessage? _replyingToMsg;
+
+  Future<void> _showMediaSendOptionsDialog({required String filePath, required String fileName}) async {
+    final ar = widget.isArabic;
+    final capCtrl = TextEditingController(text: _msgCtrl.text.trim());
+    bool viewOnce = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          title: Text(tr('إرسال وسائط', 'Send Media')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: capCtrl,
+                decoration: InputDecoration(
+                  hintText: tr('أضف تعليقاً (اختياري)...', 'Add a caption (optional)...'),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => setDState(() => viewOnce = !viewOnce),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: viewOnce ? const Color(0xFF059669).withValues(alpha: 0.14) : Colors.grey.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: viewOnce ? const Color(0xFF059669) : Colors.grey.shade400),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        viewOnce ? Icons.looks_one_rounded : Icons.looks_one_outlined,
+                        color: viewOnce ? const Color(0xFF059669) : null,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          tr('المشاهدة لمرة واحدة ثم تختفي', 'View once then disappear'),
+                          style: TextStyle(fontWeight: FontWeight.w600, color: viewOnce ? const Color(0xFF059669) : null),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(tr('إلغاء', 'Cancel'))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF047857), foregroundColor: Colors.white),
+              onPressed: () => Navigator.pop(dCtx, true),
+              child: Text(tr('إرسال', 'Send')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      final cap = capCtrl.text.trim();
+      final finalTxt = viewOnce ? (cap.isEmpty ? '[VIEW_ONCE]' : '[VIEW_ONCE] $cap') : cap;
+      _msgCtrl.clear();
+      await widget.onSend(finalTxt, fileName: fileName, filePath: filePath);
+      if (mounted) setState(() {});
+      _jumpToLatest();
+    }
+  }
   final _scrollCtrl = ScrollController();
   final _recorder = AudioRecorder();
   final _picker = ImagePicker();
@@ -6176,7 +6247,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               itemCount: chatMsgs.length,
               itemBuilder: (ctx, i) {
                 final m = chatMsgs[i];
-                final fileExists = _fastFileExists(m.filePath);
+                final isViewOnce = m.text.startsWith('[VIEW_ONCE]');
+                final isViewedOnce = m.text.startsWith('[VIEWED_ONCE]');
+                final fileExists = !isViewOnce && !isViewedOnce && _fastFileExists(m.filePath);
                 final hasValidImage = m.isImage && fileExists;
                 final hasValidAudio = m.isAudio && fileExists;
 
@@ -6187,6 +6260,13 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       : AlignmentDirectional.centerStart,
                   child: GestureDetector(
                     onLongPress: () => _showBubbleReactionBar(m),
+                    onHorizontalDragEnd: (details) {
+                      final vx = details.primaryVelocity ?? 0;
+                      final triggered = ar ? (vx > 240) : (vx < -240);
+                      if (triggered) {
+                        setState(() => _replyingToMsg = m);
+                      }
+                    },
                     child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: (hasValidImage || m.isVideo)
@@ -6237,7 +6317,98 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               ),
                             ),
                           ),
-                        if (hasValidImage)
+                        if (isViewedOnce)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.visibility_off_rounded, size: 18, color: Colors.grey.shade600),
+                                const SizedBox(width: 8),
+                                Text(
+                                  tr('تمت المشاهدة', 'Opened'),
+                                  style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey.shade600, fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          )
+                        else if (isViewOnce)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () async {
+                              if (m.isMe) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(duration: const Duration(seconds: 2), content: Text(tr('لا يمكنك فتح وسائط العرض لمرة واحدة التي أرسلتها', 'You cannot open your own View Once media'))),
+                                );
+                                return;
+                              }
+                              final pStr = m.filePath ?? '';
+                              if (pStr.isEmpty || !File(pStr).existsSync()) return;
+                              await const MethodChannel('p2p_direct/native').invokeMethod('setSecureScreen', {'secure': true});
+                              try {
+                                if (m.isVideo) {
+                                  await OpenFilex.open(pStr);
+                                  await Future.delayed(const Duration(seconds: 2));
+                                } else if (mounted) {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => FullscreenImageViewer(
+                                        heroTag: 'vo_${m.id}',
+                                        imagePath: pStr,
+                                        senderName: widget.peer.name,
+                                        sentTime: _fmtTime(m.timestampMs),
+                                        isArabic: ar,
+                                        allPeers: const [],
+                                        onForwardToPeer: (_, __, ___) async {},
+                                        currentReaction: null,
+                                        onReact: (_) async {},
+                                        onQuickReply: (_) async {},
+                                        onSendEdited: (_) async {},
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } finally {
+                                await const MethodChannel('p2p_direct/native').invokeMethod('setSecureScreen', {'secure': false});
+                                try { if (File(pStr).existsSync()) await File(pStr).delete(); } catch (_) {}
+                                final idx = _messages.indexWhere((x) => x.id == m.id);
+                                if (idx != -1) {
+                                  _messages[idx] = ChatMessage(
+                                    id: m.id,
+                                    peerNodeId: m.peerNodeId,
+                                    isMe: m.isMe,
+                                    text: '[VIEWED_ONCE]',
+                                    fileName: null,
+                                    filePath: null,
+                                    timestampMs: m.timestampMs,
+                                    sentToNet: m.sentToNet,
+                                    delivered: m.delivered,
+                                    reaction: m.reaction,
+                                  );
+                                }
+                                unawaited(_sendControlSignal(widget.peer, 'VIEW_ONCE_OPENED', {'msgId': m.id}));
+                                if (mounted) setState(() {});
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.looks_one_rounded, color: Color(0xFF059669), size: 22),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    m.isVideo
+                                        ? tr('فيديو للعرض مرة واحدة', 'View once video')
+                                        : tr('صورة للعرض مرة واحدة', 'View once photo'),
+                                    style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else if (hasValidImage)
                           GestureDetector(
                             onTap: () => Navigator.push(
                               context,
@@ -6660,6 +6831,48 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
               ),
               child: Row(
                 children: [
+                  if (_replyingToMsg != null)
+                    Expanded(
+                      child: Container(
+                        margin: const EdgeInsetsDirectional.only(end: 6),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF059669).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: BorderDirectional(start: BorderSide(color: const Color(0xFF059669), width: 3)),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _replyingToMsg!.isMe ? tr('الرد على نفسك', 'Replying to yourself') : tr('الرد على ${widget.peer.name}', 'Replying to ${widget.peer.name}'),
+                                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF059669)),
+                                  ),
+                                  Text(
+                                    _replyingToMsg!.isImage
+                                        ? tr('📷 صورة', '📷 Photo')
+                                        : (_replyingToMsg!.isVideo ? tr('🎬 فيديو', '🎬 Video') : (_replyingToMsg!.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice') : _replyingToMsg!.text)),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => setState(() => _replyingToMsg = null),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   // 1. Attachment (+) button
                   IconButton(
                     icon: Icon(Icons.add_circle_outline_rounded,
@@ -6688,12 +6901,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.image);
                                     if (res != null && res.files.single.path != null) {
-                                      await widget.onSend(_msgCtrl.text.trim(),
-                                          fileName: res.files.single.name,
-                                          filePath: res.files.single.path);
-                                      _msgCtrl.clear();
-                                      setState(() {});
-                                      _jumpToLatest();
+                                      await _showMediaSendOptionsDialog(
+                                        filePath: res.files.single.path!,
+                                        fileName: res.files.single.name,
+                                      );
                                     }
                                   },
                                 ),
@@ -6708,12 +6919,10 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     Navigator.pop(ctx);
                                     final res = await FilePicker.platform.pickFiles(type: FileType.video);
                                     if (res != null && res.files.single.path != null) {
-                                      await widget.onSend(_msgCtrl.text.trim(),
-                                          fileName: res.files.single.name,
-                                          filePath: res.files.single.path);
-                                      _msgCtrl.clear();
-                                      setState(() {});
-                                      _jumpToLatest();
+                                      await _showMediaSendOptionsDialog(
+                                        filePath: res.files.single.path!,
+                                        fileName: res.files.single.name,
+                                      );
                                     }
                                   },
                                 ),
@@ -6875,8 +7084,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                         onPressed: () async {
                           final t = _msgCtrl.text.trim();
                           if (t.isEmpty) return;
+                          final rep = _replyingToMsg;
                           _msgCtrl.clear();
-                          await widget.onSend(t);
+                          setState(() => _replyingToMsg = null);
+                          String payloadText = t;
+                          if (rep != null) {
+                            final who = rep.isMe ? tr('أنت', 'You') : widget.peer.name;
+                            final preview = rep.text.startsWith('[VIEW_ONCE]') || rep.text.startsWith('[VIEWED_ONCE]')
+                                ? tr('وسائط للعرض مرة واحدة', 'View once media')
+                                : (rep.isImage
+                                    ? tr('📷 صورة', '📷 Photo')
+                                    : (rep.isVideo
+                                        ? tr('🎬 فيديو', '🎬 Video')
+                                        : (rep.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice message') : rep.text)));
+                            payloadText = '↩️ $who: $preview\n$t';
+                          }
+                          await widget.onSend(payloadText);
                           setState(() {});
                           _jumpToLatest();
                         },
