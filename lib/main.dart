@@ -4868,7 +4868,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
 
         final ageOk = !isScheduled || (now - m.timestampMs) > 3600000;
-        final needsRecompress = (m.isImage && len > 140 * 1024) || (m.isVideo && len > 2500 * 1024);
+        final needsRecompress = (m.isImage && len > 140 * 1024) || (m.isVideo && len > 24 * 1024 * 1024);
         if (ageOk && (m.isImage || m.isVideo) && ((!fp.endsWith('_u.webp') && !fp.endsWith('_av1.mp4')) || needsRecompress)) {
           final res = await _nativeCh.invokeMapMethod<String, dynamic>('compressMediaUltra', {
             'path': fp,
@@ -5826,7 +5826,23 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
     } catch (_) {}
   }
 
+  bool _isStickerAlreadyAdded(String path) {
+    try {
+      final f = File(path);
+      if (!f.existsSync()) return false;
+      final targetLen = f.lengthSync();
+      for (final p in _chatCustomStickers) {
+        if (p == path) return true;
+        final cf = File(p);
+        if (cf.existsSync() && cf.lengthSync() == targetLen) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   void _openReceivedStickerPreview(String stickerPath) {
+    if (!_stickersLoaded) unawaited(_loadChatCustomStickers());
+    final alreadyAdded = _isStickerAlreadyAdded(stickerPath);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: const Color(0xFF111827),
@@ -5849,17 +5865,22 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF059669),
+                    backgroundColor: alreadyAdded ? const Color(0xFF334155) : const Color(0xFF059669),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 13),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  onPressed: () {
-                    Navigator.pop(sCtx);
-                    _saveFileToMyStickers(stickerPath);
-                  },
-                  icon: const Icon(Icons.add_circle_outline_rounded, size: 21),
-                  label: Text(tr('إضافة إلى ملصقاتي', 'Add to My Stickers'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                  onPressed: alreadyAdded
+                      ? null
+                      : () {
+                          Navigator.pop(sCtx);
+                          _saveFileToMyStickers(stickerPath);
+                        },
+                  icon: Icon(alreadyAdded ? Icons.check_circle_rounded : Icons.add_circle_outline_rounded, size: 21),
+                  label: Text(
+                    alreadyAdded ? tr('تمت إضافته ✓', 'Already Added ✓') : tr('إضافة إلى ملصقاتي', 'Add to My Stickers'),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
             ],
@@ -5876,8 +5897,27 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       if (isAsset) {
         final bd = await rootBundle.load(path);
         await File(outPath).writeAsBytes(bd.buffer.asUint8List());
+        final prefs = await SharedPreferences.getInstance();
+        final list = List<String>.from(prefs.getStringList('direct_custom_stickers_v1') ?? []);
+        final stDir = Directory('${appDir.path}/custom_stickers');
+        if (!await stDir.exists()) await stDir.create(recursive: true);
+        final tagName = path.split('/').last;
+        final cachedAsset = File('${stDir.path}/fav_$tagName');
+        if (!await cachedAsset.exists()) {
+          await cachedAsset.writeAsBytes(bd.buffer.asUint8List());
+        }
+        list.remove(cachedAsset.path);
+        list.insert(0, cachedAsset.path);
+        await prefs.setStringList('direct_custom_stickers_v1', list);
+        if (mounted) setState(() => _chatCustomStickers = list);
       } else {
         await File(path).copy(outPath);
+        final prefs = await SharedPreferences.getInstance();
+        final list = List<String>.from(prefs.getStringList('direct_custom_stickers_v1') ?? []);
+        list.remove(path);
+        list.insert(0, path);
+        await prefs.setStringList('direct_custom_stickers_v1', list);
+        if (mounted) setState(() => _chatCustomStickers = list);
       }
       await widget.onSend('', fileName: 'sticker_${DateTime.now().millisecondsSinceEpoch}.png', filePath: outPath);
       if (mounted) setState(() {});
@@ -6217,17 +6257,52 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 color: const Color(0xFF1E293B),
                 borderRadius: BorderRadius.circular(20),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _openForwardMessagePicker(m);
-                    },
-                    icon: const Icon(Icons.forward_rounded, color: Color(0xFF38BDF8), size: 19),
-                    label: Text(widget.isArabic ? 'تحويل' : 'Forward', style: const TextStyle(color: Color(0xFF38BDF8))),
-                  ),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Builder(builder: (_) {
+                      var copyText = m.text;
+                      copyText = copyText.replaceAll(RegExp(r'^\[GRP:[^\]]+\]\s*'), '');
+                      copyText = copyText.replaceAll(RegExp(r'^\[SENDER:[^\]]+\]\s*'), '');
+                      if (copyText.startsWith('↩️ ') && copyText.contains('\n')) {
+                        copyText = copyText.substring(copyText.indexOf('\n') + 1);
+                      }
+                      copyText = copyText.replaceAll(RegExp(r'\[LOC:[^\]]+\]'), '').replaceAll('[VIEW_ONCE]', '').replaceAll('[VIEWED_ONCE]', '').trim();
+                      if (copyText.isEmpty) return const SizedBox.shrink();
+                      return Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () async {
+                              Navigator.pop(ctx);
+                              await Clipboard.setData(ClipboardData(text: copyText));
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(widget.isArabic ? '✅ تم نسخ النص' : '✅ Text copied'),
+                                    backgroundColor: const Color(0xFF059669),
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.copy_rounded, color: Color(0xFF34D399), size: 19),
+                            label: Text(widget.isArabic ? 'نسخ' : 'Copy', style: const TextStyle(color: Color(0xFF34D399))),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                      );
+                    }),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _openForwardMessagePicker(m);
+                      },
+                      icon: const Icon(Icons.forward_rounded, color: Color(0xFF38BDF8), size: 19),
+                      label: Text(widget.isArabic ? 'تحويل' : 'Forward', style: const TextStyle(color: Color(0xFF38BDF8))),
+                    ),
                   const SizedBox(width: 4),
                   TextButton.icon(
                     onPressed: () async {
@@ -6250,7 +6325,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       label: Text(widget.isArabic ? 'حذف لدى الجميع' : 'Delete for everyone', style: const TextStyle(color: Colors.redAccent)),
                     ),
                   ],
-                ],
+                  ],
+                ),
               ),
             ),
           ],
