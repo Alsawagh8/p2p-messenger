@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'dart:math' as math;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
@@ -906,6 +907,91 @@ class _StickerShapePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
+class _StickerShapePainter extends CustomPainter {
+  final String kind;
+  const _StickerShapePainter(this.kind);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = const Color(0xFF10B981)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.0
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()
+      ..color = const Color(0xFFECFDF5)
+      ..style = PaintingStyle.fill;
+
+    if (kind == 'arrow') {
+      canvas.drawLine(Offset(w * 0.20, h * 0.80), Offset(w * 0.78, h * 0.22), stroke);
+      final p = Path()
+        ..moveTo(w * 0.82, h * 0.18)
+        ..lineTo(w * 0.56, h * 0.22)
+        ..lineTo(w * 0.78, h * 0.44)
+        ..close();
+      canvas.drawPath(p, Paint()..color = const Color(0xFF10B981));
+    } else if (kind == 'circle') {
+      canvas.drawCircle(Offset(w / 2, h / 2), w * 0.38, stroke);
+    } else if (kind == 'box') {
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.15, h * 0.15, w * 0.70, h * 0.70), const Radius.circular(14)), stroke);
+    } else if (kind == 'bubble') {
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.10, h * 0.16, w * 0.80, h * 0.54), const Radius.circular(18));
+      canvas.drawRRect(r, fill);
+      canvas.drawRRect(r, stroke);
+      final tail = Path()
+        ..moveTo(w * 0.28, h * 0.70)
+        ..lineTo(w * 0.20, h * 0.88)
+        ..lineTo(w * 0.44, h * 0.70);
+      canvas.drawPath(tail, fill);
+      canvas.drawPath(tail, stroke);
+    } else if (kind == 'cloud') {
+      final path = Path()
+        ..addOval(Rect.fromCircle(center: Offset(w * 0.32, h * 0.48), radius: w * 0.18))
+        ..addOval(Rect.fromCircle(center: Offset(w * 0.50, h * 0.36), radius: w * 0.22))
+        ..addOval(Rect.fromCircle(center: Offset(w * 0.68, h * 0.48), radius: w * 0.18))
+        ..addRRect(RRect.fromRectAndRadius(Rect.fromLTWH(w * 0.22, h * 0.44, w * 0.56, h * 0.24), const Radius.circular(14)));
+      canvas.drawPath(path, fill);
+      canvas.drawPath(path, stroke);
+      canvas.drawCircle(Offset(w * 0.28, h * 0.78), 5.5, fill);
+      canvas.drawCircle(Offset(w * 0.28, h * 0.78), 5.5, stroke);
+      canvas.drawCircle(Offset(w * 0.20, h * 0.88), 3.5, fill);
+      canvas.drawCircle(Offset(w * 0.20, h * 0.88), 3.5, stroke);
+    } else if (kind == 'clock') {
+      final c = Offset(w / 2, h / 2);
+      final rad = w * 0.42;
+      canvas.drawCircle(c, rad, Paint()..color = Colors.white);
+      canvas.drawCircle(c, rad, stroke);
+      for (int i = 0; i < 12; i++) {
+        final a = (i * 30.0) * 3.14159265 / 180.0 - 1.5707963;
+        final p1 = Offset(c.dx + rad * 0.78 * math.cos(a), c.dy + rad * 0.78 * math.sin(a));
+        final p2 = Offset(c.dx + rad * 0.90 * math.cos(a), c.dy + rad * 0.90 * math.sin(a));
+        canvas.drawLine(p1, p2, Paint()..color = const Color(0xFF0F172A)..strokeWidth = (i % 3 == 0 ? 3.2 : 1.8));
+      }
+      final now = DateTime.now();
+      final minAng = (now.minute / 60.0) * 6.2831853 - 1.5707963;
+      final hrAng = (((now.hour % 12) + now.minute / 60.0) / 12.0) * 6.2831853 - 1.5707963;
+      canvas.drawLine(c, Offset(c.dx + rad * 0.48 * math.cos(hrAng), c.dy + rad * 0.48 * math.sin(hrAng)), Paint()..color = const Color(0xFF0F172A)..strokeWidth = 4.2..strokeCap = StrokeCap.round);
+      canvas.drawLine(c, Offset(c.dx + rad * 0.72 * math.cos(minAng), c.dy + rad * 0.72 * math.sin(minAng)), Paint()..color = const Color(0xFFDC2626)..strokeWidth = 3.0..strokeCap = StrokeCap.round);
+      canvas.drawCircle(c, 4.2, Paint()..color = const Color(0xFF047857));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _OverlayStickerItem {
+  final String id;
+  final String kind;
+  final String payload;
+  Offset pos;
+  double scale;
+  _OverlayStickerItem({required this.id, required this.kind, required this.payload, required this.pos, this.scale = 1.0});
+}
+
 class CapturedMediaReviewScreen extends StatefulWidget {
   final String filePath;
   final bool isVideo;
@@ -928,18 +1014,40 @@ class CapturedMediaReviewScreen extends StatefulWidget {
 
 class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
   late String _path;
+  late bool _isVideo;
   late TextEditingController _capCtrl;
   VideoPlayerController? _vidCtrl;
   bool _viewOnce = false;
   final Set<String> _extraRecipientIds = {};
   static bool _seenPrivacySheet = false;
+  final List<_OverlayStickerItem> _overlays = [];
+  final GlobalKey _composeKey = GlobalKey();
+  double _baseScale = 1.0;
+  String _realLocationLabel = '';
 
   @override
   void initState() {
     super.initState();
     _path = widget.filePath;
+    _isVideo = widget.isVideo;
     _capCtrl = TextEditingController(text: widget.initialCaption);
-    if (widget.isVideo) {
+    _initVideoIfNeeded();
+    _fetchRealLocation();
+  }
+
+  Future<void> _fetchRealLocation() async {
+    try {
+      final res = await const MethodChannel('p2p_direct/native').invokeMethod<String>('getRealLocationName');
+      if (mounted && res != null && res.trim().isNotEmpty) {
+        setState(() => _realLocationLabel = res.trim());
+      }
+    } catch (_) {}
+  }
+
+  void _initVideoIfNeeded() {
+    _vidCtrl?.dispose();
+    _vidCtrl = null;
+    if (_isVideo) {
       _vidCtrl = VideoPlayerController.file(File(_path))
         ..initialize().then((_) {
           if (mounted) {
@@ -957,7 +1065,6 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     _capCtrl.dispose();
     super.dispose();
   }
-
   String _formatNowTime() {
     final now = DateTime.now();
     final h12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
@@ -966,7 +1073,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     return '$h12:$mm $suffix';
   }
 
-  Widget _buildStickerWidget(String kind, {double size = 92}) {
+  Widget _buildStickerWidget(String kind, {double size = 90}) {
     if (kind == 'time') {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -975,19 +1082,254 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
       );
     }
     if (kind == 'location') {
+      final locTxt = _realLocationLabel.isNotEmpty ? _realLocationLabel : tr('تحديد الموقع...', 'Locating...');
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF047857), width: 2)),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.location_on_rounded, color: Color(0xFF059669), size: 20),
           const SizedBox(width: 4),
-          Text(tr('موقعي الحالي', 'My Location'), style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 14)),
+          Text(locTxt, style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.bold, fontSize: 14)),
         ]),
       );
     }
     return SizedBox(width: size, height: size, child: CustomPaint(painter: _StickerShapePainter(kind)));
   }
 
+  void _addOverlay(String kind, String payload) {
+    final sz = MediaQuery.of(context).size;
+    setState(() {
+      _overlays.add(_OverlayStickerItem(
+        id: '${DateTime.now().microsecondsSinceEpoch}',
+        kind: kind,
+        payload: payload,
+        pos: Offset(sz.width * 0.35, sz.height * 0.35),
+      ));
+    });
+  }
+
+  Future<void> _bakeOverlaysIfAny() async {
+    if (_isVideo || _overlays.isEmpty) return;
+    try {
+      final boundary = _composeKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+      if (boundary == null) return;
+      final img = await boundary.toImage(pixelRatio: 2.5);
+      final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData != null) {
+        final dir = await getTemporaryDirectory();
+        final out = File('${dir.path}/baked_${DateTime.now().millisecondsSinceEpoch}.png');
+        await out.writeAsBytes(byteData.buffer.asUint8List());
+        _path = out.path;
+        _overlays.clear();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openDirectPaintEditor() async {
+    if (_isVideo) return;
+    await _bakeOverlaysIfAny();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PaintEditor.file(
+          File(_path),
+          initConfigs: PaintEditorInitConfigs(
+            theme: ThemeData.dark(),
+            configs: ProImageEditorConfigs(
+              i18n: I18n(
+                various: I18nVarious(loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...')),
+                paintEditor: I18nPaintEditor(
+                  bottomNavigationBarText: tr('رسم', 'Paint'),
+                  done: tr('تم', 'Done'),
+                  back: tr('رجوع', 'Back'),
+                  undo: tr('تراجع', 'Undo'),
+                  redo: tr('إعادة', 'Redo'),
+                  eraser: tr('ممحاة', 'Eraser'),
+                  lineWidth: tr('سمك الخط', 'Line width'),
+                  freeStyle: tr('حر', 'Freehand'),
+                  arrow: tr('سهم', 'Arrow'),
+                  line: tr('خط', 'Line'),
+                  rectangle: tr('مربع', 'Rectangle'),
+                  circle: tr('دائرة', 'Circle'),
+                  dashLine: tr('متقطع', 'Dashed'),
+                ),
+              ),
+            ),
+            callbacks: ProImageEditorCallbacks(
+              onImageEditingComplete: (bytes) async {
+                final dir = await getTemporaryDirectory();
+                final out = File('${dir.path}/paint_${DateTime.now().millisecondsSinceEpoch}.jpg');
+                await out.writeAsBytes(bytes);
+                if (mounted) {
+                  setState(() => _path = out.path);
+                  Navigator.of(context).pop();
+                }
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDirectTextDialog() async {
+    if (_isVideo) return;
+    final txtCtrl = TextEditingController();
+    final res = await showDialog<String>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: const Color(0xFF111827),
+        title: Text(tr('إضافة نص على الصورة', 'Add text on photo'), style: const TextStyle(color: Colors.white, fontSize: 16)),
+        content: TextField(
+          controller: txtCtrl,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white, fontSize: 17),
+          decoration: InputDecoration(hintText: tr('اكتب هنا...', 'Type here...'), hintStyle: const TextStyle(color: Colors.white54), filled: true, fillColor: const Color(0xFF1E293B), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr('إلغاء', 'Cancel'))),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857)), onPressed: () => Navigator.pop(dCtx, txtCtrl.text.trim()), child: Text(tr('إضافة', 'Add'))),
+        ],
+      ),
+    );
+    if (res != null && res.isNotEmpty) _addOverlay('text', res);
+  }
+
+  Future<void> _openDirectStickersSheet() async {
+    if (_isVideo) return;
+    await _fetchRealLocation();
+    if (!mounted) return;
+    const stickerKinds = ['time', 'clock', 'location', 'arrow', 'circle', 'box', 'bubble', 'cloud'];
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr('الوقت والموقع والأشكال والغيوم', 'Time, Location, Shapes & Clouds'), style: const TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center,
+                children: stickerKinds.map((kind) => GestureDetector(
+                  onTap: () { Navigator.pop(ctx); _addOverlay('widget', kind); },
+                  child: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)), child: _buildStickerWidget(kind, size: 54)),
+                )).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDirectEmojiSheet() async {
+    if (_isVideo) return;
+    const emojis = ['❤️', '😂', '😍', '👍', '🔥', '👏', '🤲', '🌹', '⭐', '✅', '❗', '🎉', '😢', '😮', '🤔', '💯', '🙏', '🥳', '😎', '🌟'];
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr('اختر رمزاً تعبيرياً', 'Choose an Emoji'), style: const TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 14, runSpacing: 14,
+                children: emojis.map((em) => GestureDetector(onTap: () { Navigator.pop(ctx); _addOverlay('emoji', em); }, child: Text(em, style: const TextStyle(fontSize: 34)))).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  Future<void> _openCropAndTuneEditor() async {
+    if (_isVideo) return;
+    await _bakeOverlaysIfAny();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ProImageEditor.file(
+          File(_path),
+          configs: ProImageEditorConfigs(
+            mainEditor: const MainEditorConfigs(
+              enableCloseButton: true,
+              tools: [SubEditorMode.cropRotate, SubEditorMode.tune, SubEditorMode.filter, SubEditorMode.blur],
+            ),
+            i18n: I18n(
+              various: I18nVarious(
+                loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...'),
+                closeEditorWarningTitle: tr('إغلاق المحرر؟', 'Close Editor?'),
+                closeEditorWarningMessage: tr('هل تريد تجاهل التعديلات؟', 'Discard your changes?'),
+                closeEditorWarningConfirmBtn: tr('نعم', 'Yes'),
+                closeEditorWarningCancelBtn: tr('إلغاء', 'Cancel'),
+              ),
+              cropRotateEditor: I18nCropRotateEditor(
+                bottomNavigationBarText: tr('قص وتدوير', 'Crop & Rotate'),
+                rotate: tr('تدوير', 'Rotate'),
+                flip: tr('قلب', 'Flip'),
+                ratio: tr('الأبعاد', 'Ratio'),
+                reset: tr('إعادة ضبط', 'Reset'),
+                done: tr('تم', 'Done'),
+                back: tr('رجوع', 'Back'),
+              ),
+              tuneEditor: I18nTuneEditor(
+                bottomNavigationBarText: tr('ضبط الألوان', 'Tune'),
+                brightness: tr('السطوع', 'Brightness'),
+                contrast: tr('التباين', 'Contrast'),
+                saturation: tr('التشبع', 'Saturation'),
+                exposure: tr('التعريض', 'Exposure'),
+                hue: tr('درجة اللون', 'Hue'),
+                temperature: tr('الدفء', 'Warmth'),
+                sharpness: tr('الحدة', 'Sharpness'),
+                fade: tr('البهتان', 'Fade'),
+                luminance: tr('الإضاءة', 'Luminance'),
+                done: tr('تم', 'Done'),
+                back: tr('رجوع', 'Back'),
+              ),
+              filterEditor: I18nFilterEditor(bottomNavigationBarText: tr('فلاتر', 'Filters'), done: tr('تم', 'Done'), back: tr('رجوع', 'Back')),
+              blurEditor: I18nBlurEditor(bottomNavigationBarText: tr('تمويه', 'Blur'), done: tr('تم', 'Done'), back: tr('رجوع', 'Back')),
+            ),
+          ),
+          callbacks: ProImageEditorCallbacks(
+            onImageEditingComplete: (bytes) async {
+              final dir = await getTemporaryDirectory();
+              final out = File('${dir.path}/crop_${DateTime.now().millisecondsSinceEpoch}.jpg');
+              await out.writeAsBytes(bytes);
+              if (mounted) {
+                setState(() => _path = out.path);
+                Navigator.of(context).pop();
+              }
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAnotherMedia() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.media);
+    if (res != null && res.files.single.path != null && mounted) {
+      final p = res.files.single.path!;
+      final low = p.toLowerCase();
+      setState(() {
+        _path = p;
+        _isVideo = low.endsWith('.mp4') || low.endsWith('.mov') || low.endsWith('.mkv') || low.endsWith('.webm');
+        _overlays.clear();
+      });
+      _initVideoIfNeeded();
+    }
+  }
   Future<void> _showDirectViewOnceSheet() async {
     await showModalBottomSheet(
       context: context,
@@ -1034,6 +1376,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
       ),
     );
   }
+
   Future<void> _openRecipientSelector() async {
     if (widget.availableRecipients.isEmpty) return;
     await showModalBottomSheet(
@@ -1081,77 +1424,8 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
     );
   }
 
-  Future<void> _openEditorWithTools(List<SubEditorMode> tools) async {
-    if (widget.isVideo) return;
-    const stickerKinds = ['time', 'clock', 'location', 'arrow', 'circle', 'box', 'bubble', 'cloud'];
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProImageEditor.file(
-          File(_path),
-          configs: ProImageEditorConfigs(
-            mainEditor: MainEditorConfigs(enableCloseButton: true, tools: tools),
-            stickerEditor: StickerEditorConfigs(
-              enabled: true,
-              builder: (setLayer, scrollController) => Container(
-                padding: const EdgeInsets.all(16),
-                decoration: const BoxDecoration(color: Color(0xFF0F172A), borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-                child: ListView(
-                  controller: scrollController,
-                  children: [
-                    Text(tr('الوقت والموقع والأشكال والغيوم', 'Time, Location, Shapes & Clouds'), style: const TextStyle(color: Colors.white70, fontSize: 13.5, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 14,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: stickerKinds.map((kind) => GestureDetector(
-                        onTap: () => setLayer(WidgetLayer(widget: _buildStickerWidget(kind, size: 110))),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
-                          child: _buildStickerWidget(kind, size: 58),
-                        ),
-                      )).toList(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            i18n: I18n(
-              various: I18nVarious(
-                loadingDialogMsg: tr('يرجى الانتظار...', 'Please wait...'),
-                closeEditorWarningTitle: tr('إغلاق المحرر؟', 'Close Editor?'),
-                closeEditorWarningMessage: tr('هل تريد تجاهل التعديلات؟', 'Discard your changes?'),
-                closeEditorWarningConfirmBtn: tr('نعم', 'Yes'),
-                closeEditorWarningCancelBtn: tr('إلغاء', 'Cancel'),
-              ),
-              paintEditor: I18nPaintEditor(bottomNavigationBarText: tr('رسم', 'Paint')),
-              textEditor: I18nTextEditor(bottomNavigationBarText: tr('نص', 'Text'), inputHintText: tr('اكتب نصاً...', 'Enter text...')),
-              stickerEditor: I18nStickerEditor(bottomNavigationBarText: tr('ملصقات', 'Stickers')),
-              emojiEditor: I18nEmojiEditor(bottomNavigationBarText: tr('إيموجي', 'Emoji')),
-              cropRotateEditor: I18nCropRotateEditor(bottomNavigationBarText: tr('قص وتدوير', 'Crop/Rotate')),
-              tuneEditor: I18nTuneEditor(bottomNavigationBarText: tr('ضبط', 'Tune')),
-              filterEditor: I18nFilterEditor(bottomNavigationBarText: tr('فلاتر', 'Filter')),
-              blurEditor: I18nBlurEditor(bottomNavigationBarText: tr('تمويه', 'Blur')),
-            ),
-          ),
-          callbacks: ProImageEditorCallbacks(
-            onImageEditingComplete: (bytes) async {
-              final dir = await getTemporaryDirectory();
-              final out = File('${dir.path}/edited_${DateTime.now().millisecondsSinceEpoch}.jpg');
-              await out.writeAsBytes(bytes);
-              if (mounted) {
-                setState(() => _path = out.path);
-                Navigator.of(context).pop();
-              }
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
   Future<void> _saveCopyToDevice() async {
+    await _bakeOverlaysIfAny();
     try {
       final ext = _path.split('.').last;
       final dlDir = Directory('/storage/emulated/0/Download');
@@ -1163,7 +1437,6 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
       }
     } catch (_) {}
   }
-
   Widget _topCircleBtn({required IconData icon, required String tip, required VoidCallback onTap}) {
     return Padding(
       padding: const EdgeInsetsDirectional.only(start: 6),
@@ -1182,14 +1455,13 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final name = _path.split('/').last;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         children: [
           Positioned.fill(
             child: Center(
-              child: widget.isVideo
+              child: _isVideo
                   ? (_vidCtrl != null && _vidCtrl!.value.isInitialized
                       ? GestureDetector(
                           onTap: () => setState(() => _vidCtrl!.value.isPlaying ? _vidCtrl!.pause() : _vidCtrl!.play()),
@@ -1199,7 +1471,41 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                           ]),
                         )
                       : const CircularProgressIndicator(color: Colors.white))
-                  : Image.file(File(_path), fit: BoxFit.contain),
+                  : RepaintBoundary(
+                      key: _composeKey,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Image.file(File(_path), fit: BoxFit.contain),
+                          ..._overlays.map((ov) => Positioned(
+                            left: ov.pos.dx,
+                            top: ov.pos.dy,
+                            child: GestureDetector(
+                              onScaleStart: (_) => _baseScale = ov.scale,
+                              onScaleUpdate: (d) {
+                                setState(() {
+                                  ov.pos += d.focalPointDelta;
+                                  if (d.scale != 1.0) ov.scale = (_baseScale * d.scale).clamp(0.4, 4.0);
+                                });
+                              },
+                              onLongPress: () => setState(() => _overlays.removeWhere((x) => x.id == ov.id)),
+                              child: Transform.scale(
+                                scale: ov.scale,
+                                child: ov.kind == 'widget'
+                                    ? _buildStickerWidget(ov.payload, size: 96)
+                                    : (ov.kind == 'emoji'
+                                        ? Text(ov.payload, style: const TextStyle(fontSize: 54))
+                                        : Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                            decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(10)),
+                                            child: Text(ov.payload, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+                                          )),
+                              ),
+                            ),
+                          )),
+                        ],
+                      ),
+                    ),
             ),
           ),
           Positioned(
@@ -1220,12 +1526,12 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                       ),
                     ),
                     const Spacer(),
-                    if (!widget.isVideo) ...[
-                      _topCircleBtn(icon: Icons.edit_rounded, tip: tr('رسم بالقلم', 'Draw'), onTap: () => _openEditorWithTools(const [SubEditorMode.paint])),
-                      _topCircleBtn(icon: Icons.title_rounded, tip: tr('إضافة نص', 'Text'), onTap: () => _openEditorWithTools(const [SubEditorMode.text])),
-                      _topCircleBtn(icon: Icons.sticky_note_2_outlined, tip: tr('ملصقات وأشكال', 'Stickers & Shapes'), onTap: () => _openEditorWithTools(const [SubEditorMode.sticker])),
-                      _topCircleBtn(icon: Icons.emoji_emotions_outlined, tip: tr('إيموجي', 'Emoji'), onTap: () => _openEditorWithTools(const [SubEditorMode.emoji])),
-                      _topCircleBtn(icon: Icons.tune_rounded, tip: tr('قص وتدوير وتعديل', 'Crop, Rotate & Tune'), onTap: () => _openEditorWithTools(const [SubEditorMode.cropRotate, SubEditorMode.tune, SubEditorMode.filter, SubEditorMode.blur])),
+                    if (!_isVideo) ...[
+                      _topCircleBtn(icon: Icons.edit_rounded, tip: tr('رسم بالقلم', 'Draw'), onTap: _openDirectPaintEditor),
+                      _topCircleBtn(icon: Icons.title_rounded, tip: tr('إضافة نص', 'Text'), onTap: _openDirectTextDialog),
+                      _topCircleBtn(icon: Icons.sticky_note_2_outlined, tip: tr('ملصقات وأشكال', 'Stickers & Shapes'), onTap: _openDirectStickersSheet),
+                      _topCircleBtn(icon: Icons.emoji_emotions_outlined, tip: tr('إيموجي', 'Emoji'), onTap: _openDirectEmojiSheet),
+                      _topCircleBtn(icon: Icons.tune_rounded, tip: tr('قص وتدوير وتعديل', 'Crop, Rotate & Tune'), onTap: _openCropAndTuneEditor),
                     ],
                     _topCircleBtn(icon: Icons.download_rounded, tip: tr('تحميل في الجهاز', 'Download'), onTap: _saveCopyToDevice),
                   ],
@@ -1247,11 +1553,16 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                       decoration: BoxDecoration(color: const Color(0xFF111827), borderRadius: BorderRadius.circular(22), border: Border.all(color: Colors.white24)),
                       child: Row(
                         children: [
+                          IconButton(
+                            icon: const Icon(Icons.add_photo_alternate_outlined, color: Colors.white70, size: 21),
+                            tooltip: tr('تغيير أو إضافة وسائط', 'Change media'),
+                            onPressed: _pickAnotherMedia,
+                          ),
                           Expanded(
                             child: TextField(
                               controller: _capCtrl,
                               style: const TextStyle(color: Colors.white),
-                              decoration: InputDecoration(hintText: tr('إضافة شرح توضيحي...', 'Add a caption...'), hintStyle: const TextStyle(color: Colors.white54), border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11)),
+                              decoration: InputDecoration(hintText: tr('إضافة شرح توضيحي...', 'Add a caption...'), hintStyle: const TextStyle(color: Colors.white54), border: InputBorder.none, contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11)),
                             ),
                           ),
                           Padding(
@@ -1298,9 +1609,11 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                         FloatingActionButton(
                           mini: true,
                           backgroundColor: const Color(0xFF047857),
-                          onPressed: () {
+                          onPressed: () async {
                             _vidCtrl?.pause();
-                            Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: name, caption: _capCtrl.text.trim(), isVideo: widget.isVideo, viewOnce: _viewOnce, extraRecipientIds: _extraRecipientIds.toList()));
+                            await _bakeOverlaysIfAny();
+                            if (!context.mounted) return;
+                            Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: _path.split('/').last, caption: _capCtrl.text.trim(), isVideo: _isVideo, viewOnce: _viewOnce, extraRecipientIds: _extraRecipientIds.toList()));
                           },
                           child: const Icon(Icons.send_rounded, color: Colors.white),
                         ),
