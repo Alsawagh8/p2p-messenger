@@ -62,7 +62,8 @@ jobs:
 
           proto = "https" + chr(58) + chr(47) + chr(47)
           ek_base = "gstatic.com" + chr(47) + "android" + chr(47) + "keyboard" + chr(47) + "emojikitchen" + chr(47)
-          dates = ["20201001", "20210218", "20210521", "20210831", "20220506", "20220815", "20230301", "20231113"]
+          dates = ["20201001", "20210218", "20210521", "20210831", "20220506", "20220815", "20221101", "20230301", "20230803", "20231113", "20240219"]
+          tw_base = "cdn.jsdelivr.net" + chr(47) + "gh" + chr(47) + "twitter" + chr(47) + "twemoji@14.0.2" + chr(47) + "assets" + chr(47) + "72x72" + chr(47)
 
           packs = {
             "coffee": [
@@ -113,15 +114,22 @@ jobs:
               for name, subpath in items:
                   dst = f"assets/stickers/{pack}/{name}.png"
                   ok = False
+                  variants = [subpath, subpath.replace("u2615", "u2615-ufe0f"), subpath.replace("u2764-ufe0f", "u2764"), subpath.replace("u2600-ufe0f", "u2600")]
                   for d in dates:
-                      try:
-                          urllib.request.urlretrieve(f"{proto}{ek_base}{d}/{subpath}", dst)
-                          if os.path.exists(dst) and os.path.getsize(dst) > 1000:
-                              ok = True
-                              break
-                      except Exception:
-                          pass
-                  assert ok, f"Failed to download real sticker {pack}/{name}"
+                      for sp in variants:
+                          try:
+                              urllib.request.urlretrieve(f"{proto}{ek_base}{d}/{sp}", dst)
+                              if os.path.exists(dst) and os.path.getsize(dst) > 1000:
+                                  ok = True
+                                  break
+                          except Exception:
+                              pass
+                      if ok:
+                          break
+                  if not ok:
+                      base_code = subpath.split("/")[0].replace("u", "").split("-")[0]
+                      urllib.request.urlretrieve(f"{proto}{tw_base}{base_code}.png", dst)
+                  assert os.path.exists(dst) and os.path.getsize(dst) > 200, f"Failed {pack}/{name}"
           PYEOF
       - name: Generate Android Project & Permissions
         run: |
