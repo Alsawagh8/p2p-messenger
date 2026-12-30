@@ -6769,7 +6769,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     var cleanBody = locMatch != null ? bodyText.replaceAll(locMatch.group(0)!, '').trim() : bodyText;
                                     String? quoteHeader;
                                     String? quoteTargetId;
-                                    Uint8List? quoteThumbBytes;
+                                    int? quoteTargetTs;
+                                    String? quoteLocalFile;
                                     bool quoteIsVid = false;
                                     if (cleanBody.startsWith('↩️ ') && cleanBody.contains('\n')) {
                                       final nl = cleanBody.indexOf('\n');
@@ -6780,16 +6781,45 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                         quoteTargetId = qIdM.group(1);
                                         qLine = qLine.replaceAll(qIdM.group(0)!, '').trim();
                                       }
-                                      final qB64M = RegExp(r'\[QB64:([^\]]+)\]').firstMatch(qLine);
-                                      final qVidM = RegExp(r'\[QVID:([^\]]+)\]').firstMatch(qLine);
-                                      if (qB64M != null) {
-                                        try { quoteThumbBytes = base64Decode(qB64M.group(1)!); } catch (_) {}
-                                        qLine = qLine.replaceAll(qB64M.group(0)!, '').trim();
-                                      } else if (qVidM != null) {
-                                        quoteIsVid = true;
-                                        qLine = qLine.replaceAll(qVidM.group(0)!, '').trim();
+                                      final qTsM = RegExp(r'\[QTS:(\d+)\]').firstMatch(qLine);
+                                      if (qTsM != null) {
+                                        quoteTargetTs = int.tryParse(qTsM.group(1)!);
+                                        qLine = qLine.replaceAll(qTsM.group(0)!, '').trim();
                                       }
+                                      qLine = qLine.replaceAll(RegExp(r'\[Q(IMG|VID|B64):[^\]]*\]'), '').trim();
                                       quoteHeader = qLine;
+
+                                      final chatHistory = widget.messages.where((e) => e.peerNodeId == widget.peer.nodeId && e.id != m.id).toList();
+                                      ChatMessage? origMsg;
+                                      if (quoteTargetId != null) {
+                                        for (final x in chatHistory.reversed) {
+                                          if (x.id == quoteTargetId) { origMsg = x; break; }
+                                        }
+                                      }
+                                      if (origMsg == null && quoteTargetTs != null) {
+                                        for (final x in chatHistory.reversed) {
+                                          if ((x.timestampMs - quoteTargetTs).abs() <= 4000) { origMsg = x; break; }
+                                        }
+                                      }
+                                      if (origMsg == null) {
+                                        final colonIdx = qLine.indexOf(':');
+                                        final qSub = colonIdx != -1 ? qLine.substring(colonIdx + 1).trim() : qLine;
+                                        for (final x in chatHistory.reversed) {
+                                          if (x.timestampMs <= m.timestampMs) {
+                                            if (qSub.contains('📷') && x.isImage) { origMsg = x; break; }
+                                            if (qSub.contains('🎬') && x.isVideo) { origMsg = x; break; }
+                                            if (qSub.isNotEmpty && !qSub.contains('📷') && !qSub.contains('🎬') && !qSub.contains('🎤') && x.text.contains(qSub)) { origMsg = x; break; }
+                                          }
+                                        }
+                                      }
+                                      if (origMsg != null && !(origMsg.text.startsWith('[VIEW_ONCE]') || origMsg.text.startsWith('[VIEWED_ONCE]'))) {
+                                        if (origMsg.filePath != null && origMsg.filePath!.isNotEmpty && File(origMsg.filePath!).existsSync()) {
+                                          quoteLocalFile = origMsg.filePath;
+                                        }
+                                        quoteIsVid = origMsg.isVideo;
+                                      } else if (qLine.contains('🎬')) {
+                                        quoteIsVid = true;
+                                      }
                                     }
                                     return Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -6803,6 +6833,9 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                               int targetIdx = -1;
                                               if (quoteTargetId != null) {
                                                 targetIdx = revMsgs.indexWhere((x) => x.id == quoteTargetId);
+                                              }
+                                              if (targetIdx == -1 && quoteTargetTs != null) {
+                                                targetIdx = revMsgs.indexWhere((x) => x.id != m.id && (x.timestampMs - quoteTargetTs!).abs() <= 4000);
                                               }
                                               if (targetIdx == -1) {
                                                 final colonIdx = quoteHeader!.indexOf(':');
@@ -6840,16 +6873,16 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                                       ),
                                                     ),
                                                   ),
-                                                  if (quoteThumbBytes != null) ...[
+                                                  if (quoteLocalFile != null && !quoteIsVid) ...[
                                                     const SizedBox(width: 8),
                                                     ClipRRect(
                                                       borderRadius: BorderRadius.circular(7),
-                                                      child: Image.memory(quoteThumbBytes, width: 44, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 44, height: 44)),
+                                                      child: Image.file(File(quoteLocalFile), width: 46, height: 46, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox(width: 46, height: 46)),
                                                     ),
                                                   ] else if (quoteIsVid) ...[
                                                     const SizedBox(width: 8),
                                                     Container(
-                                                      width: 44, height: 44,
+                                                      width: 46, height: 46,
                                                       decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(7)),
                                                       child: const Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 24),
                                                     ),
@@ -7394,23 +7427,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                                     : (rep.isVideo
                                         ? tr('🎬 فيديو', '🎬 Video')
                                         : (rep.isAudio ? tr('🎤 رسالة صوتية', '🎤 Voice message') : rep.text)));
-                            String qMedia = '[QID:${rep.id}]';
-                            if (rep.filePath != null && rep.filePath!.isNotEmpty && !(rep.text.startsWith('[VIEW_ONCE]') || rep.text.startsWith('[VIEWED_ONCE]'))) {
-                              if (rep.isImage && File(rep.filePath!).existsSync()) {
-                                try {
-                                  final rawBytes = await File(rep.filePath!).readAsBytes();
-                                  final codec = await ui.instantiateImageCodec(rawBytes, targetWidth: 64, targetHeight: 64);
-                                  final frame = await codec.getNextFrame();
-                                  final byteData = await frame.image.toByteData(format: ui.ImageByteFormat.png);
-                                  if (byteData != null) {
-                                    final b64Thumb = base64Encode(byteData.buffer.asUint8List());
-                                    qMedia += '[QB64:$b64Thumb]';
-                                  }
-                                } catch (_) {}
-                              } else if (rep.isVideo) {
-                                qMedia += '[QVID:1]';
-                              }
-                            }
+                            final qMedia = '[QID:${rep.id}][QTS:${rep.timestampMs}]';
                             payloadText = '↩️ $who: $preview$qMedia\n$t';
                           }
                           await widget.onSend(payloadText);
