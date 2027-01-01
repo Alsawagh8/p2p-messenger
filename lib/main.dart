@@ -473,7 +473,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.6.0_286)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.6.1_287)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1226,6 +1226,10 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   int _outboxCycleCount = 0;
 
   void _ensureOutboxFlushTimer() {
+    if (!_unreadLoadedOnce) {
+      _unreadLoadedOnce = true;
+      unawaited(_loadUnreadAndBadgeState());
+    }
     _outboxFlushTimer ??= Timer.periodic(const Duration(seconds: 18), (_) => unawaited(_flushPendingOutboxNow()));
   }
 
@@ -1556,7 +1560,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         'body': body,
       });
     } catch (_) {}
-    const details = NotificationDetails(
+    final badgeTotal = _totalUnreadBadgeCount > 0 ? _totalUnreadBadgeCount : 1;
+    final details = NotificationDetails(
       android: AndroidNotificationDetails(
         'p2p_messages_channel',
         'Direct P2P Messages',
@@ -1564,6 +1569,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         priority: Priority.high,
         playSound: true,
         enableVibration: true,
+        channelShowBadge: true,
+        number: badgeTotal,
       ),
     );
     await _notifications.show(_peerNotifId(peerNodeId), senderName, body, details);
@@ -1870,7 +1877,45 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   final Map<String, String> _typingUsers = {};
   final Map<String, Timer> _typingTimers = {};
   final Map<String, int> _unreadCounts = {};
+  int _missedCallsCount = 0;
+  bool _unreadLoadedOnce = false;
   bool _appIsInForeground = true;
+
+  int get _totalUnreadBadgeCount {
+    int sum = _missedCallsCount;
+    for (final v in _unreadCounts.values) {
+      if (v > 0) sum += v;
+    }
+    return sum;
+  }
+
+  Future<void> _persistUnreadAndBadgeState() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('direct_unread_counts_v1', jsonEncode(_unreadCounts));
+      await p.setInt('direct_missed_calls_v1', _missedCallsCount);
+    } catch (_) {}
+  }
+
+  Future<void> _loadUnreadAndBadgeState() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      final raw = p.getString('direct_unread_counts_v1');
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          _unreadCounts.clear();
+          decoded.forEach((k, v) {
+            final n = (v as num?)?.toInt() ?? 0;
+            if (n > 0) _unreadCounts[k.toString()] = n;
+          });
+        }
+      }
+      _missedCallsCount = p.getInt('direct_missed_calls_v1') ?? 0;
+      _unreadLoadedOnce = true;
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
   static const MethodChannel _nativeCh = MethodChannel('p2p_direct/native');
 
   bool _pendingFullScreenCheck = false;
@@ -1878,7 +1923,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.6.0_286';
+      const currentVerTag = 'v6.6.1_287';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2521,12 +2566,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         _typingUsers.remove(effectiveChatId);
         _typingTimers[effectiveChatId]?.cancel();
         if (_activeChatPeerId == effectiveChatId && _appIsInForeground) {
-          _unreadCounts.remove(effectiveChatId);
+          if (_unreadCounts.remove(effectiveChatId) != null) {
+            unawaited(_persistUnreadAndBadgeState());
+          }
           if (_chatSoundsEnabled) {
             unawaited(_nativeCh.invokeMethod('playChatBeep', {'isSend': false}));
           }
         } else {
           _unreadCounts[effectiveChatId] = (_unreadCounts[effectiveChatId] ?? 0) + 1;
+          unawaited(_persistUnreadAndBadgeState());
           if (mounted) setState(() {});
         }
         if (_activeChatPeerId != effectiveChatId || !_appIsInForeground) {
@@ -4092,6 +4140,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             _activeChatPeerId = peer.nodeId;
             if (_unreadCounts.containsKey(peer.nodeId)) {
               setState(() => _unreadCounts.remove(peer.nodeId));
+              unawaited(_persistUnreadAndBadgeState());
             }
             unawaited(_sendControlSignal(peer, 'HELLO', {'ts': DateTime.now().millisecondsSinceEpoch}));
             SharedPreferences.getInstance()
@@ -5250,7 +5299,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.6.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.6.1');
                     },
                   ),
                   IconButton(
@@ -5388,7 +5437,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.6.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.6.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5407,7 +5456,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.6.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.6.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
