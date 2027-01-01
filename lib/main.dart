@@ -473,7 +473,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.6.5_291)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.6.6_292)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1922,7 +1922,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.6.5_291';
+      const currentVerTag = 'v6.6.6_292';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2879,6 +2879,20 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         final dest = File('${dir.path}/sent_${DateTime.now().microsecondsSinceEpoch}_$safeName');
         await File(filePath).copy(dest.path);
         permanentPath = dest.path;
+        final lowerFn = safeName.toLowerCase();
+        final isVidFile = lowerFn.endsWith('.mp4') || lowerFn.endsWith('.mov') || lowerFn.endsWith('.mkv') || lowerFn.endsWith('.webm');
+        if (isVidFile && await dest.length() > 4500 * 1024) {
+          final cRes = await _nativeCh.invokeMapMethod<String, dynamic>('compressMediaUltra', {
+            'path': dest.path,
+            'kind': 'video',
+          });
+          if (cRes != null && cRes['ok'] == true) {
+            final np = (cRes['newPath'] ?? '').toString();
+            if (np.isNotEmpty && File(np).existsSync()) {
+              permanentPath = np;
+            }
+          }
+        }
       } catch (_) {}
     }
     final msg = ChatMessage(
@@ -4970,7 +4984,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
 
         final ageOk = !isScheduled || (now - m.timestampMs) > 3600000;
-        final needsRecompress = (m.isImage && len > 140 * 1024) || (m.isVideo && len > 24 * 1024 * 1024);
+        final needsRecompress = (m.isImage && len > 140 * 1024) || (m.isVideo && len > 5 * 1024 * 1024);
         if (ageOk && (m.isImage || m.isVideo) && ((!fp.endsWith('_u.webp') && !fp.endsWith('_av1.mp4')) || needsRecompress)) {
           final res = await _nativeCh.invokeMapMethod<String, dynamic>('compressMediaUltra', {
             'path': fp,
@@ -5298,7 +5312,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.6.5');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.6.6');
                     },
                   ),
                   IconButton(
@@ -5436,7 +5450,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.6.5 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.6.6 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5455,7 +5469,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.6.5)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.6.6)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
