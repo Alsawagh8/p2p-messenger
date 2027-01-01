@@ -3,7 +3,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, OsRng},
     ChaCha20Poly1305, Nonce,
 };
-use iroh::{endpoint::{Connection, presets, QuicTransportConfig, VarInt}, Endpoint, EndpointId, SecretKey};
+use iroh::{endpoint::presets, Endpoint, EndpointId, SecretKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -12,6 +12,7 @@ use std::os::raw::c_char;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Runtime;
 use x25519_dalek::{PublicKey, StaticSecret};
 
@@ -134,18 +135,10 @@ pub extern "C" fn p2p_start_iroh_node(
     rt.spawn(async move {
         let bind_res = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            {
-                let mut tcfg = QuicTransportConfig::default();
-                tcfg.initial_window(16 * 1024 * 1024);
-                tcfg.stream_receive_window(VarInt::from_u32(32 * 1024 * 1024));
-                tcfg.receive_window(VarInt::from_u32(64 * 1024 * 1024));
-                tcfg.send_window(64 * 1024 * 1024);
-                Endpoint::builder(presets::N0)
-                    .secret_key(sk)
-                    .alpns(vec![P2P_ALPN.to_vec()])
-                    .transport_config(tcfg)
-                    .bind()
-            },
+            Endpoint::builder(presets::N0)
+                .secret_key(sk)
+                .alpns(vec![P2P_ALPN.to_vec()])
+                .bind(),
         )
         .await;
 
@@ -168,14 +161,45 @@ pub extern "C" fn p2p_start_iroh_node(
                         tokio::spawn(async move {
                             if let Ok(conn) = incoming.await {
                                 if let Ok(mut recv) = conn.accept_uni().await {
-                                    if let Ok(bytes) = recv.read_to_end(512 * 1024 * 1024).await {
-                                        if !bytes.is_empty() {
-                                            let ts = std::time::SystemTime::now()
-                                                .duration_since(std::time::UNIX_EPOCH)
-                                                .map(|d| d.as_micros())
-                                                .unwrap_or(0);
-                                            let file_path = dir.join(format!("iroh_in_{}.json", ts));
-                                            let _ = tokio::fs::write(file_path, bytes).await;
+                                    let ts = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.as_micros())
+                                        .unwrap_or(0);
+                                    let mut magic = [0u8; 4];
+                                    if recv.read_exact(&mut magic).await.is_ok() {
+                                        if &magic == b"P2PB" {
+                                            let mut len_buf = [0u8; 4];
+                                            if recv.read_exact(&mut len_buf).await.is_ok() {
+                                                let h_len = u32::from_be_bytes(len_buf) as usize;
+                                                if h_len > 0 && h_len < 2 * 1024 * 1024 {
+                                                    let mut h_bytes = vec![0u8; h_len];
+                                                    if recv.read_exact(&mut h_bytes).await.is_ok() {
+                                                        if let Ok(mut meta) = serde_json::from_slice::<serde_json::Value>(&h_bytes) {
+                                                            let orig_name = meta.get("fileName").and_then(|v| v.as_str()).unwrap_or("file.bin");
+                                                            let safe_name: String = orig_name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' { c } else { '_' }).collect();
+                                                            let media_path = dir.join(format!("stream_{}_{}", ts, safe_name));
+                                                            if let Ok(mut out_f) = tokio::fs::File::create(&media_path).await {
+                                                                if let Ok(written) = tokio::io::copy(&mut recv, &mut out_f).await {
+                                                                    if written > 0 {
+                                                                        meta["savedFilePath"] = serde_json::Value::String(media_path.to_string_lossy().to_string());
+                                                                    } else {
+                                                                        let _ = tokio::fs::remove_file(&media_path).await;
+                                                                    }
+                                                                }
+                                                            }
+                                                            let env_path = dir.join(format!("iroh_in_{}.json", ts));
+                                                            let _ = tokio::fs::write(env_path, meta.to_string()).await;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            let mut all = magic.to_vec();
+                                            if let Ok(rest) = recv.read_to_end(32 * 1024 * 1024).await {
+                                                all.extend_from_slice(&rest);
+                                                let file_path = dir.join(format!("iroh_in_{}.json", ts));
+                                                let _ = tokio::fs::write(file_path, all).await;
+                                            }
                                         }
                                     }
                                 }
@@ -200,64 +224,82 @@ pub extern "C" fn p2p_send_iroh_envelope(
 ) -> *mut c_char {
     let peer_str = from_c_str(peer_iroh_id);
     let payload = from_c_str(envelope_json);
-
     let ep = match IROH_ENDPOINT.get() {
         Some(e) => e.clone(),
-        None => return to_c_string(r#"{"ok":false,"error":"Iroh connecting, retry in 2s"}"#.to_string()),
+        None => return to_c_string(r#"{"ok":false,"error":"Iroh connecting"}"#.to_string()),
     };
-
     let peer_id = match EndpointId::from_str(peer_str.trim()) {
         Ok(id) => id,
         Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
     };
-
-    static CONN_POOL: OnceLock<std::sync::Mutex<std::collections::HashMap<EndpointId, Connection>>> = OnceLock::new();
-    let pool = CONN_POOL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-
     let send_res = runtime().block_on(async move {
-        tokio::time::timeout(std::time::Duration::from_secs(90), async move {
-            let cached = pool.lock().ok().and_then(|g| g.get(&peer_id).cloned()).filter(|c| c.close_reason().is_none());
-            let conn = match cached {
-                Some(c) => c,
-                None => {
-                    let fresh = match tokio::time::timeout(
-                        std::time::Duration::from_secs(6),
-                        ep.connect(peer_id, P2P_ALPN),
-                    )
-                    .await
-                    {
-                        Ok(Ok(c)) => c,
-                        _ => {
-                            ep.network_change().await;
-                            ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?
-                        }
-                    };
-                    if let Ok(mut g) = pool.lock() {
-                        g.insert(peer_id, fresh.clone());
-                    }
-                    fresh
+        tokio::time::timeout(std::time::Duration::from_secs(45), async move {
+            let conn = match tokio::time::timeout(std::time::Duration::from_secs(6), ep.connect(peer_id, P2P_ALPN)).await {
+                Ok(Ok(c)) => c,
+                _ => {
+                    ep.network_change().await;
+                    ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?
                 }
             };
-            let mut send = match conn.open_uni().await {
-                Ok(s) => s,
-                Err(_) => {
-                    let fresh = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
-                    if let Ok(mut g) = pool.lock() { g.insert(peer_id, fresh.clone()); }
-                    fresh.open_uni().await.map_err(|e| e.to_string())?
-                }
-            };
+            let mut send = conn.open_uni().await.map_err(|e| e.to_string())?;
             send.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
             send.finish().map_err(|e| e.to_string())?;
-            let _ = tokio::time::timeout(std::time::Duration::from_secs(30), send.stopped()).await;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(15), send.stopped()).await;
             Ok::<(), String>(())
-        })
-        .await
+        }).await
     });
-
     match send_res {
         Ok(Ok(())) => to_c_string(r#"{"ok":true}"#.to_string()),
         Ok(Err(e)) => to_c_string(serde_json::json!({ "ok": false, "error": e }).to_string()),
         Err(_) => to_c_string(r#"{"ok":false,"error":"send_timeout"}"#.to_string()),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn p2p_send_iroh_file_stream(
+    peer_iroh_id: *const c_char,
+    header_json: *const c_char,
+    file_path: *const c_char,
+) -> *mut c_char {
+    let peer_str = from_c_str(peer_iroh_id);
+    let header = from_c_str(header_json);
+    let fpath = from_c_str(file_path);
+    let ep = match IROH_ENDPOINT.get() {
+        Some(e) => e.clone(),
+        None => return to_c_string(r#"{"ok":false,"error":"Iroh connecting"}"#.to_string()),
+    };
+    let peer_id = match EndpointId::from_str(peer_str.trim()) {
+        Ok(id) => id,
+        Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
+    };
+    let send_res = runtime().block_on(async move {
+        tokio::time::timeout(std::time::Duration::from_secs(180), async move {
+            let conn = match tokio::time::timeout(std::time::Duration::from_secs(6), ep.connect(peer_id, P2P_ALPN)).await {
+                Ok(Ok(c)) => c,
+                _ => {
+                    ep.network_change().await;
+                    ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?
+                }
+            };
+            let mut send = conn.open_uni().await.map_err(|e| e.to_string())?;
+            let h_bytes = header.as_bytes();
+            let h_len = (h_bytes.len() as u32).to_be_bytes();
+            send.write_all(b"P2PB").await.map_err(|e| e.to_string())?;
+            send.write_all(&h_len).await.map_err(|e| e.to_string())?;
+            send.write_all(h_bytes).await.map_err(|e| e.to_string())?;
+            if !fpath.trim().is_empty() {
+                let mut f = tokio::fs::File::open(fpath.trim()).await.map_err(|e| e.to_string())?;
+                tokio::io::copy(&mut f, &mut send).await.map_err(|e| e.to_string())?;
+            }
+            send.finish().map_err(|e| e.to_string())?;
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(45), send.stopped()).await;
+            Ok::<(), String>(())
+        }).await
+    });
+    match send_res {
+        Ok(Ok(())) => to_c_string(r#"{"ok":true}"#.to_string()),
+        Ok(Err(e)) => to_c_string(serde_json::json!({ "ok": false, "error": e }).to_string()),
+        Err(_) => to_c_string(r#"{"ok":false,"error":"stream_timeout"}"#.to_string()),
     }
 }
 
