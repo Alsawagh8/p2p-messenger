@@ -1221,9 +1221,61 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     return false;
   }
 
+  Timer? _outboxFlushTimer;
+  bool _outboxFlushing = false;
+  int _outboxCycleCount = 0;
+
+  void _ensureOutboxFlushTimer() {
+    _outboxFlushTimer ??= Timer.periodic(const Duration(seconds: 18), (_) => unawaited(_flushPendingOutboxNow()));
+  }
+
+  Future<void> _flushPendingOutboxNow() async {
+    if (_outboxFlushing || _messages.isEmpty) return;
+    _outboxFlushing = true;
+    try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final pending = _messages.where((m) => m.isMe && !m.delivered && (nowMs - m.timestampMs) < 604800000).toList();
+      if (pending.isEmpty) return;
+      _outboxCycleCount++;
+      if (_outboxCycleCount % 2 == 1) {
+        await _startIrohInternetEngine();
+      }
+      bool anyChanged = false;
+      for (final msg in pending) {
+        final peer = _contacts[msg.peerNodeId];
+        if (peer == null) continue;
+        if (peer.nodeId.startsWith('GRP_')) {
+          for (final mid in peer.irohId.split(',').where((e) => e.isNotEmpty)) {
+            unawaited(_sendAnonymousWakePing(mid));
+          }
+        } else {
+          unawaited(_sendAnonymousWakePing(peer.nodeId));
+        }
+        final ok = await _transmitMessage(peer, msg);
+        if (ok && !msg.sentToNet) {
+          msg.sentToNet = true;
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        await _saveLocalData();
+        _messagesRevision.value++;
+        if (mounted) setState(() {});
+      }
+    } catch (_) {
+    } finally {
+      _outboxFlushing = false;
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appIsInForeground = (state == AppLifecycleState.resumed);
+    _ensureOutboxFlushTimer();
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_startIrohInternetEngine());
+      unawaited(_flushPendingOutboxNow());
+    }
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       if (_myNodeId.isNotEmpty) {
         unawaited(_nativeCh.invokeMethod('startWakeListener', {'topic': _deriveWakeTopic(_myNodeId)}));
@@ -2616,7 +2668,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (doneSet.isNotEmpty && !msg.sentToNet) {
         msg.sentToNet = true;
       }
-      final isExpired = (DateTime.now().millisecondsSinceEpoch - msg.timestampMs) > 86400000;
+      final isExpired = (DateTime.now().millisecondsSinceEpoch - msg.timestampMs) > 604800000;
       return doneSet.length >= memberIds.length || isExpired;
     }
     final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
@@ -2818,7 +2870,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       _messagesRevision.value++;
       if (mounted) setState(() {});
     } else if (!okSent) {
-      for (final delayMs in [2500, 6000]) {
+      _ensureOutboxFlushTimer();
+      unawaited(_startIrohInternetEngine());
+      for (final delayMs in [2000, 5000]) {
         Future.delayed(Duration(milliseconds: delayMs), () async {
           if (!mounted || msg.sentToNet || msg.delivered) return;
           final retryOk = await _transmitMessage(peer, msg);
@@ -6737,6 +6791,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 final isViewedOnce = m.text.contains('[VIEWED_ONCE]');
                 final fileExists = !isViewOnce && !isViewedOnce && _fastFileExists(m.filePath);
                 final hasValidImage = m.isImage && fileExists;
+                final isStickerMsg = hasValidImage && (m.fileName ?? '').startsWith('sticker_');
                 final hasValidAudio = m.isAudio && fileExists;
 
                 return RepaintBoundary(
@@ -6763,9 +6818,11 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                     constraints: BoxConstraints(
                         maxWidth: MediaQuery.of(context).size.width * 0.78),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? (m.isMe ? const Color(0xFF065F46) : const Color(0xFF1F2C34))
-                          : (m.isMe ? const Color(0xFFD1FAE5) : Colors.white),
+                      color: isStickerMsg
+                          ? Colors.transparent
+                          : (Theme.of(context).brightness == Brightness.dark
+                              ? (m.isMe ? const Color(0xFF065F46) : const Color(0xFF1F2C34))
+                              : (m.isMe ? const Color(0xFFD1FAE5) : Colors.white)),
                       borderRadius: hasValidAudio
                           ? BorderRadius.circular(29)
                           : BorderRadius.only(
@@ -6774,7 +6831,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               bottomLeft: const Radius.circular(22),
                               bottomRight: const Radius.circular(22),
                             ),
-                      border: m.isMe
+                      border: (m.isMe || isStickerMsg)
                           ? null
                           : Border.all(
                               color: Theme.of(context).brightness == Brightness.dark
@@ -6787,7 +6844,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                        if (widget.peer.nodeId.startsWith('GRP_') && (hasValidImage || hasValidAudio || m.isVideo || m.fileName != null))
+                        if (!isStickerMsg && widget.peer.nodeId.startsWith('GRP_') && (hasValidImage || hasValidAudio || m.isVideo || m.fileName != null))
                           Padding(
                             padding: const EdgeInsetsDirectional.only(bottom: 4, start: 12, end: 12, top: 2),
                             child: Text(
@@ -6903,18 +6960,15 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                               ),
                             ),
                           )
-                        else if (hasValidImage && (m.fileName ?? '').startsWith('sticker_'))
+                        else if (isStickerMsg)
                           GestureDetector(
                             onTap: () => _openReceivedStickerPreview(m.filePath!),
-                            child: Padding(
-                              padding: const EdgeInsets.all(6),
-                              child: Image.file(
-                                File(m.filePath!),
-                                width: 155,
-                                height: 155,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const SizedBox(width: 120, height: 120),
-                              ),
+                            child: Image.file(
+                              File(m.filePath!),
+                              width: 145,
+                              height: 145,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, __, ___) => const SizedBox(width: 120, height: 120),
                             ),
                           )
                         else if (hasValidImage)
