@@ -3,7 +3,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, OsRng},
     ChaCha20Poly1305, Nonce,
 };
-use iroh::{endpoint::{presets, QuicTransportConfig, VarInt}, Endpoint, EndpointId, SecretKey};
+use iroh::{endpoint::{Connection, presets, QuicTransportConfig, VarInt}, Endpoint, EndpointId, SecretKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -211,21 +211,41 @@ pub extern "C" fn p2p_send_iroh_envelope(
         Err(e) => return to_c_string(serde_json::json!({ "ok": false, "error": e.to_string() }).to_string()),
     };
 
+    static CONN_POOL: OnceLock<std::sync::Mutex<std::collections::HashMap<EndpointId, Connection>>> = OnceLock::new();
+    let pool = CONN_POOL.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
     let send_res = runtime().block_on(async move {
         tokio::time::timeout(std::time::Duration::from_secs(90), async move {
-            let conn = match tokio::time::timeout(
-                std::time::Duration::from_secs(6),
-                ep.connect(peer_id, P2P_ALPN),
-            )
-            .await
-            {
-                Ok(Ok(c)) => c,
-                _ => {
-                    ep.network_change().await;
-                    ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?
+            let cached = pool.lock().ok().and_then(|g| g.get(&peer_id).cloned()).filter(|c| c.close_reason().is_none());
+            let conn = match cached {
+                Some(c) => c,
+                None => {
+                    let fresh = match tokio::time::timeout(
+                        std::time::Duration::from_secs(6),
+                        ep.connect(peer_id, P2P_ALPN),
+                    )
+                    .await
+                    {
+                        Ok(Ok(c)) => c,
+                        _ => {
+                            ep.network_change().await;
+                            ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?
+                        }
+                    };
+                    if let Ok(mut g) = pool.lock() {
+                        g.insert(peer_id, fresh.clone());
+                    }
+                    fresh
                 }
             };
-            let mut send = conn.open_uni().await.map_err(|e| e.to_string())?;
+            let mut send = match conn.open_uni().await {
+                Ok(s) => s,
+                Err(_) => {
+                    let fresh = ep.connect(peer_id, P2P_ALPN).await.map_err(|e| e.to_string())?;
+                    if let Ok(mut g) = pool.lock() { g.insert(peer_id, fresh.clone()); }
+                    fresh.open_uni().await.map_err(|e| e.to_string())?
+                }
+            };
             send.write_all(payload.as_bytes()).await.map_err(|e| e.to_string())?;
             send.finish().map_err(|e| e.to_string())?;
             let _ = tokio::time::timeout(std::time::Duration::from_secs(30), send.stopped()).await;
