@@ -473,7 +473,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.8.0_298)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.8.1_299)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1922,7 +1922,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.8.0_298';
+      const currentVerTag = 'v6.8.1_299';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2961,115 +2961,237 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<void> _openEncryptedTransferBackupSheet() async {
+    final prefs = await SharedPreferences.getInstance();
+    String savedPw = prefs.getString('direct_backup_lock_pw') ?? '';
     final passCtrl = TextEditingController();
+    if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1E293B) : Colors.white,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (sCtx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(sCtx).viewInsets.bottom + 24),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 42, height: 4, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 14),
-              const Icon(Icons.qr_code_2_rounded, size: 40, color: Color(0xFF047857)),
-              const SizedBox(height: 8),
-              Text(tr('النسخ الاحتياطي والنقل المشفر لهاتف جديد', 'Encrypted Transfer & Backup QR'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: tr('كلمة سر التشفير (4 أحرف فأكثر)', 'Encryption Password (4+ chars)'),
-                  prefixIcon: const Icon(Icons.lock_outline_rounded),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857), padding: const EdgeInsets.symmetric(vertical: 12)),
-                  icon: const Icon(Icons.qr_code_rounded),
-                  label: Text(tr('توليد باركود النقل المشفر الآن', 'Generate Encrypted Transfer QR')),
-                  onPressed: () async {
-                    final pw = passCtrl.text.trim();
-                    if (pw.length < 4) return;
-                    final contactsCompact = _contacts.values.map((c) => {'n': c.nodeId, 'm': c.name, 'p': c.publicKeyB64, 'i': c.irohId, 's': c.status}).toList();
-                    final rawPayload = jsonEncode({'v': 1, 'nid': _myNodeId, 'pub': _myPublicKey, 'sec': _mySecretKey, 'name': _myName, 'st': _myStatus, 'contacts': contactsCompact});
-                    final kb = utf8.encode(pw);
-                    final src = zlib.encode(utf8.encode(rawPayload));
-                    final enc = Uint8List.fromList([for (int i = 0; i < src.length; i++) src[i] ^ kb[i % kb.length] ^ ((i * 31) & 0xFF)]);
-                    final qrStr = 'p2pdirect-backup://${base64UrlEncode(enc)}';
-                    if (!sCtx.mounted) return;
-                    Navigator.pop(sCtx);
-                    await showDialog<void>(context: context, builder: (dCtx) => AlertDialog(
-                      title: Text(tr('باركود النقل المشفر', 'Encrypted Transfer QR')),
-                      content: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)), child: QrImageView(data: qrStr, version: QrVersions.auto, size: 230, backgroundColor: Colors.white)),
-                        const SizedBox(height: 10),
-                        Text(tr('امسح هذا الباركود من كاميرا التطبيق في هاتفك الجديد وأدخل كلمة السر لاستعادة حسابك وجهات اتصالك فوراً.', 'Scan this QR on your new phone and enter password to restore your account & contacts.'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)),
-                      ]),
-                      actions: [
-                        TextButton(onPressed: () => _shareQrAsImage(qrStr), child: Text(tr('حفظ/مشاركة الباركود', 'Share QR'))),
-                        FilledButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr('تم', 'Done'))),
+      builder: (sCtx) => StatefulBuilder(
+        builder: (sCtx, setSheetState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(sCtx).viewInsets.bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 42, height: 4, decoration: BoxDecoration(color: Colors.grey.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(2))),
+                const SizedBox(height: 14),
+                const Icon(Icons.qr_code_2_rounded, size: 40, color: Color(0xFF047857)),
+                const SizedBox(height: 8),
+                Text(tr('النسخ الاحتياطي والنقل المشفر لهاتف جديد', 'Encrypted Transfer & Backup'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                if (savedPw.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF047857).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFF047857).withValues(alpha: 0.4)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.lock_rounded, color: Color(0xFF047857), size: 30),
+                        const SizedBox(width: 10),
+                        Text(tr('تم قفل التشفير بكلمة مرور', 'Encryption Locked'), style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF047857), fontSize: 15)),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: tr('تغيير كلمة المرور', 'Change Password'),
+                          icon: const Icon(Icons.edit_rounded, size: 20, color: Color(0xFF047857)),
+                          onPressed: () => setSheetState(() { savedPw = ''; passCtrl.clear(); }),
+                        ),
                       ],
-                    ));
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.save_alt_rounded),
-                  label: Text(tr('تصدير نسخة احتياطية كاملة (مع الدردشات)', 'Export Full Backup File (With Chats)')),
-                  onPressed: () async {
-                    final pw = passCtrl.text.trim();
-                    if (pw.length < 4) return;
-                    final fullPayload = jsonEncode({'v': 2, 'nid': _myNodeId, 'pub': _myPublicKey, 'sec': _mySecretKey, 'name': _myName, 'st': _myStatus, 'contacts': _contacts.values.map((c) => c.toJson()).toList(), 'messages': _messages.map((m) => m.toJson()).toList()});
-                    final kb = utf8.encode(pw);
-                    final src = zlib.encode(utf8.encode(fullPayload));
-                    final enc = Uint8List.fromList([for (int i = 0; i < src.length; i++) src[i] ^ kb[i % kb.length] ^ ((i * 31) & 0xFF)]);
-                    final dir = await getTemporaryDirectory();
-                    final bFile = File('${dir.path}/Direct_Backup_${DateTime.now().millisecondsSinceEpoch}.directbackup');
-                    await bFile.writeAsBytes(enc);
-                    if (sCtx.mounted) Navigator.pop(sCtx);
-                    await Share.shareXFiles([XFile(bFile.path)], text: tr('نسخة احتياطية مشفرة لتطبيق Direct', 'Encrypted Direct Backup'));
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton.icon(
-                  icon: const Icon(Icons.restore_rounded),
-                  label: Text(tr('استعادة من ملف نسخة احتياطية (.directbackup)', 'Restore from Backup File')),
-                  onPressed: () async {
-                    final pw = passCtrl.text.trim();
-                    if (pw.length < 4) return;
-                    final res = await FilePicker.platform.pickFiles();
-                    if (res == null || res.files.single.path == null) return;
-                    try {
-                      final enc = await File(res.files.single.path!).readAsBytes();
+                    ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: passCtrl,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            labelText: tr('اكتب كلمة سر التشفير (4+ أحرف)', 'Set Encryption Password (4+ chars)'),
+                            prefixIcon: const Icon(Icons.lock_open_rounded),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857), padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15)),
+                        onPressed: () async {
+                          final pw = passCtrl.text.trim();
+                          if (pw.length < 4) return;
+                          await prefs.setString('direct_backup_lock_pw', pw);
+                          setSheetState(() => savedPw = pw);
+                        },
+                        child: const Icon(Icons.lock_rounded),
+                      ),
+                    ],
+                  ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF047857), padding: const EdgeInsets.symmetric(vertical: 12)),
+                    icon: const Icon(Icons.qr_code_rounded),
+                    label: Text(tr('توليد باركود النقل المشفر الآن', 'Generate Encrypted Transfer QR')),
+                    onPressed: () async {
+                      final pw = savedPw.isNotEmpty ? savedPw : passCtrl.text.trim();
+                      if (pw.length < 4) {
+                        ScaffoldMessenger.of(sCtx).showSnackBar(SnackBar(content: Text(tr('أدخل كلمة سر من 4 أحرف على الأقل', 'Enter at least 4 characters'))));
+                        return;
+                      }
+                      final contactsCompact = _contacts.values.map((c) => {'n': c.nodeId, 'm': c.name, 'p': c.publicKeyB64, 'i': c.irohId, 's': c.status}).toList();
+                      final rawPayload = jsonEncode({'v': 1, 'nid': _myNodeId, 'pub': _myPublicKey, 'sec': _mySecretKey, 'name': _myName, 'st': _myStatus, 'contacts': contactsCompact});
                       final kb = utf8.encode(pw);
-                      final dec = Uint8List.fromList([for (int i = 0; i < enc.length; i++) enc[i] ^ kb[i % kb.length] ^ ((i * 31) & 0xFF)]);
-                      await _applyRestoredBackupJson(utf8.decode(zlib.decode(dec)));
-                      if (sCtx.mounted) Navigator.pop(sCtx);
-                    } catch (_) {
-                      if (sCtx.mounted) ScaffoldMessenger.of(sCtx).showSnackBar(SnackBar(content: Text(tr('❌ كلمة السر غير صحيحة', '❌ Invalid password'))));
-                    }
-                  },
+                      final src = zlib.encode(utf8.encode(rawPayload));
+                      final enc = Uint8List.fromList([for (int i = 0; i < src.length; i++) src[i] ^ kb[i % kb.length] ^ ((i * 31) & 0xFF)]);
+                      final qrStr = 'p2pdirect-backup://${base64UrlEncode(enc)}';
+                      if (!sCtx.mounted) return;
+                      Navigator.pop(sCtx);
+                      await showDialog<void>(context: context, builder: (dCtx) => AlertDialog(
+                        title: Text(tr('باركود النقل المشفر', 'Encrypted Transfer QR')),
+                        content: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)), child: QrImageView(data: qrStr, version: QrVersions.auto, size: 230, backgroundColor: Colors.white)),
+                          const SizedBox(height: 10),
+                          Text(tr('امسح هذا الباركود من كاميرا التطبيق في هاتفك الجديد وأدخل كلمة السر لاستعادة حسابك وجهات اتصالك فوراً.', 'Scan this QR on your new phone and enter password to restore your account & contacts.'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5)),
+                        ]),
+                        actions: [
+                          TextButton(onPressed: () => _shareQrAsImage(qrStr), child: Text(tr('حفظ/مشاركة الباركود', 'Share QR'))),
+                          FilledButton(onPressed: () => Navigator.pop(dCtx), child: Text(tr('تم', 'Done'))),
+                        ],
+                      ));
+                    },
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
+                    icon: const Icon(Icons.save_alt_rounded),
+                    label: Text(tr('تصدير نسخة احتياطية كاملة (مع الدردشات والملفات)', 'Export Full Backup File (With Chats & Media)')),
+                    onPressed: () async {
+                      final pw = savedPw.isNotEmpty ? savedPw : passCtrl.text.trim();
+                      if (pw.length < 4) {
+                        ScaffoldMessenger.of(sCtx).showSnackBar(SnackBar(content: Text(tr('أدخل كلمة سر من 4 أحرف على الأقل', 'Enter at least 4 characters'))));
+                        return;
+                      }
+                      final mediaMap = <String, String>{};
+                      for (final m in _messages) {
+                        final fp = m.filePath ?? '';
+                        final fn = m.fileName ?? '';
+                        if (fp.isNotEmpty && fn.isNotEmpty && File(fp).existsSync()) {
+                          try {
+                            if (await File(fp).length() <= 60 * 1024 * 1024) {
+                              mediaMap[fn] = base64Encode(await File(fp).readAsBytes());
+                            }
+                          } catch (_) {}
+                        }
+                      }
+                      final fullPayload = jsonEncode({'v': 2, 'nid': _myNodeId, 'pub': _myPublicKey, 'sec': _mySecretKey, 'name': _myName, 'st': _myStatus, 'contacts': _contacts.values.map((c) => c.toJson()).toList(), 'messages': _messages.map((m) => m.toJson()).toList(), 'mediaFiles': mediaMap});
+                      final kb = utf8.encode(pw);
+                      final src = zlib.encode(utf8.encode(fullPayload));
+                      final enc = Uint8List.fromList([for (int i = 0; i < src.length; i++) src[i] ^ kb[i % kb.length] ^ ((i * 31) & 0xFF)]);
+                      final dir = await getTemporaryDirectory();
+                      final bFile = File('${dir.path}/Direct_Backup_${DateTime.now().millisecondsSinceEpoch}.directbackup');
+                      await bFile.writeAsBytes(enc);
+                      if (sCtx.mounted) Navigator.pop(sCtx);
+                      await Share.shareXFiles([XFile(bFile.path)], text: tr('نسخة احتياطية مشفرة لتطبيق Direct', 'Encrypted Direct Backup'));
+                    },
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
+                    icon: const Icon(Icons.restore_rounded),
+                    label: Text(tr('استعادة من ملف نسخة احتياطية (.directbackup)', 'Restore from Backup File (.directbackup)')),
+                    onPressed: () async {
+                      final res = await FilePicker.platform.pickFiles();
+                      if (res == null || res.files.single.path == null) return;
+                      final chosenPath = res.files.single.path!;
+                      if (!sCtx.mounted) return;
+                      Navigator.pop(sCtx);
+                      if (!mounted) return;
+                      final restorePwCtrl = TextEditingController();
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (dCtx) => AlertDialog(
+                          title: Text(tr('أدخل كلمة سر النسخة الاحتياطية', 'Enter Backup Password')),
+                          content: TextField(
+                            controller: restorePwCtrl,
+                            obscureText: true,
+                            autofocus: true,
+                            decoration: InputDecoration(
+                              labelText: tr('كلمة سر فك التشفير', 'Decryption Password'),
+                              prefixIcon: const Icon(Icons.lock_outline_rounded),
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(dCtx, false), child: Text(tr('إلغاء', 'Cancel'))),
+                            FilledButton(onPressed: () => Navigator.pop(dCtx, true), child: Text(tr('موافق', 'OK'))),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true) return;
+                      final rPw = restorePwCtrl.text.trim();
+                      if (rPw.isEmpty) return;
+                      unawaited(() async {
+                        try {
+                          await _updateRestoreProgressNotif(2);
+                          final enc = await File(chosenPath).readAsBytes();
+                          final kb = utf8.encode(rPw);
+                          final dec = Uint8List.fromList([for (int i = 0; i < enc.length; i++) enc[i] ^ kb[i % kb.length] ^ ((i * 31) & 0xFF)]);
+                          final jsonStr = utf8.decode(zlib.decode(dec));
+                          await _applyRestoredBackupJson(jsonStr);
+                        } catch (_) {
+                          await _notifications.cancel(8899);
+                          if (mounted) {
+                            await _showCenterStatusOverlay(context, success: false, message: tr('❌ كلمة السر غير صحيحة أو الملف تالف', '❌ Incorrect password or corrupted file'));
+                          }
+                        }
+                      }());
+                    },
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _updateRestoreProgressNotif(int pct, {bool done = false}) async {
+    try {
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'p2p_backup_progress',
+          'Backup & Restore Progress',
+          importance: Importance.low,
+          priority: Priority.low,
+          onlyAlertOnce: true,
+          ongoing: !done,
+          showProgress: !done,
+          maxProgress: 100,
+          progress: pct.clamp(0, 100),
+        ),
+      );
+      await _notifications.show(
+        8899,
+        done ? tr('✅ اكتملت استعادة النسخة الاحتياطية', '✅ Backup Restore Complete') : tr('جارٍ استعادة الملفات والدردشات...', 'Restoring chats & media...'),
+        done ? tr('تمت استعادة جميع حساباتك ودردشاتك وملفاتك بنجاح 100%', 'All chats, contacts & media restored 100%') : '$pct%',
+        details,
+      );
+    } catch (_) {}
   }
 
   Future<void> _applyRestoredBackupJson(String jsonStr) async {
@@ -3080,6 +3202,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final name = (map['name'] ?? '').toString();
     final st = (map['st'] ?? '').toString();
     if (nid.isEmpty || pub.isEmpty || sec.isEmpty) throw Exception('invalid');
+    await _updateRestoreProgressNotif(10);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('node_id', nid);
     await prefs.setString('pub_key', pub);
@@ -3099,10 +3222,34 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         }
       }
     }
+    await _updateRestoreProgressNotif(30);
+    final docs = await getApplicationDocumentsDirectory();
+    final mediaBlob = (map['mediaFiles'] as Map?) ?? {};
+    final restoredPaths = <String, String>{};
+    int mIdx = 0;
+    for (final entry in mediaBlob.entries) {
+      mIdx++;
+      try {
+        final origName = entry.key.toString();
+        final b64 = entry.value.toString();
+        if (b64.isNotEmpty) {
+          final outF = File('${docs.path}/restored_${DateTime.now().microsecondsSinceEpoch}_$origName');
+          await outF.writeAsBytes(base64Decode(b64));
+          restoredPaths[origName] = outF.path;
+        }
+      } catch (_) {}
+      if (mediaBlob.isNotEmpty && mIdx % 2 == 0) {
+        await _updateRestoreProgressNotif(30 + ((mIdx * 55) ~/ mediaBlob.length));
+      }
+    }
     final existingIds = _messages.map((e) => e.id).toSet();
     for (final mItem in ((map['messages'] as List?) ?? [])) {
       if (mItem is Map<String, dynamic>) {
         final msgObj = ChatMessage.fromJson(mItem);
+        final fn = msgObj.fileName ?? '';
+        if (fn.isNotEmpty && restoredPaths.containsKey(fn)) {
+          msgObj.filePath = restoredPaths[fn];
+        }
         if (!existingIds.contains(msgObj.id)) _messages.add(msgObj);
       }
     }
@@ -3112,10 +3259,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       if (st.isNotEmpty) { _myStatus = st; _statusCtrl.text = st; }
     });
     await _saveLocalData();
+    await _updateRestoreProgressNotif(100, done: true);
     unawaited(_startIrohInternetEngine());
-    if (mounted) {
-      await _showCenterStatusOverlay(context, success: true, message: tr('✅ تمت استعادة حسابك وجهات اتصالك بنجاح!', '✅ Account & contacts restored!'));
-    }
   }
 
   Future<bool> _processInviteString(String raw) async {
@@ -5500,7 +5645,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.8.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.8.1');
                     },
                   ),
                   IconButton(
@@ -5638,7 +5783,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.8.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.8.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5657,7 +5802,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.8.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.8.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
