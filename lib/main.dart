@@ -59,6 +59,7 @@ class RustCryptoBridge {
   late final _OneStrDart _getIrohId;
   late final _TwoStrDart _startIrohNode;
   late final _TwoStrDart _sendIrohEnvelope;
+  late final _CryptoDart _sendIrohFileStream;
   late final _FreeDart _free;
 
   RustCryptoBridge._() {
@@ -69,6 +70,7 @@ class RustCryptoBridge {
     _getIrohId = lib.lookupFunction<_OneStrNative, _OneStrDart>('p2p_get_iroh_id');
     _startIrohNode = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_start_iroh_node');
     _sendIrohEnvelope = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_send_iroh_envelope');
+    _sendIrohFileStream = lib.lookupFunction<_CryptoNative, _CryptoDart>('p2p_send_iroh_file_stream');
     _free = lib.lookupFunction<_FreeNative, _FreeDart>('p2p_free_string');
   }
 
@@ -119,6 +121,22 @@ class RustCryptoBridge {
     } finally {
       calloc.free(p1);
       calloc.free(p2);
+    }
+  }
+
+  Map<String, dynamic> sendIrohFileStream(String peerIrohId, String headerJson, String filePath) {
+    final p1 = peerIrohId.toNativeUtf8();
+    final p2 = headerJson.toNativeUtf8();
+    final p3 = filePath.toNativeUtf8();
+    try {
+      final resPtr = _sendIrohFileStream(p1, p2, p3);
+      final out = resPtr.toDartString();
+      _free(resPtr);
+      return jsonDecode(out) as Map<String, dynamic>;
+    } finally {
+      calloc.free(p1);
+      calloc.free(p2);
+      calloc.free(p3);
     }
   }
 
@@ -363,6 +381,10 @@ Map<String, dynamic> _bgSendIrohEnvelope(List<String> args) {
   return RustCryptoBridge().sendIrohEnvelope(args[0], args[1]);
 }
 
+Map<String, dynamic> _bgSendIrohFileStream(List<String> args) {
+  return RustCryptoBridge().sendIrohFileStream(args[0], args[1], args[2]);
+}
+
 final Map<String, bool> _fileExistsMemo = {};
 bool _fastFileExists(String? path) {
   if (path == null || path.isEmpty) return false;
@@ -473,7 +495,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.9.2_302)');
+  DirectDiagLog.instance.log('APP', 'App started (v7.0.0_304)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1922,7 +1944,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.9.2_302';
+      const currentVerTag = 'v7.0.0_304';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2516,8 +2538,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       final fileName = env['fileName'] as String?;
       final fileB64 = env['fileB64'] as String?;
 
-      String? savedFilePath;
-      if (kind == 'FILE_CHUNK') {
+      String? savedFilePath = (env['savedFilePath'] ?? '').toString();
+      if (savedFilePath.isEmpty || !File(savedFilePath).existsSync()) {
+        savedFilePath = null;
+      }
+      if (savedFilePath != null) {
+        // Direct disk stream already saved by Rust
+      } else if (kind == 'FILE_CHUNK') {
         final cIdx = (env['chunkIndex'] as num?)?.toInt() ?? 0;
         final cTot = (env['totalChunks'] as num?)?.toInt() ?? 1;
         final cHash = env['fileSha256'] as String?;
@@ -2570,41 +2597,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           timestampMs: now,
           delivered: true,
         ));
-        // Cooperative P2P Group Gossip Relay: forward fresh group message to other online members so everyone receives even across strict NATs
-        if (effectiveChatId.startsWith('GRP_') && (env['relayed'] != true)) {
-          final grpObj = _contacts[effectiveChatId];
-          if (grpObj != null) {
-            unawaited(() async {
-              final peersToRelay = grpObj.irohId
-                  .split(',')
-                  .where((e) => e.isNotEmpty && e != _myNodeId && e != fromId && e != origSenderId)
-                  .toList();
-              for (final rId in peersToRelay) {
-                final rPeer = _contacts[rId];
-                if (rPeer == null || rPeer.irohId.isEmpty) continue;
-                try {
-                  final rPkt = _crypto.encryptText(_mySecretKey, rPeer.publicKeyB64, plainText);
-                  final rEnv = jsonEncode({
-                    'kind': 'MSG',
-                    'groupId': effectiveChatId,
-                    'fromNodeId': _myNodeId,
-                    'fromName': _myName,
-                    'origSenderId': origSenderId,
-                    'origSenderName': origSenderName,
-                    'relayed': true,
-                    'fromPublicKey': _myPublicKey,
-                    'fromIrohId': _myIrohId,
-                    'msgId': msgId,
-                    'packet': rPkt,
-                    'fileName': fileName,
-                    'fileB64': fileB64,
-                  });
-                  unawaited(compute(_bgSendIrohEnvelope, [rPeer.irohId, rEnv]));
-                } catch (_) {}
-              }
-            }());
-          }
-        }
         await _saveLocalData();
         if (mounted) setState(() {});
         final sentTs = (env['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
@@ -2724,14 +2716,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   }
 
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
+    final hasFile = msg.filePath != null && File(msg.filePath!).existsSync();
     if (peer.nodeId.startsWith('GRP_')) {
       final memberIds = peer.irohId.split(',').where((e) => e.isNotEmpty && e != _myNodeId).toSet();
       if (memberIds.isEmpty) return true;
       final doneSet = _groupDeliveredMembers.putIfAbsent(msg.id, () => <String>{});
-      String? fB64;
-      if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-        fB64 = base64Encode(await File(msg.filePath!).readAsBytes());
-      }
       final pendingIds = memberIds.where((mid) => !doneSet.contains(mid)).toList();
       if (pendingIds.isEmpty) return true;
       await Future.wait(pendingIds.map((mid) async {
@@ -2749,15 +2738,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           'msgId': msg.id,
           'packet': pkt,
           'fileName': msg.fileName,
-          'fileB64': fB64,
         });
         try {
           Future.delayed(const Duration(milliseconds: 550), () => unawaited(_sendAnonymousWakePing(mid)));
-          var res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+          var res = hasFile
+              ? await compute(_bgSendIrohFileStream, [mPeer.irohId, grpEnv, msg.filePath!])
+              : await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
           if (res['ok'] != true) {
             await Future.delayed(const Duration(milliseconds: 1400));
             unawaited(_sendAnonymousWakePing(mid));
-            res = await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
+            res = hasFile
+                ? await compute(_bgSendIrohFileStream, [mPeer.irohId, grpEnv, msg.filePath!])
+                : await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
           }
           if (res['ok'] == true) {
             doneSet.add(mid);
@@ -2771,13 +2763,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       return doneSet.length >= memberIds.length || isExpired;
     }
     final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
-
-
-
-    String? fileB64;
-    if (msg.filePath != null && File(msg.filePath!).existsSync()) {
-      fileB64 = base64Encode(await File(msg.filePath!).readAsBytes());
-    }
     final envelope = jsonEncode({
       'kind': 'MSG',
       'fromNodeId': _myNodeId,
@@ -2787,10 +2772,9 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'msgId': msg.id,
       'packet': packetJson,
       'fileName': msg.fileName,
-      'fileB64': fileB64,
     });
     bool sentLocal = false;
-    if (peer.lastIp.isNotEmpty) {
+    if (!hasFile && peer.lastIp.isNotEmpty) {
       try {
         final socket = await Socket.connect(peer.lastIp, peer.port,
             timeout: const Duration(milliseconds: 800));
@@ -2805,11 +2789,15 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     if (peer.irohId.isNotEmpty) {
       try {
         final target = peer.irohId;
-        var res = await compute(_bgSendIrohEnvelope, [target, envelope]);
+        var res = hasFile
+            ? await compute(_bgSendIrohFileStream, [target, envelope, msg.filePath!])
+            : await compute(_bgSendIrohEnvelope, [target, envelope]);
         if (res['ok'] != true) {
           await Future.delayed(const Duration(milliseconds: 1400));
           unawaited(_sendAnonymousWakePing(peer.nodeId));
-          res = await compute(_bgSendIrohEnvelope, [target, envelope]);
+          res = hasFile
+              ? await compute(_bgSendIrohFileStream, [target, envelope, msg.filePath!])
+              : await compute(_bgSendIrohEnvelope, [target, envelope]);
         }
         if (res['ok'] == true) {
           if (mounted && _lastSendErr.isNotEmpty) setState(() => _lastSendErr = '');
@@ -5685,7 +5673,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.9.2');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v7.0.0');
                     },
                   ),
                   IconButton(
@@ -5823,7 +5811,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.9.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v7.0.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5842,7 +5830,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.9.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (7.0.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7220,8 +7208,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             child: ListView.builder(
               controller: _scrollCtrl,
               reverse: true,
-              cacheExtent: 1600,
-              addAutomaticKeepAlives: false,
+              cacheExtent: 450,
               physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               padding: const EdgeInsets.all(14),
               itemCount: chatMsgs.length,
