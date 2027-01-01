@@ -3245,11 +3245,11 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     final existingIds = _messages.map((e) => e.id).toSet();
     for (final mItem in ((map['messages'] as List?) ?? [])) {
       if (mItem is Map<String, dynamic>) {
-        final msgObj = ChatMessage.fromJson(mItem);
-        final fn = msgObj.fileName ?? '';
+        final fn = (mItem['fileName'] ?? '').toString();
         if (fn.isNotEmpty && restoredPaths.containsKey(fn)) {
-          msgObj.filePath = restoredPaths[fn];
+          mItem['filePath'] = restoredPaths[fn];
         }
+        final msgObj = ChatMessage.fromJson(mItem);
         if (!existingIds.contains(msgObj.id)) _messages.add(msgObj);
       }
     }
