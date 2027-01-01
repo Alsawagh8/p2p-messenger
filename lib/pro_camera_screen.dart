@@ -1826,7 +1826,7 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                       ),
                     ),
                     const Spacer(),
-                    if (!_isVideo) ...[
+                    ...[
                       if (_overlays.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(right: 6),

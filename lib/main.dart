@@ -4362,7 +4362,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                           SizedBox(
                             width: double.infinity,
                             child: FilledButton.icon(
-                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
+                              style: FilledButton.styleFrom(backgroundColor: const Color(0xFF2563EB), foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 12)),
                               onPressed: () async {
                                 final newName = _nameCtrl.text.trim();
                                 final newStatus = _statusCtrl.text.trim();
@@ -9111,7 +9111,19 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                       bottomNavigationBarText: 'فلاتر',
                       back: 'رجوع',
                       done: 'تم',
-                      filters: I18nFilters(none: 'أصلي'),
+                      filters: I18nFilters(
+                        none: 'أصلي', addictiveBlue: 'أزرق جذاب', addictiveRed: 'أحمر دافئ',
+                        aden: 'هادئ', amaro: 'مشرق', ashby: 'ذهبي ناعم', brannan: 'تباين كلاسيكي',
+                        brooklyn: 'ضوء نهاري', charmes: 'وردي دافئ', clarendon: 'زاهي', crema: 'كريمي',
+                        dogpatch: 'ترابي', earlybird: 'فجر دافئ', f1977: 'سبعينيات', gingham: 'ناعم باهت',
+                        ginza: 'عصري دافئ', hefe: 'ذهبي غني', helena: 'برتقالي ناعم', hudson: 'بارد جليدي',
+                        inkwell: 'أبيض وأسود', juno: 'حيوي مشرق', kelvin: 'مشمس ساطع', lark: 'طبيعي فاتح',
+                        lofi: 'عميق مشبع', ludwig: 'نقي متوازن', maven: 'سينمائي داكن', mayfair: 'دافئ وردي',
+                        moon: 'قمري رمادي', nashville: 'حنين دافئ', perpetua: 'باستيل هادئ', reyes: 'عتيق ناعم',
+                        rise: 'شروق ذهبي', sierra: 'ضبابي ناعم', skyline: 'سماوي نقي', slumber: 'ليلي حالم',
+                        stinson: 'خفيف ناعم', sutro: 'درامي داكن', toaster: 'محمّص دافئ', valencia: 'عسلي دافئ',
+                        vesper: 'مسائي ذهبي', walden: 'ربيعي دافئ', willow: 'أحادي ناعم', xProII: 'احترافي متباين',
+                      ),
                     ),
                     blurEditor: I18nBlurEditor(
                       bottomNavigationBarText: 'تمويه',
@@ -9174,9 +9186,9 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
             const Divider(),
             ...widget.allPeers.map((p) => ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: const Color(0xFF0F172A),
-                    child: Text(p.name.isNotEmpty ? p.name[0] : '?',
-                        style: const TextStyle(color: Colors.white)),
+                    backgroundColor: const Color(0xFF047857),
+                    backgroundImage: (p.avatarPath.isNotEmpty && File(p.avatarPath).existsSync()) ? FileImage(File(p.avatarPath)) : null,
+                    child: (p.avatarPath.isEmpty || !File(p.avatarPath).existsSync()) ? Text(p.name.isNotEmpty ? p.name[0] : '?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)) : null,
                   ),
                   title: Text(p.name),
                   onTap: () async {
@@ -9368,7 +9380,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                       ),
                       const SizedBox(width: 6),
                       IconButton(
-                        icon: const Icon(Icons.send_rounded, color: Color(0xFF38BDF8)),
+                        icon: const Icon(Icons.send_rounded, color: Color(0xFF10B981)),
                         onPressed: () async {
                           final txt = _replyCtrl.text.trim();
                           if (txt.isEmpty) return;
@@ -9427,6 +9439,63 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                             child: Text(emoji, style: const TextStyle(fontSize: 24)),
                           ),
                         ),
+                      InkWell(
+                        onTap: () async {
+                          setState(() => _showReactionPicker = false);
+                          const allEmojis = [
+                            '❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💔','❣️','💕','💞','💓','💗','💖','💘','💝',
+                            '👍','👎','👏','🙌','👐','🤲','🤝','🙏','✌️','🤞','🤟','🤘','👌','🤌','🤏','👈','👉','👆','👇','☝️','✋','🤚','🖐️','🖖','👋','🤙','💪',
+                            '😀','😃','😄','😁','😆','😅','🤣','😂','🙂','🙃','😉','😊','😇','🥰','😍','🤩','😘','😗','☺️','😚','😙','🥲',
+                            '😋','😛','😜','🤪','😝','🤑','🤗','🤭','🤫','🤔','🤐','🤨','😐','😑','😶','😏','😒','🙄','😬','🤥',
+                            '😌','😔','😪','🤤','😴','😷','🤒','🤕','🤢','🤮','🤧','🥵','🥶','🥴','😵','🤯','🤠','🥳','🥸','😎','🤓','🧐',
+                            '😕','😟','🙁','☹️','😮','😯','😲','😳','🥺','😦','😧','😨','😰','😥','😢','😭','😱','😖','😣','😞','😓','😩','😫','🥱',
+                            '😤','😡','😠','🤬','😈','👿','💀','☠️','💩','🤡','👹','👺','👻','👽','👾','🤖',
+                            '🌹','🌷','🌺','🌸','🌼','🌻','🌞','🌝','⭐','🌟','✨','⚡','🔥','💥','🎉','🎊','🎁','🏆','🥇','🎯','💯','✅','❌'
+                          ];
+                          final picked = await showModalBottomSheet<String>(
+                            context: context,
+                            backgroundColor: const Color(0xFF1E293B),
+                            shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+                            builder: (bCtx) => SafeArea(
+                              child: SizedBox(
+                                height: 340,
+                                child: Column(
+                                  children: [
+                                    const SizedBox(height: 10),
+                                    Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(2))),
+                                    const SizedBox(height: 10),
+                                    Text(tr('اختر تفاعلاً', 'Choose Reaction'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                                    const Divider(color: Colors.white12),
+                                    Expanded(
+                                      child: GridView.builder(
+                                        padding: const EdgeInsets.all(12),
+                                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 7, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                                        itemCount: allEmojis.length,
+                                        itemBuilder: (_, idx) => InkWell(
+                                          borderRadius: BorderRadius.circular(12),
+                                          onTap: () => Navigator.pop(bCtx, allEmojis[idx]),
+                                          child: Center(child: Text(allEmojis[idx], style: const TextStyle(fontSize: 26))),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                          if (picked != null && widget.onReact != null) {
+                            setState(() => _activeReaction = picked);
+                            await widget.onReact!(picked);
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(20),
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(color: Colors.white12, shape: BoxShape.circle),
+                          child: const Icon(Icons.add_rounded, color: Colors.white, size: 22),
+                        ),
+                      ),
                     ],
                   ),
                 ),
