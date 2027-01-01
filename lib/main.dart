@@ -473,7 +473,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.9.1_301)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.9.2_302)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1277,7 +1277,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     _appIsInForeground = (state == AppLifecycleState.resumed);
     _ensureOutboxFlushTimer();
     if (state == AppLifecycleState.resumed) {
-      unawaited(_startIrohInternetEngine());
+      Future.delayed(const Duration(milliseconds: 300), () { if (mounted) unawaited(_startIrohInternetEngine()); });
       unawaited(_flushPendingOutboxNow());
     }
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
@@ -1922,7 +1922,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.9.1_301';
+      const currentVerTag = 'v6.9.2_302';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5685,7 +5685,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.9.1');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.9.2');
                     },
                   ),
                   IconButton(
@@ -5823,7 +5823,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.9.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.9.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5842,7 +5842,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.9.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.9.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -7193,8 +7193,12 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: CustomPaint(
-              painter: _DirectChatWallpaperPainter(isDark: isDarkChat),
+            child: RepaintBoundary(
+              child: CustomPaint(
+                isComplex: true,
+                willChange: false,
+                painter: _DirectChatWallpaperPainter(isDark: isDarkChat),
+              ),
             ),
           ),
           Column(
@@ -7216,7 +7220,8 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
             child: ListView.builder(
               controller: _scrollCtrl,
               reverse: true,
-              cacheExtent: 450,
+              cacheExtent: 1600,
+              addAutomaticKeepAlives: false,
               physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
               padding: const EdgeInsets.all(14),
               itemCount: chatMsgs.length,
@@ -7230,6 +7235,7 @@ class _DirectChatScreenState extends State<DirectChatScreen> {
                 final hasValidAudio = m.isAudio && fileExists;
 
                 return RepaintBoundary(
+                  key: ValueKey('msg_${m.id}'),
                   child: Align(
                   alignment: m.isMe
                       ? AlignmentDirectional.centerEnd
