@@ -1877,7 +1877,6 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   final Map<String, String> _typingUsers = {};
   final Map<String, Timer> _typingTimers = {};
   final Map<String, int> _unreadCounts = {};
-  int _missedCallsCount = 0;
   bool _unreadLoadedOnce = false;
   bool _appIsInForeground = true;
 
