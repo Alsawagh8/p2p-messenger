@@ -3,7 +3,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, OsRng},
     ChaCha20Poly1305, Nonce,
 };
-use iroh::{endpoint::presets, Endpoint, EndpointId, SecretKey};
+use iroh::{endpoint::{presets, QuicTransportConfig, VarInt}, Endpoint, EndpointId, SecretKey};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -134,10 +134,18 @@ pub extern "C" fn p2p_start_iroh_node(
     rt.spawn(async move {
         let bind_res = tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            Endpoint::builder(presets::N0)
-                .secret_key(sk)
-                .alpns(vec![P2P_ALPN.to_vec()])
-                .bind(),
+            {
+                let mut tcfg = QuicTransportConfig::default();
+                tcfg.initial_window(16 * 1024 * 1024);
+                tcfg.stream_receive_window(VarInt::from_u32(32 * 1024 * 1024));
+                tcfg.receive_window(VarInt::from_u32(64 * 1024 * 1024));
+                tcfg.send_window(64 * 1024 * 1024);
+                Endpoint::builder(presets::N0)
+                    .secret_key(sk)
+                    .alpns(vec![P2P_ALPN.to_vec()])
+                    .transport_config(tcfg)
+                    .bind()
+            },
         )
         .await;
 

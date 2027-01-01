@@ -473,7 +473,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v6.8.1_299)');
+  DirectDiagLog.instance.log('APP', 'App started (v6.9.0_300)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1922,7 +1922,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v6.8.1_299';
+      const currentVerTag = 'v6.9.0_300';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5645,7 +5645,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v6.8.1');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v6.9.0');
                     },
                   ),
                   IconButton(
@@ -5783,7 +5783,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v6.8.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v6.9.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5802,7 +5802,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (6.8.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (6.9.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
@@ -9607,30 +9607,9 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                         _txCtrl.value = Matrix4.identity();
                         setState(() => _isZoomed = false);
                       } else {
-                        _txCtrl.value = Matrix4.identity()..scale(2.5);
+                        _txCtrl.value = Matrix4.identity()..scale(2.8);
                         setState(() => _isZoomed = true);
                       }
-                    },
-                    onVerticalDragUpdate: (details) {
-                      if (_isZoomed || _activePointers > 1) {
-                        if (_dragDyN.value != 0.0) _dragDyN.value = 0.0;
-                        return;
-                      }
-                      _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
-                    },
-                    onVerticalDragEnd: (details) {
-                      if (_isZoomed || _activePointers > 1) {
-                        _dragDyN.value = 0.0;
-                        return;
-                      }
-                      if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
-                        Navigator.of(context).pop();
-                      } else {
-                        _dragDyN.value = 0.0;
-                      }
-                    },
-                    onVerticalDragCancel: () {
-                      _dragDyN.value = 0.0;
                     },
                     onTap: () {
                       if (_showReactionPicker) {
@@ -9647,15 +9626,31 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
                               transformationController: _txCtrl,
                               panEnabled: true,
                               scaleEnabled: true,
+                              clipBehavior: Clip.none,
                               minScale: 1.0,
-                              maxScale: 5.0,
+                              maxScale: 6.0,
                               onInteractionStart: (_) {
-                                _dragDyN.value = 0.0;
+                                if (_activePointers > 1) _dragDyN.value = 0.0;
                               },
-                              onInteractionEnd: (_) {
+                              onInteractionUpdate: (details) {
+                                final s = _txCtrl.value.getMaxScaleOnAxis();
+                                if (s > 1.03 || _activePointers > 1) {
+                                  if (_dragDyN.value != 0.0) _dragDyN.value = 0.0;
+                                  return;
+                                }
+                                if (details.focalPointDelta.dy > 0 || _dragDyN.value > 0) {
+                                  _dragDyN.value = (_dragDyN.value + details.focalPointDelta.dy).clamp(0.0, 600.0);
+                                }
+                              },
+                              onInteractionEnd: (details) {
                                 final s = _txCtrl.value.getMaxScaleOnAxis();
                                 final z = s > 1.03;
                                 if (z != _isZoomed) setState(() => _isZoomed = z);
+                                if (!z && (_dragDyN.value > 85 || details.velocity.pixelsPerSecond.dy > 380)) {
+                                  Navigator.of(context).pop();
+                                } else {
+                                  _dragDyN.value = 0.0;
+                                }
                               },
                               child: widget.heroTag != null
                                   ? Hero(tag: widget.heroTag!, child: Image.file(File(widget.imagePath)))
@@ -9940,7 +9935,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
               _dragDyN.value = (_dragDyN.value + details.delta.dy).clamp(0.0, 600.0);
             },
             onVerticalDragEnd: (details) {
-              if (_dragDyN.value > 110 || (details.primaryVelocity ?? 0) > 450) {
+              if (_dragDyN.value > 75 || (details.primaryVelocity ?? 0) > 280) {
                 Navigator.of(context).pop();
               } else {
                 _dragDyN.value = 0.0;
@@ -9948,8 +9943,19 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
             },
             onVerticalDragCancel: () => _dragDyN.value = 0.0,
             onTap: () {
-              setState(() => _showOverlay = !_showOverlay);
-              if (_showOverlay) _resetHideTimer();
+              if (_ready) {
+                if (_ctrl.value.isPlaying) {
+                  _ctrl.pause();
+                  setState(() => _showOverlay = true);
+                } else {
+                  _ctrl.play();
+                  setState(() => _showOverlay = true);
+                  _resetHideTimer();
+                }
+              } else {
+                setState(() => _showOverlay = !_showOverlay);
+                if (_showOverlay) _resetHideTimer();
+              }
             },
             child: SizedBox.expand(
               child: Transform.translate(

@@ -2003,14 +2003,14 @@ class CapturedMediaReviewScreenState extends State<CapturedMediaReviewScreen> {
                           backgroundColor: const Color(0xFF047857),
                           onPressed: () async {
                             final vc = _vidCtrl;
-                            if (vc != null) {
-                              _vidCtrl = null;
-                              if (mounted) setState(() {});
-                              try { await vc.pause(); await vc.dispose(); } catch (_) {}
-                            }
                             await _bakeOverlaysIfAny();
                             if (!context.mounted) return;
                             Navigator.of(context).pop(ProCameraResult(filePath: _path, fileName: _path.split('/').last, caption: _capCtrl.text.trim(), isVideo: _isVideo, viewOnce: _viewOnce, extraRecipientIds: _extraRecipientIds.toList(), locationTag: _attachedLocationTag));
+                            if (vc != null) {
+                              Future.delayed(const Duration(milliseconds: 220), () async {
+                                try { await vc.pause(); await vc.dispose(); } catch (_) {}
+                              });
+                            }
                           },
                           child: const Icon(Icons.send_rounded, color: Colors.white),
                         ),
