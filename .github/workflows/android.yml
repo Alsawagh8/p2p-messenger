@@ -47,7 +47,7 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             rust_core/target/
-          key: cargo-arm64-${{ runner.os }}-${{ hashFiles('rust_core/Cargo.toml', 'rust_core/Cargo.lock') }}
+          key: cargo-arm64-${{ runner.os }}-${{ hashFiles('rust_core/Cargo.toml', 'rust_core/Cargo.lock', 'rust_core/src/**') }}
           restore-keys: |
             cargo-arm64-${{ runner.os }}-
 
@@ -172,7 +172,8 @@ jobs:
         working-directory: rust_core
         run: |
           mkdir -p ../android/app/src/main/jniLibs
-          RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release
+          RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" cargo clean -p p2p_rust_core || true
+          cargo ndk -t arm64-v8a -o ../android/app/src/main/jniLibs build --release
           df -h
 
       - name: Build Release APK

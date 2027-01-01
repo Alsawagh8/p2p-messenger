@@ -59,7 +59,7 @@ class RustCryptoBridge {
   late final _OneStrDart _getIrohId;
   late final _TwoStrDart _startIrohNode;
   late final _TwoStrDart _sendIrohEnvelope;
-  late final _CryptoDart _sendIrohFileStream;
+  _CryptoDart? _sendIrohFileStream;
   late final _FreeDart _free;
 
   RustCryptoBridge._() {
@@ -70,7 +70,7 @@ class RustCryptoBridge {
     _getIrohId = lib.lookupFunction<_OneStrNative, _OneStrDart>('p2p_get_iroh_id');
     _startIrohNode = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_start_iroh_node');
     _sendIrohEnvelope = lib.lookupFunction<_TwoStrNative, _TwoStrDart>('p2p_send_iroh_envelope');
-    _sendIrohFileStream = lib.lookupFunction<_CryptoNative, _CryptoDart>('p2p_send_iroh_file_stream');
+    try { _sendIrohFileStream = lib.lookupFunction<_CryptoNative, _CryptoDart>('p2p_send_iroh_file_stream'); } catch (_) {}
     _free = lib.lookupFunction<_FreeNative, _FreeDart>('p2p_free_string');
   }
 
@@ -125,11 +125,15 @@ class RustCryptoBridge {
   }
 
   Map<String, dynamic> sendIrohFileStream(String peerIrohId, String headerJson, String filePath) {
+    final fn = _sendIrohFileStream;
+    if (fn == null) {
+      return {'ok': false, 'error': 'stream_symbol_unavailable'};
+    }
     final p1 = peerIrohId.toNativeUtf8();
     final p2 = headerJson.toNativeUtf8();
     final p3 = filePath.toNativeUtf8();
     try {
-      final resPtr = _sendIrohFileStream(p1, p2, p3);
+      final resPtr = fn(p1, p2, p3);
       final out = resPtr.toDartString();
       _free(resPtr);
       return jsonDecode(out) as Map<String, dynamic>;
@@ -495,7 +499,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v7.0.0_304)');
+  DirectDiagLog.instance.log('APP', 'App started (v7.0.1_305)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1944,7 +1948,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v7.0.0_304';
+      const currentVerTag = 'v7.0.1_305';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -5673,7 +5677,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v7.0.0');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v7.0.1');
                     },
                   ),
                   IconButton(
@@ -5811,7 +5815,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v7.0.0 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v7.0.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5830,7 +5834,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (7.0.0)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (7.0.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
