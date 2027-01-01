@@ -9698,7 +9698,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
 
 class _VideoThumbPreview extends StatefulWidget {
   final String filePath;
-  const _VideoThumbPreview({required this.filePath});
+  const _VideoThumbPreview({super.key, required this.filePath});
 
   @override
   State<_VideoThumbPreview> createState() => _VideoThumbPreviewState();
