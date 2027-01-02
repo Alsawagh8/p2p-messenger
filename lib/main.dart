@@ -499,7 +499,7 @@ Future<void> main() async {
     DirectDiagLog.instance.log('DART_ERR', '$error');
     return true;
   };
-  DirectDiagLog.instance.log('APP', 'App started (v7.0.1_305)');
+  DirectDiagLog.instance.log('APP', 'App started (v7.0.2_306)');
   try {
     final p = await SharedPreferences.getInstance();
     final tm = p.getString('theme_mode') ?? (p.getBool('dark_mode') == true ? 'dark' : 'system');
@@ -1948,7 +1948,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
   Future<void> _checkSystemPermissionsAndPrompts() async {
     try {
       final p = await SharedPreferences.getInstance();
-      const currentVerTag = 'v7.0.1_305';
+      const currentVerTag = 'v7.0.2_306';
       final shownVer = p.getString('fsi_mandatory_ver') ?? '';
       if (false && shownVer != currentVerTag && mounted && !_fsiDialogShowing) {
         _fsiDialogShowing = true;
@@ -2719,6 +2719,43 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
     await _sendEnvelopeDual(peer, envelope);
   }
 
+  Future<Map<String, dynamic>> _sendMediaSmartToPeer({
+    required String targetIrohId,
+    required String baseEnvelope,
+    required Map<String, dynamic> metaFields,
+    required String filePath,
+  }) async {
+    var res = await compute(_bgSendIrohFileStream, [targetIrohId, baseEnvelope, filePath]);
+    if (res['ok'] == true) return res;
+    if (res['error'] != 'stream_symbol_unavailable') return res;
+    // Fallback when native binary stream symbol is absent: send in lightweight 512KB chunks
+    final f = File(filePath);
+    final totalLen = await f.length();
+    const chunkSize = 512 * 1024;
+    if (totalLen <= 4 * 1024 * 1024) {
+      final fullMap = Map<String, dynamic>.from(metaFields);
+      fullMap['fileB64'] = base64Encode(await f.readAsBytes());
+      return await compute(_bgSendIrohEnvelope, [targetIrohId, jsonEncode(fullMap)]);
+    }
+    final totalChunks = (totalLen + chunkSize - 1) ~/ chunkSize;
+    final raf = await f.open();
+    try {
+      for (int idx = 0; idx < totalChunks; idx++) {
+        final chunkBytes = await raf.read(chunkSize);
+        final chunkMap = Map<String, dynamic>.from(metaFields);
+        chunkMap['kind'] = 'FILE_CHUNK';
+        chunkMap['chunkIndex'] = idx;
+        chunkMap['totalChunks'] = totalChunks;
+        chunkMap['fileB64'] = base64Encode(chunkBytes);
+        final cRes = await compute(_bgSendIrohEnvelope, [targetIrohId, jsonEncode(chunkMap)]);
+        if (cRes['ok'] != true) return cRes;
+      }
+      return {'ok': true};
+    } finally {
+      await raf.close();
+    }
+  }
+
   Future<bool> _transmitMessage(PeerContact peer, ChatMessage msg) async {
     final hasFile = msg.filePath != null && File(msg.filePath!).existsSync();
     if (peer.nodeId.startsWith('GRP_')) {
@@ -2732,7 +2769,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
         if (mPeer == null || mPeer.irohId.isEmpty) return;
         unawaited(_sendAnonymousWakePing(mid));
         final pkt = _crypto.encryptText(_mySecretKey, mPeer.publicKeyB64, msg.text);
-        final grpEnv = jsonEncode({
+        final grpMeta = <String, dynamic>{
           'kind': 'MSG',
           'groupId': peer.nodeId,
           'fromNodeId': _myNodeId,
@@ -2742,17 +2779,18 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
           'msgId': msg.id,
           'packet': pkt,
           'fileName': msg.fileName,
-        });
+        };
+        final grpEnv = jsonEncode(grpMeta);
         try {
           Future.delayed(const Duration(milliseconds: 550), () => unawaited(_sendAnonymousWakePing(mid)));
           var res = hasFile
-              ? await compute(_bgSendIrohFileStream, [mPeer.irohId, grpEnv, msg.filePath!])
+              ? await _sendMediaSmartToPeer(targetIrohId: mPeer.irohId, baseEnvelope: grpEnv, metaFields: grpMeta, filePath: msg.filePath!)
               : await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
           if (res['ok'] != true) {
             await Future.delayed(const Duration(milliseconds: 1400));
             unawaited(_sendAnonymousWakePing(mid));
             res = hasFile
-                ? await compute(_bgSendIrohFileStream, [mPeer.irohId, grpEnv, msg.filePath!])
+                ? await _sendMediaSmartToPeer(targetIrohId: mPeer.irohId, baseEnvelope: grpEnv, metaFields: grpMeta, filePath: msg.filePath!)
                 : await compute(_bgSendIrohEnvelope, [mPeer.irohId, grpEnv]);
           }
           if (res['ok'] == true) {
@@ -2767,7 +2805,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       return doneSet.length >= memberIds.length || isExpired;
     }
     final packetJson = _crypto.encryptText(_mySecretKey, peer.publicKeyB64, msg.text);
-    final envelope = jsonEncode({
+    final envMeta = <String, dynamic>{
       'kind': 'MSG',
       'fromNodeId': _myNodeId,
       'fromName': _myName,
@@ -2776,7 +2814,8 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       'msgId': msg.id,
       'packet': packetJson,
       'fileName': msg.fileName,
-    });
+    };
+    final envelope = jsonEncode(envMeta);
     bool sentLocal = false;
     if (!hasFile && peer.lastIp.isNotEmpty) {
       try {
@@ -2794,13 +2833,13 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
       try {
         final target = peer.irohId;
         var res = hasFile
-            ? await compute(_bgSendIrohFileStream, [target, envelope, msg.filePath!])
+            ? await _sendMediaSmartToPeer(targetIrohId: target, baseEnvelope: envelope, metaFields: envMeta, filePath: msg.filePath!)
             : await compute(_bgSendIrohEnvelope, [target, envelope]);
         if (res['ok'] != true) {
           await Future.delayed(const Duration(milliseconds: 1400));
           unawaited(_sendAnonymousWakePing(peer.nodeId));
           res = hasFile
-              ? await compute(_bgSendIrohFileStream, [target, envelope, msg.filePath!])
+              ? await _sendMediaSmartToPeer(targetIrohId: target, baseEnvelope: envelope, metaFields: envMeta, filePath: msg.filePath!)
               : await compute(_bgSendIrohEnvelope, [target, envelope]);
         }
         if (res['ok'] == true) {
@@ -5677,7 +5716,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                     icon: const Icon(Icons.share_rounded),
                     tooltip: tr('مشاركة السجل', 'Share Log'),
                     onPressed: () {
-                      Share.share(logText, subject: 'Direct Diagnostic Log v7.0.1');
+                      Share.share(logText, subject: 'Direct Diagnostic Log v7.0.2');
                     },
                   ),
                   IconButton(
@@ -5815,7 +5854,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
             contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             leading: Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.info_outline_rounded, color: Color(0xFF0F172A), size: 26)),
             title: Text(tr('حول التطبيق والرخصة', 'About & License'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-            subtitle: Text('Direct v7.0.1 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
+            subtitle: Text('Direct v7.0.2 • ' + tr('رخصة GNU GPL v3.0 الحرة', 'GNU GPL v3.0 License')),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () {
               showDialog(
@@ -5834,7 +5873,7 @@ class _HomeHubScreenState extends State<HomeHubScreen> with WidgetsBindingObserv
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Direct (7.0.1)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
+                          'Direct (7.0.2)\n' + tr('تطبيق مراسلة ومكالمات صوتية ومرئية مباشر (P2P) مشفر بالكامل من طرف إلى طرف وبدون أي خوادم مركزية.', 'End-to-end encrypted Peer-to-Peer (P2P) messaging and audio/video calling app with zero central servers.'),
                           style: const TextStyle(height: 1.5),
                         ),
                         const Divider(height: 24),
